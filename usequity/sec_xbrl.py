@@ -59,7 +59,8 @@ def _filename(href, prefix):
     return name
 
 
-def select_documents(body, *, cik, accession, primary_document, form):
+def _index(body, *, cik, accession, form):
+    """Parse a filing index and verify its identity and New York accepted time."""
     if len(body) > 2_000_000:
         fail("Oversized SEC filing index")
     parser = Index()
@@ -81,6 +82,11 @@ def select_documents(body, *, cik, accession, primary_document, form):
         or local.astimezone(UTC).astimezone(local.tzinfo).replace(tzinfo=None) != naive
     ):
         fail("Ambiguous filing-index timestamp")
+    return parser, local.astimezone(UTC)
+
+
+def select_documents(body, *, cik, accession, primary_document, form):
+    parser, accepted_at = _index(body, cik=cik, accession=accession, form=form)
     prefix = archive_path(cik, accession, "")
     primary, instances = [], []
     for row in parser.rows:
@@ -99,4 +105,22 @@ def select_documents(body, *, cik, accession, primary_document, form):
             instances.append(names[0])
     if primary != [primary_document] or len(instances) != 1:
         fail("Exactly one primary document and extracted instance required")
-    return {"instance_document": instances[0], "acceptance_at": local.astimezone(UTC)}
+    return {"instance_document": instances[0], "acceptance_at": accepted_at}
+
+
+def select_exhibit(body, *, cik, accession, form, exhibit_type="EX-99.1"):
+    """Exactly one index row whose document type is the requested exhibit."""
+    parser, accepted_at = _index(body, cik=cik, accession=accession, form=form)
+    prefix = archive_path(cik, accession, "")
+    found = []
+    for row in parser.rows:
+        cells = re.sub(r"\s+", " ", " ".join(row["text"])).strip()
+        if not re.search(r"(?<![\w.-])" + re.escape(exhibit_type) + r"(?![\w.-])", cells):
+            continue
+        names = [_filename(href, prefix) for href in row["links"]]
+        if len(names) != 1 or not names[0].endswith((".htm", ".html")):
+            fail("Ambiguous exhibit row")
+        found.append(names[0])
+    if len(found) != 1:
+        fail(f"Exactly one {exhibit_type} document required; found {len(found)}")
+    return {"exhibit_document": found[0], "acceptance_at": accepted_at}
