@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "usequity"
+version = "0.2.0"
+description = "Open, self-hosted US equity data lake for personal research: the US market package of EquityLake Core"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "equitylake-core",
+    "polars>=1.32",
+    # zoneinfo has no time zone database of its own on Windows.
+    "tzdata; sys_platform == 'win32'",
+]
+
+[project.scripts]
+usequity = "usequity.cli:main"
+
+[dependency-groups]
+dev = [
+    # An independent session calendar, to check ours against. Tests only.
+    "exchange-calendars>=4.5",
+    "pytest>=8",
+    "ruff>=0.15,<0.16",
+]
+
+# The core is incubated in the CNEquity repository, checked out beside this one.
+[tool.uv.sources]
+equitylake-core = { path = "../CNEquity/src/equitylake_core", editable = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/usequity"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["B", "I", "UP"]

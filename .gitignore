@@ -1,6 +1,25 @@
 __pycache__/
-*.py[cod]
+*.pyc
+.DS_Store
+.env
+.env.*
+!.env.example
 .venv/
 .pytest_cache/
 .ruff_cache/
-.env
+dist/
+*.egg-info/
+
+# Local credentials
+configs/*.local.toml
+
+# The lake and anything else generated locally
+data/
+
+# Raw responses and scratch lakes kept beside the legacy validation reports
+evidence/raw/
+evidence/**/raw/
+evidence/implementation-*/
+
+# Internal design notes, experiments and journals
+private/

@@ -1,0 +1,21 @@
+# Copy to sources.local.toml (git-ignored) and chmod 600 before adding credentials.
+# Nothing reads this file yet: the sources arrive with the daily bars. The
+# sections are the four providers the first version uses.
+
+[nasdaq]
+enabled = false
+
+[sec]
+enabled = false
+user_agent = "" # SEC asks for an application name and a contact address.
+
+[alpaca]
+enabled = false
+plan = "free"
+api_key = "" # or APCA_API_KEY_ID
+api_secret = "" # or APCA_API_SECRET_KEY
+
+[massive]
+enabled = false
+plan = "free"
+api_key = "" # or MASSIVE_API_KEY

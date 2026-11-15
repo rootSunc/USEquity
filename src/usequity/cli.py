@@ -1,0 +1,112 @@
+"""``usequity``: make a lake, keep it up to date, look at what it holds."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections.abc import Sequence
+from datetime import date
+from pathlib import Path
+
+from equitylake_core.catalog import CatalogError
+from equitylake_core.lake import Commit, Lake
+
+from usequity import REGISTRY, __version__, lake_root, open_lake
+from usequity.market import DERIVED
+
+
+def update(lake: Lake, today: date | None = None) -> Commit | None:
+    """Bring every dataset up to date as one snapshot; ``None`` if nothing changed."""
+    day = today or date.today()
+    with lake.write(f"update-{day:%Y%m%d}") as write:
+        for dataset, derive in DERIVED.items():
+            write.replace(dataset, derive(day))
+        return write.commit(message=f"update {day}")
+
+
+def _init(args: argparse.Namespace) -> int:
+    lake = Lake.init(lake_root(args.root), REGISTRY)
+    print(f"lake ready at {lake.root}")
+    return 0
+
+
+def _update(args: argparse.Namespace) -> int:
+    commit = update(open_lake(args.root))
+    if commit is None:
+        print("up to date")
+        return 0
+    for dataset, rows in commit.rows.items():
+        print(f"{dataset}: {rows:,} rows in {len(commit.partitions[dataset])} partition(s)")
+    for dataset, reasons in commit.rejected.items():
+        for reason, rows in reasons.items():
+            print(f"{dataset}: {rows:,} row(s) left out ({reason})")
+    print(f"snapshot {commit.snapshot}")
+    return 0
+
+
+def _status(args: argparse.Namespace) -> int:
+    lake = open_lake(args.root)
+    print(f"{lake.root}  snapshot {lake.snapshot()}")
+    print(f"{'dataset':<24}{'rows':>12}{'files':>7}  {'first':<12}{'last':<12}")
+    for item in lake.summary():
+        print(
+            f"{item.dataset:<24}{item.rows:>12,}{item.files:>7}  "
+            f"{item.first or '-':<12}{item.last or '-':<12}"
+        )
+    return 0
+
+
+def _load(args: argparse.Namespace) -> int:
+    frame = open_lake(args.root).load(
+        args.dataset,
+        start=args.start,
+        end=args.end,
+        columns=args.columns.split(",") if args.columns else None,
+        snapshot=args.snapshot,
+    )
+    if args.out is None:
+        print(frame)
+        return 0
+    out = Path(args.out)
+    if out.suffix == ".csv":
+        frame.write_csv(out)
+    elif out.suffix == ".parquet":
+        frame.write_parquet(out)
+    else:
+        raise ValueError(f"--out must end in .parquet or .csv, not {out.suffix!r}")
+    print(f"{frame.height:,} rows -> {out}")
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    top = argparse.ArgumentParser(prog="usequity", description=__doc__)
+    top.add_argument("--version", action="version", version=f"usequity {__version__}")
+    top.add_argument(
+        "--root", help="the lake directory (default: $USEQUITY_ROOT, else data/us-lake)"
+    )
+    commands = top.add_subparsers(dest="command", required=True)
+    commands.add_parser("init", help="make an empty lake").set_defaults(run=_init)
+    commands.add_parser("update", help="bring every dataset up to date").set_defaults(run=_update)
+    commands.add_parser("status", help="what each dataset holds").set_defaults(run=_status)
+    load = commands.add_parser("load", help="print or export a dataset's rows")
+    load.add_argument("dataset", choices=REGISTRY.names())
+    load.add_argument("--start", help="first date, YYYY-MM-DD")
+    load.add_argument("--end", help="last date, YYYY-MM-DD")
+    load.add_argument("--columns", help="comma-separated column names")
+    load.add_argument("--snapshot", type=int, help="read the lake as it was at this snapshot")
+    load.add_argument("--out", help="write to this .parquet or .csv file instead of printing")
+    load.set_defaults(run=_load)
+    return top
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    try:
+        return args.run(args)
+    except (CatalogError, ValueError) as exc:
+        print(f"usequity: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
