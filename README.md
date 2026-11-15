@@ -2,7 +2,7 @@
 
 开源、自托管的美股数据湖，面向个人投资研究。它是 [EquityLake Core](https://github.com/rootSunc/CNEquity/tree/main/src/equitylake_core) 上的美股市场包，与 [CNEquity](https://github.com/rootSunc/CNEquity) 共用同一个引擎。
 
-> 0.2 基于 EquityLake Core，目前只有交易日历一个数据集。
+> 0.2 基于 EquityLake Core，目前有交易日历和全市场日线的日更。
 
 ## 原则
 
@@ -20,7 +20,7 @@
 |---|---|---|
 | `trading_calendar` | 交易日、开收盘时间、半日市 | 可用 |
 | `securities`、`symbol_history` | 证券身份，代码在哪段时间指向哪只证券 | 计划中 |
-| `daily_bars` | 未复权日线 | 计划中 |
+| `daily_bars` | 未复权日线 | 日更可用；2016 年起的历史回补计划中 |
 | `corporate_actions`、`adj_factors` | 拆股、分红及复权因子 | 计划中 |
 | `issuers`、`filings`、`financial_facts`、`fundamentals` | SEC 申报与 XBRL 财务 | 计划中 |
 
@@ -44,6 +44,12 @@ uv run usequity load trading_calendar --start 2026-11-01 --end 2026-11-30
 ```
 
 湖目录依次取自 `--root`、环境变量 `USEQUITY_ROOT`、`data/us-lake`。
+
+### 数据源凭证
+
+日线来自 [Alpaca](https://alpaca.markets/) 的免费行情接口，[Massive](https://massive.com/) 的免费接口用来发现当天有哪些代码并核对价格。把 `configs/sources.example.toml` 复制为 `configs/sources.local.toml`（已被 git 忽略），填入密钥并把对应段落设为 `enabled = true`；也可以用环境变量 `APCA_API_KEY_ID`、`APCA_API_SECRET_KEY`、`MASSIVE_API_KEY`。没有配置 Alpaca 时 `update` 只更新日历。
+
+`update` 会补上最近 10 天里缺日线的交易日（`--since 2026-10-01` 可以看得更远，Massive 免费层只有近两年）。一个交易日约 10 个请求；每个来源的原始响应都保存在湖目录的 `raw/` 下。两个来源的开高低收不一致的行带 `cross_source_divergence` 标记，存的是 Alpaca 的值。
 
 ```python
 from usequity import open_lake

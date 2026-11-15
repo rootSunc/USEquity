@@ -1,6 +1,6 @@
 # Copy to sources.local.toml (git-ignored) and chmod 600 before adding credentials.
-# Nothing reads this file yet: the sources arrive with the daily bars. The
-# sections are the four providers the first version uses.
+# Alpaca serves the daily bars; Massive says which symbols traded and checks the
+# prices. The nasdaq and sec sections are for datasets still to come.
 
 [nasdaq]
 enabled = false

@@ -24,7 +24,7 @@ def test_init_update_status_load(root, capsys, tmp_path):
     assert main(["--root", str(root), "update"]) == 0
     assert "trading_calendar:" in capsys.readouterr().out
     assert main(["--root", str(root), "update"]) == 0
-    assert capsys.readouterr().out.strip() == "up to date"
+    assert capsys.readouterr().out.splitlines()[-1] == "up to date"
 
     assert main(["--root", str(root), "status"]) == 0
     status = capsys.readouterr().out

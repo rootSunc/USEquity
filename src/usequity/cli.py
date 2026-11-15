@@ -9,19 +9,10 @@ from datetime import date
 from pathlib import Path
 
 from equitylake_core.catalog import CatalogError
-from equitylake_core.lake import Commit, Lake
+from equitylake_core.lake import Lake
 
 from usequity import REGISTRY, __version__, lake_root, open_lake
-from usequity.market import DERIVED
-
-
-def update(lake: Lake, today: date | None = None) -> Commit | None:
-    """Bring every dataset up to date as one snapshot; ``None`` if nothing changed."""
-    day = today or date.today()
-    with lake.write(f"update-{day:%Y%m%d}") as write:
-        for dataset, derive in DERIVED.items():
-            write.replace(dataset, derive(day))
-        return write.commit(message=f"update {day}")
+from usequity.update import fetcher_for, update
 
 
 def _init(args: argparse.Namespace) -> int:
@@ -31,16 +22,26 @@ def _init(args: argparse.Namespace) -> int:
 
 
 def _update(args: argparse.Namespace) -> int:
-    commit = update(open_lake(args.root))
-    if commit is None:
+    lake = open_lake(args.root)
+    since = date.fromisoformat(args.since) if args.since else None
+    report = update(lake, since=since, fetcher=fetcher_for(lake))
+    for commit in report.commits:
+        for dataset, rows in commit.rows.items():
+            partitions = ", ".join(commit.partitions[dataset]) or "all"
+            print(f"snapshot {commit.snapshot}  {dataset}: {rows:,} rows in {partitions}")
+        for dataset, reasons in commit.rejected.items():
+            for reason, rows in reasons.items():
+                print(f"snapshot {commit.snapshot}  {dataset}: {rows:,} row(s) left out ({reason})")
+    for note in report.notes:
+        print(note)
+    if report.requests:
+        sent = ", ".join(f"{source} {count}" for source, count in sorted(report.requests.items()))
+        print(f"requests: {sent}")
+    if report.missing:
+        print("still missing: " + ", ".join(day.isoformat() for day in report.missing))
+        return 2
+    if not report.commits:
         print("up to date")
-        return 0
-    for dataset, rows in commit.rows.items():
-        print(f"{dataset}: {rows:,} rows in {len(commit.partitions[dataset])} partition(s)")
-    for dataset, reasons in commit.rejected.items():
-        for reason, rows in reasons.items():
-            print(f"{dataset}: {rows:,} row(s) left out ({reason})")
-    print(f"snapshot {commit.snapshot}")
     return 0
 
 
@@ -86,7 +87,11 @@ def parser() -> argparse.ArgumentParser:
     )
     commands = top.add_subparsers(dest="command", required=True)
     commands.add_parser("init", help="make an empty lake").set_defaults(run=_init)
-    commands.add_parser("update", help="bring every dataset up to date").set_defaults(run=_update)
+    refresh = commands.add_parser("update", help="bring every dataset up to date")
+    refresh.add_argument(
+        "--since", help="look for sessions without bars from this date (default: 10 days back)"
+    )
+    refresh.set_defaults(run=_update)
     commands.add_parser("status", help="what each dataset holds").set_defaults(run=_status)
     load = commands.add_parser("load", help="print or export a dataset's rows")
     load.add_argument("dataset", choices=REGISTRY.names())

@@ -8,9 +8,9 @@ from datetime import date
 import polars as pl
 from equitylake_core.spec import Registry
 
-from usequity.datasets import trading_calendar
+from usequity.datasets import daily_bars, trading_calendar
 
-REGISTRY = Registry([trading_calendar.SPEC])
+REGISTRY = Registry([trading_calendar.SPEC, daily_bars.SPEC])
 
 #: Datasets computed rather than fetched: name to a function of today's date
 #: that returns every row the dataset should hold.

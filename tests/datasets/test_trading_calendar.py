@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 import polars as pl
 import pytest
@@ -10,8 +10,8 @@ from equitylake_core.extensions import ExtensionUnavailableError
 from equitylake_core.lake import Lake
 
 from usequity import REGISTRY
-from usequity.cli import update
 from usequity.datasets import trading_calendar
+from usequity.update import update
 
 
 @pytest.fixture
@@ -38,12 +38,16 @@ def test_the_rows_reach_from_2016_to_the_end_of_next_year():
     ]
 
 
+def _at(year, month, day):
+    return datetime(year, month, day, 12, 0, tzinfo=UTC)
+
+
 def test_an_update_publishes_the_calendar_once(lake):
-    first = update(lake, date(2026, 11, 15))
+    first = update(lake, now=_at(2026, 11, 15)).commits
     expected = trading_calendar.derive(date(2026, 11, 15)).height
-    assert first.rows == {"trading_calendar": expected} and first.rejected == {}
-    assert update(lake, date(2026, 11, 16)) is None
-    assert lake.snapshot() == first.snapshot
+    assert [commit.rows for commit in first] == [{"trading_calendar": expected}]
+    assert update(lake, now=_at(2026, 11, 16)).commits == []
+    assert lake.snapshot() == first[0].snapshot
     stored = lake.load("trading_calendar", start="2026-11-23", end="2026-11-30")
     assert stored.select("date", "early_close").rows() == [
         (date(2026, 11, 23), False),
@@ -56,7 +60,6 @@ def test_an_update_publishes_the_calendar_once(lake):
 
 
 def test_a_new_year_extends_the_calendar(lake):
-    update(lake, date(2026, 12, 31))
-    later = update(lake, date(2027, 1, 4))
-    assert later is not None
+    update(lake, now=_at(2026, 12, 31))
+    assert len(update(lake, now=_at(2027, 1, 4)).commits) == 1
     assert lake.load("trading_calendar")["date"].max() == date(2028, 12, 29)
