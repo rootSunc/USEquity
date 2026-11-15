@@ -10,14 +10,16 @@ from equitylake_core.raw import RawArchive
 from equitylake_core.source import Fetcher, FetchError
 
 from usequity import config
-from usequity.datasets import daily_bars
+from usequity.datasets import daily_bars, securities
 from usequity.market import DERIVED
-from usequity.sources import alpaca
+from usequity.sources import alpaca, massive
 
 #: How far back an update looks for sessions without bars, unless told otherwise.
 LOOKBACK = timedelta(days=10)
 #: The consolidated tape may only be asked about what is at least 15 minutes old.
 SETTLE = timedelta(minutes=30)
+#: The full reference list is some forty paced requests; it is fetched this often.
+IDENTITY_EVERY = timedelta(days=7)
 
 
 @dataclass
@@ -37,6 +39,28 @@ def fetcher_for(lake: Lake) -> Fetcher | None:
     if alpaca.NAME not in policies:
         return None
     return Fetcher(policies, archive=RawArchive(lake.root / "raw"))
+
+
+def _identity_is_stale(lake: Lake, fetcher: Fetcher, moment: datetime) -> bool:
+    """Whether the reference list was last fetched longer ago than ``IDENTITY_EVERY``."""
+    if massive.NAME not in fetcher.policies:
+        return False
+    if fetcher.archive is None:
+        return True
+    fetched = [
+        datetime.fromisoformat(entry["fetched_at"])
+        for entry in fetcher.archive.entries(massive.NAME)
+        if entry["key"] == "tickers/true" and entry["status"] == 200
+    ]
+    return not fetched or moment - max(fetched) >= IDENTITY_EVERY
+
+
+def _refresh_identity(lake: Lake, fetcher: Fetcher, moment: datetime) -> Commit | None:
+    found, history = securities.fetch(fetcher, moment.date(), Lake.load(lake, "symbol_history"))
+    with lake.write(f"identity-{moment:%Y%m%d}") as write:
+        write.replace("securities", found)
+        write.replace("symbol_history", history)
+        return write.commit(message=f"identity {moment.date()}")
 
 
 def _derive(lake: Lake, day: date) -> Commit | None:
@@ -60,12 +84,14 @@ def update(
     now: datetime | None = None,
     since: date | None = None,
     fetcher: Fetcher | None = None,
+    identity: bool | None = None,
 ) -> Report:
     """Derive the computed datasets, then fetch every finished session that has no bars.
 
     Each session is its own snapshot, so an update that stops half way keeps
     what it got; a session a source would not serve stays missing and is
-    asked for again by the next update.
+    asked for again by the next update. Security identity is rebuilt when
+    *identity* says so; left to itself, once a week.
     """
     moment = now or datetime.now(UTC)
     report = Report()
@@ -75,9 +101,17 @@ def update(
     if fetcher is None:
         report.notes.append("no source is configured: only computed datasets were updated")
         return report
+    if identity or (identity is None and _identity_is_stale(lake, fetcher, moment)):
+        try:
+            rebuilt = _refresh_identity(lake, fetcher, moment)
+        except FetchError as exc:
+            report.notes.append(f"security identity not refreshed ({exc})")
+        else:
+            if rebuilt is not None:
+                report.commits.append(rebuilt)
     start = since or moment.date() - LOOKBACK
     due = _sessions_due(lake, start, moment)
-    stored = lake.load("daily_bars", start=start, columns=["date", "symbol"])
+    stored = Lake.load(lake, "daily_bars", start=start, columns=["date", "symbol"])
     have = set(stored["date"].unique().to_list())
     known = (
         stored.filter(stored["date"] == stored["date"].max())["symbol"].to_list()

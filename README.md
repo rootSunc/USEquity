@@ -19,7 +19,7 @@
 | 数据集 | 内容 | 状态 |
 |---|---|---|
 | `trading_calendar` | 交易日、开收盘时间、半日市 | 可用 |
-| `securities`、`symbol_history` | 证券身份，代码在哪段时间指向哪只证券 | 计划中 |
+| `securities`、`symbol_history` | 证券身份，代码在哪段时间指向哪只证券 | 可用；2020 年以前的更名只有部分能接上 |
 | `daily_bars` | 未复权日线 | 日更可用；2016 年起的历史回补计划中 |
 | `corporate_actions`、`adj_factors` | 拆股、分红及复权因子 | 计划中 |
 | `issuers`、`filings`、`financial_facts`、`fundamentals` | SEC 申报与 XBRL 财务 | 计划中 |
@@ -57,7 +57,19 @@ from usequity import open_lake
 lake = open_lake()
 calendar = lake.load("trading_calendar", start="2026-01-01")   # Polars DataFrame
 lake.load("trading_calendar", snapshot=3)                      # 钉住湖的一个版本
+bars = lake.load("daily_bars", symbols=["META"], start="2020-01-01")
 ```
+
+### 代码不是证券
+
+美股代码会更名，也会被别的证券复用。日线按**当天的交易代码**存储，读取结果里另有一列 `security_id`，它跟着证券走，不随代码变。
+
+- `symbols=["META"]` 指的是现在叫 META 的那只证券：结果包含它还叫 FB 时的行，不包含更早用过 META 这个代码的另一只基金。要按某一天的代码查，加 `as_of="2021-06-30"`。
+- 跨时间分析请按 `security_id` 分组，不要按 `symbol` 分组。
+- `security_id` 为空表示身份表里没有覆盖这一行的区间，数据照常返回。
+- 身份来自 Massive 的参考数据（每个代码只有现持有者或最后一个持有者）和 Alpaca 的更名记录（2020 年起才密集）。更早的更名只有新旧代码的 FIGI 相同才能接上；被复用代码的前任如果没有留下更名记录，那段历史会被算到现持有者头上。
+
+`update` 每周重建一次身份表（约 40 个请求，几分钟），`usequity update --identity` 立即重建。
 
 ## 开发
 

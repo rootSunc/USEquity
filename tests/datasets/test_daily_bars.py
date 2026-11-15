@@ -138,6 +138,7 @@ def test_an_update_stores_each_finished_session_and_flags_a_disagreement(lake):
         lake,
         now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
         since=FRIDAY,
+        identity=False,
         fetcher=market.fetcher(lake.root),
     )
     assert report.missing == [] and report.notes == []
@@ -169,10 +170,20 @@ def test_a_stored_session_is_not_asked_for_again_and_an_open_one_not_yet(lake):
     market = Market()
     market.grouped[FRIDAY] = market.bars[FRIDAY] = {"AAA": 11.0}
     fetcher = market.fetcher(lake.root)
-    update(lake, now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC), since=FRIDAY, fetcher=fetcher)
+    update(
+        lake,
+        now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
+        since=FRIDAY,
+        identity=False,
+        fetcher=fetcher,
+    )
     # Monday 20:00 UTC: the session closes at 21:00.
     during = update(
-        lake, now=datetime(2026, 11, 16, 20, 0, tzinfo=UTC), since=FRIDAY, fetcher=fetcher
+        lake,
+        now=datetime(2026, 11, 16, 20, 0, tzinfo=UTC),
+        since=FRIDAY,
+        identity=False,
+        fetcher=fetcher,
     )
     assert during.commits == [] and during.missing == []
     assert fetcher.requests == {"massive": 1, "alpaca": 1}
@@ -183,9 +194,19 @@ def test_without_the_second_source_the_last_sessions_symbols_are_asked_for(lake)
     market.grouped[FRIDAY] = market.bars[FRIDAY] = {"AAA": 11.0, "BBB": 11.0}
     market.bars[MONDAY] = {"AAA": 12.0, "BBB": 12.0, "NEW": 12.0}
     fetcher = market.fetcher(lake.root)
-    update(lake, now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC), since=FRIDAY, fetcher=fetcher)
+    update(
+        lake,
+        now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
+        since=FRIDAY,
+        identity=False,
+        fetcher=fetcher,
+    )
     report = update(
-        lake, now=datetime(2026, 11, 17, 12, 0, tzinfo=UTC), since=FRIDAY, fetcher=fetcher
+        lake,
+        now=datetime(2026, 11, 17, 12, 0, tzinfo=UTC),
+        since=FRIDAY,
+        identity=False,
+        fetcher=fetcher,
     )
     assert report.missing == []
     assert any("no second source for 2026-11-16" in note for note in report.notes)
@@ -202,6 +223,7 @@ def test_a_session_no_source_serves_stays_missing(lake):
         lake,
         now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
         since=FRIDAY,
+        identity=False,
         fetcher=market.fetcher(lake.root, with_massive=False),
     )
     assert report.missing == [FRIDAY]

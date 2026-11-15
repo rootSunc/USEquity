@@ -9,14 +9,13 @@ from datetime import date
 from pathlib import Path
 
 from equitylake_core.catalog import CatalogError
-from equitylake_core.lake import Lake
 
-from usequity import REGISTRY, __version__, lake_root, open_lake
+from usequity import REGISTRY, USLake, __version__, lake_root, open_lake
 from usequity.update import fetcher_for, update
 
 
 def _init(args: argparse.Namespace) -> int:
-    lake = Lake.init(lake_root(args.root), REGISTRY)
+    lake = USLake.init(lake_root(args.root), REGISTRY)
     print(f"lake ready at {lake.root}")
     return 0
 
@@ -24,7 +23,9 @@ def _init(args: argparse.Namespace) -> int:
 def _update(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
     since = date.fromisoformat(args.since) if args.since else None
-    report = update(lake, since=since, fetcher=fetcher_for(lake))
+    report = update(
+        lake, since=since, fetcher=fetcher_for(lake), identity=True if args.identity else None
+    )
     for commit in report.commits:
         for dataset, rows in commit.rows.items():
             partitions = ", ".join(commit.partitions[dataset]) or "all"
@@ -64,6 +65,7 @@ def _load(args: argparse.Namespace) -> int:
         end=args.end,
         columns=args.columns.split(",") if args.columns else None,
         snapshot=args.snapshot,
+        **({"symbols": args.symbols.split(","), "as_of": args.as_of} if args.symbols else {}),
     )
     if args.out is None:
         print(frame)
@@ -91,6 +93,11 @@ def parser() -> argparse.ArgumentParser:
     refresh.add_argument(
         "--since", help="look for sessions without bars from this date (default: 10 days back)"
     )
+    refresh.add_argument(
+        "--identity",
+        action="store_true",
+        help="rebuild security identity now instead of once a week (a few minutes)",
+    )
     refresh.set_defaults(run=_update)
     commands.add_parser("status", help="what each dataset holds").set_defaults(run=_status)
     load = commands.add_parser("load", help="print or export a dataset's rows")
@@ -98,6 +105,10 @@ def parser() -> argparse.ArgumentParser:
     load.add_argument("--start", help="first date, YYYY-MM-DD")
     load.add_argument("--end", help="last date, YYYY-MM-DD")
     load.add_argument("--columns", help="comma-separated column names")
+    load.add_argument(
+        "--symbols", help="comma-separated tickers; each names a security through all its tickers"
+    )
+    load.add_argument("--as-of", help="the day the --symbols tickers are meant on (default: now)")
     load.add_argument("--snapshot", type=int, help="read the lake as it was at this snapshot")
     load.add_argument("--out", help="write to this .parquet or .csv file instead of printing")
     load.set_defaults(run=_load)

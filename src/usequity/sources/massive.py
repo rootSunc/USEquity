@@ -42,3 +42,38 @@ def parse_grouped(body: bytes) -> pl.DataFrame:
         for item in json.loads(body).get("results") or []
     ]
     return pl.DataFrame(rows, schema=GROUPED_SCHEMA, orient="row")
+
+
+TICKERS_URL = "https://api.massive.com/v3/reference/tickers"
+
+
+def tickers_request(active: bool) -> Request:
+    """The first page of the reference list: the listed tickers, or the delisted ones."""
+    state = "true" if active else "false"
+    return Request(
+        NAME,
+        f"tickers/{state}",
+        TICKERS_URL,
+        (
+            ("market", "stocks"),
+            ("active", state),
+            ("limit", "1000"),
+            ("order", "asc"),
+            ("sort", "ticker"),
+        ),
+    )
+
+
+def next_tickers_page(request: Request, body: bytes) -> Request | None:
+    """The page after *body*: the vendor hands out its whole address."""
+    following = json.loads(body).get("next_url")
+    if not following:
+        return None
+    base = request.key.split("#")[0]
+    page = int(request.key.partition("#")[2] or 1) + 1
+    return Request(NAME, f"{base}#{page}", following)
+
+
+def parse_tickers(body: bytes) -> list[dict]:
+    """The records of one page of the reference list, as the vendor names their fields."""
+    return list(json.loads(body).get("results") or [])
