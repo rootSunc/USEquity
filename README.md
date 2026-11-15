@@ -20,7 +20,7 @@
 |---|---|---|
 | `trading_calendar` | 交易日、开收盘时间、半日市 | 可用 |
 | `securities`、`symbol_history` | 证券身份，代码在哪段时间指向哪只证券 | 可用；2020 年以前的更名只有部分能接上 |
-| `daily_bars` | 未复权日线 | 日更可用；2016 年起的历史回补计划中 |
+| `daily_bars` | 未复权日线 | 日更可用；2016-01-04 起已回补（2,686 万行） |
 | `corporate_actions`、`adj_factors` | 拆股、分红及复权因子 | 计划中 |
 | `issuers`、`filings`、`financial_facts`、`fundamentals` | SEC 申报与 XBRL 财务 | 计划中 |
 
@@ -51,6 +51,8 @@ uv run usequity load trading_calendar --start 2026-11-01 --end 2026-11-30
 
 `update` 会补上最近 10 天里缺日线的交易日（`--since 2026-10-01` 可以看得更远，Massive 免费层只有近两年）。一个交易日约 10 个请求；每个来源的原始响应都保存在湖目录的 `raw/` 下。两个来源的开高低收不一致的行带 `cross_source_divergence` 标记，存的是 Alpaca 的值。
 
+`usequity backfill --start 2016-01-01` 按月补没有日线的交易日，每个月问身份表里的全部代码。`--uncovered` 则只补已经有日线的交易日里、身份区间覆盖不到的代码（代码被后来的证券复用时，前任的行情在这里）。
+
 ```python
 from usequity import open_lake
 
@@ -67,7 +69,7 @@ bars = lake.load("daily_bars", symbols=["META"], start="2020-01-01")
 - `symbols=["META"]` 指的是现在叫 META 的那只证券：结果包含它还叫 FB 时的行，不包含更早用过 META 这个代码的另一只基金。要按某一天的代码查，加 `as_of="2021-06-30"`。
 - 跨时间分析请按 `security_id` 分组，不要按 `symbol` 分组。
 - `security_id` 为空表示身份表里没有覆盖这一行的区间，数据照常返回。
-- 身份来自 Massive 的参考数据（每个代码只有现持有者或最后一个持有者）和 Alpaca 的更名记录（2020 年起才密集）。更早的更名只有新旧代码的 FIGI 相同才能接上；被复用代码的前任如果没有留下更名记录，那段历史会被算到现持有者头上。
+- 身份来自 Massive 的参考数据（每个代码只有现持有者或最后一个持有者）和 Alpaca 的更名记录（2020 年起才密集）。更早的更名只有新旧代码的 FIGI 相同才能接上。落在所有区间之外的行情照样保存，`security_id` 为空，不会算到现在的持有者头上；区间从 1970 年起、中间没有断点的代码，前任的行情仍会算到现持有者头上。
 
 `update` 每周重建一次身份表（约 40 个请求，几分钟），`usequity update --identity` 立即重建。
 

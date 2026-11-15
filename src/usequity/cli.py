@@ -11,7 +11,7 @@ from pathlib import Path
 from equitylake_core.catalog import CatalogError
 
 from usequity import REGISTRY, USLake, __version__, lake_root, open_lake
-from usequity.update import fetcher_for, update
+from usequity.update import backfill, fetcher_for, update
 
 
 def _init(args: argparse.Namespace) -> int:
@@ -43,6 +43,29 @@ def _update(args: argparse.Namespace) -> int:
         return 2
     if not report.commits:
         print("up to date")
+    return 0
+
+
+def _backfill(args: argparse.Namespace) -> int:
+    lake = open_lake(args.root)
+    fetcher = fetcher_for(lake)
+    if fetcher is None:
+        raise ValueError("no source is configured: see configs/sources.example.toml")
+    report = backfill(
+        lake,
+        fetcher,
+        date.fromisoformat(args.start),
+        date.fromisoformat(args.end) if args.end else None,
+        uncovered=args.uncovered,
+        progress=lambda line: print(line, flush=True),
+    )
+    for note in report.notes:
+        print(note)
+    rows = sum(commit.rows.get("daily_bars", 0) for commit in report.commits)
+    print(f"{len(report.commits)} month(s) written, {rows:,} rows in them")
+    if report.missing:
+        print(f"{len(report.missing)} session(s) still without bars")
+        return 2
     return 0
 
 
@@ -99,6 +122,19 @@ def parser() -> argparse.ArgumentParser:
         help="rebuild security identity now instead of once a week (a few minutes)",
     )
     refresh.set_defaults(run=_update)
+    fill = commands.add_parser(
+        "backfill", help="fetch daily bars of past sessions, a month at a time"
+    )
+    fill.add_argument(
+        "--start", required=True, help="first date, YYYY-MM-DD (bars exist from 2016)"
+    )
+    fill.add_argument("--end", help="last date, YYYY-MM-DD (default: today)")
+    fill.add_argument(
+        "--uncovered",
+        action="store_true",
+        help="on sessions that already have bars, fetch tickers no identity interval covers",
+    )
+    fill.set_defaults(run=_backfill)
     commands.add_parser("status", help="what each dataset holds").set_defaults(run=_status)
     load = commands.add_parser("load", help="print or export a dataset's rows")
     load.add_argument("dataset", choices=REGISTRY.names())

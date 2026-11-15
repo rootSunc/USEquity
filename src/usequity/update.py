@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
@@ -137,5 +138,96 @@ def update(
         if commit is not None:
             report.commits.append(commit)
         known = bars["symbol"].to_list()
+    report.requests = dict(fetcher.requests)
+    return report
+
+
+def _months(start: date, end: date) -> list[tuple[date, date]]:
+    """The calendar months from *start* to *end*, each cut to that range, latest first."""
+    found = []
+    first = start
+    while first <= end:
+        following = date(first.year + (first.month == 12), first.month % 12 + 1, 1)
+        found.append((first, min(end, following - timedelta(days=1))))
+        first = following
+    return found[::-1]
+
+
+def _covered(history, start: date, end: date) -> set[str]:
+    """Tickers ``symbol_history`` has an interval for somewhere in *start*..*end*."""
+    rows = history.filter(
+        (history["start_date"] <= end)
+        & (history["end_date"].is_null() | (history["end_date"] >= start))
+    )
+    return set(rows["symbol"].unique().to_list())
+
+
+def backfill(
+    lake: Lake,
+    fetcher: Fetcher,
+    start: date,
+    end: date | None = None,
+    *,
+    now: datetime | None = None,
+    uncovered: bool = False,
+    progress: Callable[[str], None] = lambda line: None,
+) -> Report:
+    """Fetch bars from *start* to *end*, a month at a time, latest first.
+
+    Without *uncovered*, every finished session that has no bars is fetched,
+    asking every ticker ``symbol_history`` knows. Asking a ticker on a day it
+    was not in use returns nothing, so a ticker reused by a later security
+    still yields the earlier holder's bars. With *uncovered*, sessions that
+    already have bars are asked again, but only for the tickers no interval
+    covers: that is what an earlier run, which asked only for tickers in use,
+    left out. Either way a month is its own snapshot, so the run can stop and
+    be repeated. A ticker the history does not know of is not fetched.
+    """
+    moment = now or datetime.now(UTC)
+    report = Report()
+    last = min(end or moment.date(), moment.date())
+    due = _sessions_due(lake, start, moment)
+    history = Lake.load(lake, "symbol_history")
+    if history.is_empty():
+        report.notes.append("security identity is empty: run `usequity update --identity` first")
+        report.missing = [day for day in due if day <= last]
+        return report
+    known = set(history["symbol"].unique().to_list())
+    for first, final in _months(start, last):
+        sessions = [day for day in due if first <= day <= final]
+        if not sessions:
+            continue
+        have = set(
+            Lake.load(lake, "daily_bars", start=first, end=final, columns=["date"])["date"].unique()
+        )
+        target = [day for day in sessions if (day in have) is uncovered]
+        if not target:
+            continue
+        symbols = sorted(known - _covered(history, target[0], target[-1]) if uncovered else known)
+        if not symbols:
+            continue
+        try:
+            bars = daily_bars.fetch_range(fetcher, symbols, target[0], target[-1])
+        except FetchError as exc:
+            report.notes.append(f"{first:%Y-%m}: not fetched ({exc})")
+            if not uncovered:
+                report.missing.extend(target)
+            progress(report.notes[-1])
+            continue
+        bars = bars.filter(bars["date"].is_in(target))
+        got = set(bars["date"].unique())
+        if not uncovered:
+            report.missing.extend(day for day in target if day not in got)
+        if not bars.is_empty():
+            with lake.write(f"backfill-{first:%Y%m}") as write:
+                write.put("daily_bars", bars)
+                commit = write.commit(message=f"daily_bars {first:%Y-%m}")
+            if commit is not None:
+                report.commits.append(commit)
+        progress(
+            f"{first:%Y-%m}: {bars.height:,} rows for {len(got)} of {len(target)} session(s), "
+            f"{bars['symbol'].n_unique():,} of {len(symbols):,} symbols asked; "
+            f"{fetcher.requests.get(alpaca.NAME, 0):,} requests so far"
+        )
     report.requests = dict(fetcher.requests)
     return report

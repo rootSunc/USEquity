@@ -17,7 +17,7 @@ from usequity import REGISTRY
 from usequity.datasets.daily_bars import DIVERGENCE
 from usequity.sources import alpaca, massive
 from usequity.symbols import plain
-from usequity.update import update
+from usequity.update import backfill, update
 
 FRIDAY, MONDAY = date(2026, 11, 13), date(2026, 11, 16)
 
@@ -59,12 +59,21 @@ class Market:
                 for symbol, close in self.grouped[day].items()
             ]
             return Response(200, json.dumps({"results": results}).encode())
-        day = date.fromisoformat(query["start"])
-        wanted = sorted(set(query["symbols"].split(",")) & set(self.bars.get(day, {})))
+        first, last = date.fromisoformat(query["start"]), date.fromisoformat(query["end"])
+        asked = set(query["symbols"].split(","))
+        wanted = sorted(
+            (symbol, day)
+            for day, closes in self.bars.items()
+            if first <= day <= last
+            for symbol in closes
+            if symbol in asked
+        )
         at = int(query.get("page_token", 0))
-        page = wanted[at : at + self.page_rows]
+        bars: dict[str, list] = {}
+        for symbol, day in wanted[at : at + self.page_rows]:
+            bars.setdefault(symbol, []).append(_bar(day, self.bars[day][symbol]))
         body = {
-            "bars": {symbol: [_bar(day, self.bars[day][symbol])] for symbol in page},
+            "bars": bars,
             "next_page_token": str(at + self.page_rows)
             if at + self.page_rows < len(wanted)
             else None,
@@ -229,3 +238,99 @@ def test_a_session_no_source_serves_stays_missing(lake):
     assert report.missing == [FRIDAY]
     assert report.notes == ["2026-11-13: no symbols to ask for"]
     assert lake.load("daily_bars").is_empty()
+
+
+def test_a_backfill_fetches_the_sessions_without_bars_a_month_at_a_time(lake):
+    market = Market()
+    october, november = date(2026, 10, 30), date(2026, 11, 2)
+    market.grouped[FRIDAY] = market.bars[FRIDAY] = {"AAA": 11.0}
+    market.bars[october] = {"AAA": 9.0, "GONE": 9.5, "LATER": 10.5}
+    market.bars[november] = {"AAA": 10.0, "LATER": 11.5}
+    fetcher = market.fetcher(lake.root)
+    now = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
+    assert backfill(lake, fetcher, october, now=now).notes == [
+        "security identity is empty: run `usequity update --identity` first"
+    ]
+    update(lake, now=now, since=FRIDAY, identity=False, fetcher=fetcher)
+    history = pl.DataFrame(
+        {
+            "symbol": ["AAA", "GONE", "LATER", "LATER"],
+            "start_date": [date(1970, 1, 1), date(1970, 1, 1), date(1970, 1, 1), date(2026, 11, 1)],
+            "end_date": [None, date(2026, 10, 30), date(2026, 9, 30), None],
+            "security_id": ["US0000001", "US0000002", "US0000003", "US0000004"],
+            "basis": ["directory"] * 4,
+        }
+    )
+    with lake.write("identity") as write:
+        write.replace("symbol_history", history)
+        write.commit()
+    market.asked.clear()
+    lines: list[str] = []
+    report = backfill(lake, fetcher, date(2026, 10, 29), now=now, progress=lines.append)
+    asked = [(query["start"], query["end"], query["symbols"]) for _, query in market.asked]
+    # November first. Every known ticker is asked, so a reused ticker's earlier
+    # holder (LATER in October) comes back with the month.
+    assert asked == [
+        ("2026-11-02", "2026-11-12", "AAA,GONE,LATER"),
+        ("2026-10-29", "2026-10-30", "AAA,GONE,LATER"),
+    ]
+    assert [line.split(":")[0] for line in lines] == ["2026-11", "2026-10"]
+    stored = lake.load("daily_bars").select("date", "symbol", "close").rows()
+    assert stored == [
+        (october, "AAA", 9.0),
+        (october, "GONE", 9.5),
+        (october, "LATER", 10.5),
+        (november, "AAA", 10.0),
+        (november, "LATER", 11.5),
+        (FRIDAY, "AAA", 11.0),
+    ]
+    # Sessions the source had nothing for are reported, and asked for again next time.
+    assert october not in report.missing and date(2026, 10, 29) in report.missing
+    assert len(report.commits) == 2
+
+
+def test_uncovered_fetches_tickers_no_interval_covers_on_sessions_already_stored(lake):
+    market = Market()
+    october, november = date(2026, 10, 30), date(2026, 11, 2)
+    market.bars[october] = {"LATER": 10.5}
+    update(lake, now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC))
+    history = pl.DataFrame(
+        {
+            "symbol": ["AAA", "GONE", "LATER", "LATER"],
+            "start_date": [date(1970, 1, 1), date(1970, 1, 1), date(1970, 1, 1), date(2026, 11, 1)],
+            "end_date": [None, date(2026, 10, 30), date(2026, 9, 30), None],
+            "security_id": ["US0000001", "US0000002", "US0000003", "US0000004"],
+            "basis": ["directory"] * 4,
+        }
+    )
+    # What a run that asked only for tickers in use would have stored.
+    seeded = pl.DataFrame(
+        {
+            "date": [october, october, november],
+            "symbol": ["AAA", "GONE", "AAA"],
+            "close": [9.0, 9.5, 10.0],
+        }
+    )
+    with lake.write("seed") as write:
+        write.replace("symbol_history", history)
+        write.put("daily_bars", seeded)
+        write.commit()
+    market.asked.clear()
+    report = backfill(
+        lake,
+        market.fetcher(lake.root),
+        date(2026, 10, 1),
+        now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
+        uncovered=True,
+    )
+    asked = [(query["start"], query["end"], query["symbols"]) for _, query in market.asked]
+    # November's stored session is covered by AAA and LATER, so only GONE is asked.
+    # October's is covered by AAA and GONE, so only LATER, the earlier holder, is asked.
+    assert asked == [("2026-11-02", "2026-11-02", "GONE"), ("2026-10-30", "2026-10-30", "LATER")]
+    assert report.missing == []
+    assert lake.load("daily_bars").select("date", "symbol", "close").rows() == [
+        (october, "AAA", 9.0),
+        (october, "GONE", 9.5),
+        (october, "LATER", 10.5),
+        (november, "AAA", 10.0),
+    ]

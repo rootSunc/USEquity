@@ -63,3 +63,19 @@ def fetch_day(
         for _, body in fetcher.pages(request, alpaca.next_page)
     ]
     return _flag(pl.concat(pages), reference), notes
+
+
+def fetch_range(fetcher: Fetcher, symbols: Sequence[str], start: date, end: date) -> pl.DataFrame:
+    """The bars of *symbols* from *start* to *end*, from Alpaca alone.
+
+    For history: the second source reaches only two years back, so these
+    rows carry no cross-source flag. Asking for a ticker on days it was not
+    in use returns nothing for those days, so *symbols* may be a superset.
+    """
+    wanted = [symbol for symbol in symbols if plain(symbol)]
+    pages = [
+        alpaca.parse_bars(body)
+        for request in alpaca.bars_requests(wanted, start, end)
+        for _, body in fetcher.pages(request, alpaca.next_page)
+    ]
+    return _flag(pl.concat(pages) if pages else pl.DataFrame(schema=alpaca.BARS_SCHEMA), None)
