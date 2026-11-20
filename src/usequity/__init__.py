@@ -9,7 +9,8 @@ from pathlib import Path
 import polars as pl
 from equitylake_core.lake import Lake
 
-from usequity import identity
+from usequity.adjust import apply_adjustment
+from usequity.identity import attach, intervals_for, within
 from usequity.market import REGISTRY
 
 __version__ = "0.2.0"
@@ -39,6 +40,7 @@ class USLake(Lake):
         where=None,
         symbols=None,
         as_of=None,
+        adjust: str | None = None,
     ) -> pl.DataFrame:
         """The rows of *dataset*; one keyed by ticker and day also gets ``security_id``.
 
@@ -48,7 +50,13 @@ class USLake(Lake):
         holds it now or held it last; with *as_of*, the one that held it on
         that day. Rows no ``symbol_history`` interval covers have a NULL
         ``security_id``.
+
+        *adjust* restates ``daily_bars`` prices: ``split`` for splits, or
+        ``total_return`` for splits and USD cash dividends. The newest price
+        stays the raw price.
         """
+        if adjust is not None and dataset != "daily_bars":
+            raise ValueError(f"{dataset} has no adjustment")
         spec = self.registry[dataset]
         by_ticker = "symbol" in spec.key and spec.time is not None
         if not by_ticker:
@@ -61,13 +69,18 @@ class USLake(Lake):
         spans = None
         if symbols is not None:
             day = date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
-            spans = identity.intervals_for(history, list(symbols), day)
+            spans = intervals_for(history, list(symbols), day)
             named = pl.col("symbol").is_in(spans["symbol"].unique().to_list())
             where = named if where is None else named & where
         frame = super().load(dataset, start=start, end=end, snapshot=snapshot, where=where)
         if spans is not None:
-            frame = identity.within(frame, spans, spec.time)
-        frame = identity.attach(frame, history, spec.time)
+            frame = within(frame, spans, spec.time)
+        frame = attach(frame, history, spec.time)
+        if adjust is not None:
+            factors = super().load("adj_factors", snapshot=snapshot)
+            if factors.is_empty():
+                raise ValueError("no adjustment factors: run `usequity update --actions`")
+            frame = apply_adjustment(frame, attach(factors, history, "ex_date"), adjust)
         wanted = list(columns) if columns is not None else list(spec.columns)
         unknown = [column for column in wanted if column not in spec.columns]
         if unknown:

@@ -1,0 +1,226 @@
+"""Adjustment factors from corporate actions and the raw closes around them.
+
+Each row is what one ex-date does to every earlier price of the security. A
+split that turns one share into four multiplies earlier prices by 1/4, and
+earlier volumes by 4. A cash dividend multiplies earlier prices by
+``(previous close - cash) / previous close``; the previous close is put into
+post-split terms when the same day also splits, because the cash amount is
+per share as of the ex-date. Only USD dividends move the factor. One whose
+previous close is missing, or that exceeds it, is left out and flagged.
+
+A spin-off is a distribution too, valued on the ex-date itself: a share is
+then worth its close plus ``new_shares`` times the new ticker's close, so
+earlier prices are multiplied by ``close / (close + new_shares * new close)``.
+Both prices are from the same moment, so no market move between two days
+enters the factor (the new ticker's when-issued price before the ex-date is
+not in the lake). The new ticker's first close within ``SPIN_OFF_PRICE_DAYS``
+stands in when it starts late. A spin-off moves ``dividend_factor`` and not
+``split_factor``, because the number of shares does not change. One without
+both prices is left out and flagged.
+
+The previous close is the security's, not the ticker's: on the first day
+under a new ticker it is the last close under the old one, and a close of
+another security that used the ticker earlier is never taken.
+"""
+
+from __future__ import annotations
+
+import polars as pl
+
+from usequity.identity import attach
+
+SCHEMA = {
+    "ex_date": pl.Date,
+    "symbol": pl.String,
+    "split_factor": pl.Float64,
+    "dividend_factor": pl.Float64,
+    "flags": pl.List(pl.String),
+}
+#: How long after the ex-date the new ticker's first close may come.
+SPIN_OFF_PRICE_DAYS = 7
+_NO_FLAG: pl.Expr = pl.lit([], dtype=pl.List(pl.String))
+
+
+_HISTORY = {
+    "symbol": pl.String,
+    "start_date": pl.Date,
+    "end_date": pl.Date,
+    "security_id": pl.String,
+}
+
+
+def _prior_closes(events: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
+    """``_event`` and ``prev_close``: the last close of each event's security before its ex-date.
+
+    A security is looked for under every ticker it had, inside that ticker's
+    interval. An event no interval covers takes the last earlier bar under its
+    ticker, when no interval covers that bar either.
+    """
+    closes = bars.select("symbol", "date", "close").drop_nulls().sort("symbol", "date")
+    eve = pl.col("ex_date") - pl.duration(days=1)
+    known = (
+        events.filter(pl.col("security_id").is_not_null())
+        .select("_event", "security_id", "ex_date")
+        .join(history.select("security_id", "symbol", "start_date", "end_date"), on="security_id")
+        .select(
+            "_event",
+            "symbol",
+            "start_date",
+            pl.min_horizontal(eve, "end_date").alias("_look"),
+            pl.lit(True).alias("_known"),
+        )
+    )
+    unknown = events.filter(pl.col("security_id").is_null()).select(
+        "_event",
+        "symbol",
+        pl.lit(None, dtype=pl.Date).alias("start_date"),
+        eve.alias("_look"),
+        pl.lit(False).alias("_known"),
+    )
+    found = (
+        pl.concat([known, unknown])
+        .sort("symbol", "_look")
+        .join_asof(
+            closes,
+            left_on="_look",
+            right_on="date",
+            by="symbol",
+            strategy="backward",
+            check_sortedness=False,
+        )
+        .filter(
+            pl.col("date").is_not_null()
+            & (pl.col("start_date").is_null() | (pl.col("date") >= pl.col("start_date")))
+        )
+    )
+    found = attach(found, history, "date").filter(
+        pl.col("_known") | pl.col("security_id").is_null()
+    )
+    return (
+        found.sort("date")
+        .unique("_event", keep="last")
+        .select("_event", pl.col("close").alias("prev_close"))
+    )
+
+
+def _spin_off_values(actions: pl.DataFrame, bars: pl.DataFrame) -> pl.DataFrame:
+    """``symbol``, ``ex_date``, ``spin_m`` (the multiplier) and ``unpriced`` of each spin-off day."""
+    schema = {"symbol": pl.String, "ex_date": pl.Date, "spin_m": pl.Float64, "unpriced": pl.Boolean}
+    if "new_symbol" not in actions.columns:
+        return pl.DataFrame(schema=schema)
+    spins = actions.filter(pl.col("action") == "spin_off")
+    if spins.is_empty():
+        return pl.DataFrame(schema=schema)
+    closes = bars.select("symbol", "date", "close").drop_nulls()
+    new = closes.select(
+        pl.col("symbol").alias("new_symbol"), "date", pl.col("close").alias("new_close")
+    ).sort("new_symbol", "date")
+    priced = (
+        spins.select("symbol", "ex_date", "new_symbol", "new_shares")
+        .join(
+            closes.rename({"date": "ex_date", "close": "ex_close"}),
+            on=["symbol", "ex_date"],
+            how="left",
+        )
+        .sort("new_symbol", "ex_date")
+        .join_asof(
+            new,
+            left_on="ex_date",
+            right_on="date",
+            by="new_symbol",
+            strategy="forward",
+            tolerance=f"{SPIN_OFF_PRICE_DAYS}d",
+            check_sortedness=False,
+        )
+    )
+    value = (pl.col("new_shares") * pl.col("new_close")).sum()
+    unpriced = pl.col("new_close").is_null().any() | pl.col("ex_close").is_null().any()
+    return priced.group_by("symbol", "ex_date").agg(
+        pl.when(unpriced | (pl.col("ex_close").first() <= 0))
+        .then(1.0)
+        .otherwise(pl.col("ex_close").first() / (pl.col("ex_close").first() + value))
+        .alias("spin_m"),
+        unpriced.alias("unpriced"),
+    )
+
+
+def derive(
+    actions: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFrame | None = None
+) -> pl.DataFrame:
+    """The change points in *actions*, using *bars* (``symbol``, ``date``, ``close``) for dividends.
+
+    *history* is ``symbol_history``; without it every ticker is its own security.
+    An event after the last session in *bars* has not happened yet and is left
+    out, so a declared dividend does not move today's price.
+    """
+    empty = pl.DataFrame(schema=SCHEMA)
+    if actions.is_empty() or bars.is_empty():
+        return empty
+    actions = actions.filter(pl.col("ex_date") <= bars["date"].max())
+    if actions.is_empty():
+        return empty
+    if history is None:
+        history = pl.DataFrame(schema=_HISTORY)
+    no_splits = pl.DataFrame(
+        schema={"symbol": pl.String, "ex_date": pl.Date, "split_m": pl.Float64}
+    )
+    no_dividends = pl.DataFrame(
+        schema={"symbol": pl.String, "ex_date": pl.Date, "cash": pl.Float64}
+    )
+    splits = (
+        actions.filter(pl.col("action") == "split")
+        .group_by("symbol", "ex_date")
+        .agg((pl.col("split_from") / pl.col("split_to")).product().alias("split_m"))
+        if "split_from" in actions.columns
+        else no_splits
+    )
+    dividends = (
+        actions.filter(
+            (pl.col("action") == "dividend") & (pl.col("currency") == "USD") & (pl.col("cash") > 0)
+        )
+        .group_by("symbol", "ex_date")
+        .agg(pl.col("cash").sum())
+        if "cash" in actions.columns
+        else no_dividends
+    )
+    spins = _spin_off_values(actions, bars)
+    if splits.is_empty() and dividends.is_empty() and spins.is_empty():
+        return empty
+    keys = pl.concat(
+        [frame.select("symbol", "ex_date") for frame in (splits, dividends, spins) if frame.height]
+    )
+    events = attach(
+        keys.unique()
+        .join(splits, on=["symbol", "ex_date"], how="left")
+        .join(dividends, on=["symbol", "ex_date"], how="left")
+        .join(spins, on=["symbol", "ex_date"], how="left")
+        .with_columns(
+            pl.col("split_m").fill_null(1.0),
+            pl.col("spin_m").fill_null(1.0),
+            pl.col("unpriced").fill_null(False),
+        ),
+        history,
+        "ex_date",
+    ).with_row_index("_event")
+    events = events.join(_prior_closes(events, bars, history), on="_event", how="left")
+    basis = pl.col("prev_close") * pl.col("split_m")
+    paid = pl.col("cash")
+    missing = paid.is_not_null() & (pl.col("prev_close").is_null() | (basis <= 0))
+    exceeds = paid.is_not_null() & ~missing & (paid >= basis)
+    dividend_m = (
+        pl.when(paid.is_null() | missing | exceeds).then(1.0).otherwise((basis - paid) / basis)
+    ) * pl.col("spin_m")
+    flags = pl.concat_list(
+        pl.when(missing)
+        .then(pl.lit(["missing_prior_close"]))
+        .when(exceeds)
+        .then(pl.lit(["dividend_exceeds_price"]))
+        .otherwise(_NO_FLAG),
+        pl.when(pl.col("unpriced")).then(pl.lit(["missing_spin_off_price"])).otherwise(_NO_FLAG),
+    )
+    return (
+        events.with_columns(split_factor=pl.col("split_m"), dividend_factor=dividend_m, flags=flags)
+        .select(list(SCHEMA))
+        .cast(SCHEMA)  # type: ignore[arg-type]
+        .sort("ex_date", "symbol")
+    )

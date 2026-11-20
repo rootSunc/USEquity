@@ -1,0 +1,362 @@
+"""Corporate actions and the adjustment factors read off them."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import polars as pl
+import pytest
+from equitylake_core.extensions import ExtensionUnavailableError
+
+from usequity import REGISTRY, USLake
+from usequity.adjust import apply_adjustment
+from usequity.datasets.adj_factors import derive
+from usequity.datasets.corporate_actions import tickers_on
+from usequity.datasets.corporate_actions.source import SCHEMA, _number
+from usequity.identity import attach
+from usequity.sources import alpaca
+from usequity.sources.massive import parse_dividends, parse_splits
+
+HISTORY = pl.DataFrame(
+    {
+        "symbol": ["ANTM", "ELV", "FB", "META", "FB"],
+        "start_date": [
+            date(1970, 1, 1),
+            date(2022, 6, 28),
+            date(1970, 1, 1),
+            date(2022, 6, 9),
+            date(2022, 6, 9),
+        ],
+        "end_date": [date(2022, 6, 27), None, date(2022, 6, 8), None, None],
+        "security_id": ["S1", "S1", "S2", "S2", "S3"],
+        "basis": ["name_change"] * 5,
+    }
+)
+
+
+def test_an_event_is_rewritten_to_the_ticker_of_its_day():
+    events = pl.DataFrame(
+        {
+            "vendor_symbol": ["ELV", "ELV", "FB", "META", "AAPL"],
+            "ex_date": [
+                date(2005, 6, 1),
+                date(2023, 1, 1),
+                date(2026, 1, 1),
+                date(2024, 3, 1),
+                date(2020, 8, 31),
+            ],
+        }
+    )
+    mapped = tickers_on(HISTORY, events)
+    assert mapped["symbol"].to_list() == ["ANTM", "ELV", "FB", "META", "AAPL"]
+
+
+def test_pages_parse_and_a_split_with_no_ratio_is_dropped():
+    splits = parse_splits(
+        json.dumps(
+            {
+                "results": [
+                    {
+                        "ticker": "AAPL",
+                        "execution_date": "2020-08-31",
+                        "split_from": 1,
+                        "split_to": 4,
+                        "id": "s1",
+                    },
+                    {
+                        "ticker": "BAD",
+                        "execution_date": "2020-01-01",
+                        "split_from": None,
+                        "split_to": 2,
+                        "id": "s2",
+                    },
+                ]
+            }
+        ).encode()
+    )
+    assert splits["vendor_symbol"].to_list() == ["AAPL", "BAD"]
+    dividends = parse_dividends(
+        json.dumps(
+            {
+                "results": [
+                    {
+                        "ticker": "AAPL",
+                        "ex_dividend_date": "2020-11-06",
+                        "cash_amount": 0.205,
+                        "currency": "USD",
+                        "dividend_type": "CD",
+                        "id": "d1",
+                    }
+                ]
+            }
+        ).encode()
+    )
+    assert dividends.select("vendor_symbol", "cash", "kind").rows() == [("AAPL", 0.205, "CD")]
+    assert parse_splits(b'{"results": []}').is_empty()
+
+
+def _frame(data: dict) -> pl.DataFrame:
+    """Rows of corporate_actions; a column left out is null."""
+    frame = pl.DataFrame(data)
+    missing = [pl.lit(None).alias(name) for name in SCHEMA if name not in frame.columns]
+    return frame.with_columns(missing).select(list(SCHEMA)).cast(SCHEMA)  # type: ignore[arg-type]
+
+
+def _actions():
+    return _frame(
+        {
+            "ex_date": [date(2020, 8, 31), date(2020, 11, 6), date(2020, 11, 6)],
+            "symbol": ["A", "A", "A"],
+            "action": ["split", "dividend", "dividend"],
+            "seq": [0, 0, 1],
+            "split_from": [1.0, None, None],
+            "split_to": [4.0, None, None],
+            "cash": [None, 0.5, 0.5],
+            "currency": [None, "USD", "USD"],
+            "kind": ["split", "CD", "CD"],
+            "source": ["massive"] * 3,
+        },
+    )
+
+
+def _bars():
+    return pl.DataFrame(
+        {
+            "symbol": ["A", "A", "A", "A"],
+            "date": [date(2020, 8, 28), date(2020, 8, 31), date(2020, 11, 5), date(2020, 11, 6)],
+            "close": [400.0, 100.0, 118.0, 117.0],
+        }
+    )
+
+
+def test_a_factor_row_is_its_own_days_multiplier():
+    factors = derive(_actions(), _bars())
+    assert factors.select("ex_date", "split_factor", "dividend_factor", "flags").rows() == [
+        (date(2020, 8, 31), 0.25, 1.0, []),
+        (date(2020, 11, 6), 1.0, 117 / 118, []),
+    ]
+
+
+def _renamed():
+    """S2 trades as FB, then as META, and splits 1:2 as META; S3 takes over FB."""
+    actions = _frame(
+        {
+            "ex_date": [date(2022, 6, 9), date(2022, 6, 10), date(2024, 1, 2)],
+            "symbol": ["META", "FB", "META"],
+            "action": ["dividend", "dividend", "split"],
+            "seq": [0, 0, 0],
+            "split_from": [None, None, 1.0],
+            "split_to": [None, None, 2.0],
+            "cash": [1.0, 1.0, None],
+            "currency": ["USD", "USD", None],
+            "kind": ["CD", "CD", "split"],
+            "source": ["massive"] * 3,
+        },
+    )
+    bars = pl.DataFrame(
+        {
+            "symbol": ["FB", "META", "FB", "META"],
+            "date": [date(2022, 6, 8), date(2022, 6, 9), date(2022, 6, 10), date(2024, 1, 2)],
+            "close": [100.0, 99.0, 40.0, 50.0],
+            "volume": [10.0, 10.0, 10.0, 20.0],
+        }
+    )
+    return actions, bars
+
+
+def test_the_prior_close_is_the_securitys_across_a_rename_and_not_a_reused_tickers():
+    actions, bars = _renamed()
+    factors = derive(actions, bars, HISTORY)
+    assert factors.select("ex_date", "symbol", "dividend_factor", "flags").rows() == [
+        (date(2022, 6, 9), "META", 0.99, []),
+        (date(2022, 6, 10), "FB", 1.0, ["missing_prior_close"]),
+        (date(2024, 1, 2), "META", 1.0, []),
+    ]
+
+
+def test_adjustment_follows_the_security_through_a_rename_and_leaves_a_reused_ticker():
+    actions, bars = _renamed()
+    factors = attach(derive(actions, bars, HISTORY), HISTORY, "ex_date")
+    owned = attach(bars, HISTORY, "date")
+    split = apply_adjustment(owned, factors, "split")
+    assert split.select("symbol", "date").equals(owned.select("symbol", "date"))
+    assert split["close"].to_list() == pytest.approx([50.0, 49.5, 40.0, 50.0])
+    assert split["volume"].to_list() == pytest.approx([20.0, 20.0, 10.0, 20.0])
+    total = apply_adjustment(owned, factors, "total_return")
+    assert total["close"].to_list() == pytest.approx([49.5, 49.5, 40.0, 50.0])
+
+
+def test_a_declared_dividend_after_the_last_session_is_left_out():
+    future = _actions().with_columns(
+        pl.when(pl.col("action") == "dividend")
+        .then(pl.lit(date(2020, 11, 9)))
+        .otherwise(pl.col("ex_date"))
+        .alias("ex_date")
+    )
+    assert derive(future, _bars())["ex_date"].to_list() == [date(2020, 8, 31)]
+
+
+def test_a_dividend_without_a_prior_close_is_flagged_and_not_applied():
+    actions = pl.DataFrame(
+        {
+            "ex_date": [date(2020, 11, 6)],
+            "symbol": ["B"],
+            "action": ["dividend"],
+            "cash": [1.0],
+            "currency": ["USD"],
+        }
+    )
+    factors = derive(actions, _bars())
+    assert factors["flags"].to_list() == [["missing_prior_close"]]
+    assert factors["dividend_factor"].to_list() == [1.0]
+
+
+def test_adjustment_scales_prices_before_the_ex_date_and_volume_the_other_way():
+    factors = derive(_actions(), _bars())
+    bars = _bars().with_columns(volume=pl.lit(100.0))
+    ratio = 117 / 118
+    split = apply_adjustment(bars, factors, "split")
+    assert split["close"].to_list() == pytest.approx([100.0, 100.0, 118.0, 117.0])
+    assert split["volume"].to_list() == pytest.approx([400.0, 100.0, 100.0, 100.0])
+    total = apply_adjustment(bars, factors, "total_return")
+    assert total["close"].to_list() == pytest.approx(
+        [100.0 * ratio, 100.0 * ratio, 118.0 * ratio, 117.0]
+    )
+
+
+def test_numbering_counts_only_events_that_share_a_key():
+    numbered = _number(
+        pl.DataFrame(
+            {
+                "ex_date": [date(2020, 11, 6), date(2020, 11, 6)],
+                "symbol": ["A", "A"],
+                "action": ["dividend", "dividend"],
+                "split_from": [None, None],
+                "split_to": [None, None],
+                "cash": [0.5, 0.5],
+                "currency": ["USD", "USD"],
+                "kind": ["CD", "SC"],
+                "action_id": ["b", "a"],
+            }
+        )
+    )
+    assert numbered["seq"].to_list() == [0, 1]
+    assert numbered.sort("seq")["kind"].to_list() == ["SC", "CD"]
+
+
+@pytest.fixture
+def lake(tmp_path):
+    try:
+        lake = USLake.init(tmp_path / "lake", REGISTRY)
+    except ExtensionUnavailableError as exc:
+        pytest.skip(str(exc))
+    factors = derive(_actions(), _bars())
+    bars = _bars().with_columns(pl.lit(100.0).alias("volume"))
+    with lake.write("seed") as write:
+        write.replace(
+            "symbol_history",
+            HISTORY.select("symbol", "start_date", "end_date", "security_id", "basis"),
+        )
+        write.put("daily_bars", bars)
+        write.replace("adj_factors", factors)
+        write.commit()
+    return lake
+
+
+def test_load_adjusts_daily_bars_and_refuses_it_for_anything_else(lake):
+    adjusted = lake.load(
+        "daily_bars", symbols=["A"], adjust="split", columns=["date", "close", "volume"]
+    )
+    assert adjusted["close"].to_list() == pytest.approx([100.0, 100.0, 118.0, 117.0])
+    assert adjusted.columns[-1] == "security_id"
+    with pytest.raises(ValueError, match="has no adjustment"):
+        lake.load("trading_calendar", adjust="split")
+    bare = USLake(lake.root, REGISTRY)
+    with bare.write("drop") as write:
+        write.replace("adj_factors", derive(pl.DataFrame({"action": []}), _bars()))
+        write.commit()
+    with pytest.raises(ValueError, match="no adjustment factors"):
+        bare.load("daily_bars", adjust="total_return")
+
+
+def test_a_spin_off_replaces_the_split_massive_restates_it_as():
+    events = _frame(
+        {
+            "ex_date": [date(2023, 1, 4), date(2023, 1, 4), date(2021, 8, 2)],
+            "symbol": ["GE", "GE", "GE"],
+            "action": ["split", "spin_off", "split"],
+            "split_from": [1000.0, None, 8.0],
+            "split_to": [1281.0, None, 1.0],
+            "new_symbol": [None, "GEHC", None],
+            "new_shares": [None, 1 / 3, None],
+            "kind": ["split", "spin_off", "split"],
+            "source": ["massive", "alpaca", "massive"],
+        }
+    )
+    kept = _number(events)
+    assert kept.select("ex_date", "action", "source").rows() == [
+        (date(2021, 8, 2), "split", "massive"),
+        (date(2023, 1, 4), "spin_off", "alpaca"),
+    ]
+
+
+def test_a_spin_off_moves_only_the_dividend_factor_by_the_parents_share_of_the_value():
+    actions = _frame(
+        {
+            "ex_date": [date(2023, 1, 4), date(2023, 1, 4)],
+            "symbol": ["P", "Q"],
+            "action": ["spin_off", "spin_off"],
+            "new_symbol": ["N", "GONE"],
+            "new_shares": [0.5, 1.0],
+            "kind": ["spin_off", "spin_off"],
+            "source": ["alpaca", "alpaca"],
+        }
+    )
+    bars = pl.DataFrame(
+        {
+            "symbol": ["P", "P", "N", "Q", "Q"],
+            "date": [
+                date(2023, 1, 3),
+                date(2023, 1, 4),
+                date(2023, 1, 5),
+                date(2023, 1, 3),
+                date(2023, 1, 4),
+            ],
+            "close": [100.0, 90.0, 20.0, 50.0, 49.0],
+        }
+    )
+    factors = derive(actions, bars)
+    assert factors.select("symbol", "split_factor", "dividend_factor", "flags").rows() == [
+        ("P", 1.0, 90 / (90 + 0.5 * 20), []),
+        ("Q", 1.0, 1.0, ["missing_spin_off_price"]),
+    ]
+
+
+def test_spin_offs_parse_with_shares_per_source_share():
+    body = json.dumps(
+        {
+            "corporate_actions": {
+                "spin_offs": [
+                    {
+                        "source_symbol": "MMM",
+                        "new_symbol": "SOLV",
+                        "ex_date": "2024-04-01",
+                        "source_rate": 4,
+                        "new_rate": 1,
+                        "id": "s",
+                    },
+                    {
+                        "source_symbol": "X",
+                        "new_symbol": "Y",
+                        "ex_date": "2024-04-01",
+                        "source_rate": 0,
+                        "new_rate": 1,
+                    },
+                ]
+            }
+        }
+    ).encode()
+    assert alpaca.parse_spin_offs(body).select("symbol", "new_symbol", "new_shares").rows() == [
+        ("MMM", "SOLV", 0.25)
+    ]

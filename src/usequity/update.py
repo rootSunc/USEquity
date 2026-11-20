@@ -11,7 +11,7 @@ from equitylake_core.raw import RawArchive
 from equitylake_core.source import Fetcher, FetchError
 
 from usequity import config
-from usequity.datasets import daily_bars, securities
+from usequity.datasets import adj_factors, corporate_actions, daily_bars, securities
 from usequity.market import DERIVED
 from usequity.sources import alpaca, massive
 
@@ -86,6 +86,8 @@ def update(
     since: date | None = None,
     fetcher: Fetcher | None = None,
     identity: bool | None = None,
+    actions: bool = False,
+    progress: Callable[[str], None] = lambda _line: None,
 ) -> Report:
     """Derive the computed datasets, then fetch every finished session that has no bars.
 
@@ -138,8 +140,57 @@ def update(
         if commit is not None:
             report.commits.append(commit)
         known = bars["symbol"].to_list()
+    if actions:
+        _refresh_actions(lake, fetcher, report, progress)
+    elif any("daily_bars" in commit.rows for commit in report.commits):
+        _rederive_factors(lake, report)
     report.requests = dict(fetcher.requests)
     return report
+
+
+def _rederive_factors(lake: Lake, report: Report) -> None:
+    """Recompute the adjustment factors once new sessions may have reached a stored ex-date."""
+    actions = Lake.load(lake, "corporate_actions")
+    if actions.is_empty():
+        return
+    bars = Lake.load(lake, "daily_bars", columns=["symbol", "date", "close"])
+    factors = adj_factors.derive(actions, bars, Lake.load(lake, "symbol_history"))
+    with lake.write(f"factors-{date.today():%Y%m%d}") as write:
+        write.replace("adj_factors", factors)
+        commit = write.commit(message="adj_factors")
+    if commit is not None:
+        report.commits.append(commit)
+
+
+def _refresh_actions(
+    lake: Lake, fetcher: Fetcher, report: Report, progress: Callable[[str], None]
+) -> None:
+    """Replace corporate actions and recompute the adjustment factors.
+
+    The first run takes every split and dividends since 2016. A later run
+    refetches the last two weeks and keeps the older rows, so a correction
+    near the edge is picked up without rereading the whole history.
+    """
+    history = Lake.load(lake, "symbol_history")
+    stored = Lake.load(lake, "corporate_actions")
+    since = None
+    if stored.height:
+        since = stored["ex_date"].max() - corporate_actions.OVERLAP
+    try:
+        fresh = corporate_actions.fetch(fetcher, history, since=since, progress=progress)
+    except FetchError as exc:
+        report.notes.append(f"corporate actions not refreshed ({exc})")
+        return
+    actions = fresh if since is None else corporate_actions.merge(stored, fresh, since)
+    bars = Lake.load(lake, "daily_bars", columns=["symbol", "date", "close"])
+    factors = adj_factors.derive(actions, bars, history)
+    with lake.write(f"actions-{date.today():%Y%m%d}") as write:
+        write.replace("corporate_actions", actions)
+        write.replace("adj_factors", factors)
+        commit = write.commit(message="corporate actions")
+    if commit is not None:
+        report.commits.append(commit)
+    progress(f"corporate actions: {actions.height:,} events, {factors.height:,} factor rows")
 
 
 def _months(start: date, end: date) -> list[tuple[date, date]]:

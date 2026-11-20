@@ -8,10 +8,23 @@ from datetime import date
 import polars as pl
 from equitylake_core.spec import Registry
 
-from usequity.datasets import daily_bars, securities, trading_calendar
+from usequity.datasets import (
+    adj_factors,
+    corporate_actions,
+    daily_bars,
+    securities,
+    trading_calendar,
+)
 
 REGISTRY = Registry(
-    [trading_calendar.SPEC, securities.SECURITIES, securities.HISTORY, daily_bars.SPEC]
+    [
+        trading_calendar.SPEC,
+        securities.SECURITIES,
+        securities.HISTORY,
+        corporate_actions.SPEC,
+        adj_factors.SPEC,
+        daily_bars.SPEC,
+    ]
 )
 
 #: Datasets computed rather than fetched: name to a function of today's date

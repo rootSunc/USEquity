@@ -21,7 +21,7 @@
 | `trading_calendar` | 交易日、开收盘时间、半日市 | 可用 |
 | `securities`、`symbol_history` | 证券身份，代码在哪段时间指向哪只证券 | 可用；2020 年以前的更名只有部分能接上 |
 | `daily_bars` | 未复权日线 | 日更可用；2016-01-04 起已回补（2,686 万行） |
-| `corporate_actions`、`adj_factors` | 拆股、分红及复权因子 | 计划中 |
+| `corporate_actions`、`adj_factors` | 拆股、分红、拆分（spin-off）及复权因子 | 可用；读取时 `adjust="split"` 或 `"total_return"` |
 | `issuers`、`filings`、`financial_facts`、`fundamentals` | SEC 申报与 XBRL 财务 | 计划中 |
 
 不做：盘前盘后、分钟线、逐笔、OTC、实时行情。

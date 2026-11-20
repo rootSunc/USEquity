@@ -15,6 +15,10 @@ import polars as pl
 
 _NEVER = date(9999, 12, 31)
 
+#: Whose a row with ``security_id`` and ``symbol`` is: its security, or, when no
+#: interval covers it, the ticker itself, apart from any security that used the ticker.
+OWNER: pl.Expr = pl.coalesce(pl.col("security_id"), pl.lit("ticker:") + pl.col("symbol"))
+
 
 def intervals_for(
     history: pl.DataFrame, symbols: Sequence[str], as_of: date | None = None
