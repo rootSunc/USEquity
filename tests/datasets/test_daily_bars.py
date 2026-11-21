@@ -150,6 +150,7 @@ def test_an_update_stores_each_finished_session_and_flags_a_disagreement(lake):
         now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
         since=FRIDAY,
         identity=False,
+        actions=False,
         fetcher=market.fetcher(lake.root),
     )
     assert report.missing == []
@@ -189,6 +190,7 @@ def test_a_stored_session_is_not_asked_for_again_and_an_open_one_not_yet(lake):
         now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
         since=FRIDAY,
         identity=False,
+        actions=False,
         fetcher=fetcher,
     )
     # Monday 20:00 UTC: the session closes at 21:00.
@@ -197,6 +199,7 @@ def test_a_stored_session_is_not_asked_for_again_and_an_open_one_not_yet(lake):
         now=datetime(2026, 11, 16, 20, 0, tzinfo=UTC),
         since=FRIDAY,
         identity=False,
+        actions=False,
         fetcher=fetcher,
     )
     assert during.commits == [] and during.missing == []
@@ -213,6 +216,7 @@ def test_without_the_second_source_the_last_sessions_symbols_are_asked_for(lake)
         now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
         since=FRIDAY,
         identity=False,
+        actions=False,
         fetcher=fetcher,
     )
     report = update(
@@ -220,6 +224,7 @@ def test_without_the_second_source_the_last_sessions_symbols_are_asked_for(lake)
         now=datetime(2026, 11, 17, 12, 0, tzinfo=UTC),
         since=FRIDAY,
         identity=False,
+        actions=False,
         fetcher=fetcher,
     )
     assert report.missing == []
@@ -238,6 +243,7 @@ def test_a_session_no_source_serves_stays_missing(lake):
         now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
         since=FRIDAY,
         identity=False,
+        actions=False,
         fetcher=market.fetcher(lake.root, with_massive=False),
     )
     assert report.missing == [FRIDAY]
@@ -253,6 +259,7 @@ def test_an_empty_role_is_said_once_with_what_it_costs(lake):
         now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
         since=FRIDAY,
         identity=False,
+        actions=False,
         fetcher=market.fetcher(lake.root, with_massive=False),
     )
     said = [note for note in report.notes if "no verify source" in note]
@@ -273,6 +280,7 @@ def test_a_lake_can_leave_verification_out_though_it_could_verify(lake):
         now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
         since=FRIDAY,
         identity=False,
+        actions=False,
         fetcher=fetcher,
         roles=roles,
     )
@@ -291,6 +299,7 @@ def test_without_a_primary_source_no_bars_are_asked_for(lake):
         now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
         since=FRIDAY,
         identity=False,
+        actions=False,
         fetcher=fetcher,
         roles=roles,
     )
@@ -309,7 +318,7 @@ def test_a_backfill_fetches_the_sessions_without_bars_a_month_at_a_time(lake):
     assert backfill(lake, fetcher, october, now=now).notes == [
         "security identity is empty: run `usequity update --identity` first"
     ]
-    update(lake, now=now, since=FRIDAY, identity=False, fetcher=fetcher)
+    update(lake, now=now, since=FRIDAY, identity=False, actions=False, fetcher=fetcher)
     history = pl.DataFrame(
         {
             "symbol": ["AAA", "GONE", "LATER", "LATER"],

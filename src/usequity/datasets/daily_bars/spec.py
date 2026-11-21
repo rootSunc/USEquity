@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import date
+
+from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
 
 SPEC = DatasetSpec(
@@ -29,6 +32,8 @@ SPEC = DatasetSpec(
     time="date",
     partition="month",
     sort=("symbol", "date"),
+    # Owed for every session from the first one the source serves.
+    coverage=Coverage("session", start=date(2016, 1, 4)),
     rules=(
         Rule("high_is_highest", "high >= low AND high >= open AND high >= close"),
         Rule("low_is_lowest", "low <= open AND low <= close"),

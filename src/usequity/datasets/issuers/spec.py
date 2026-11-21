@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import timedelta
+
+from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
 
 SPEC = DatasetSpec(
@@ -28,5 +31,7 @@ SPEC = DatasetSpec(
         "source": "VARCHAR",
     },
     key=("cik",),
+    # Kept current a day at a time: owed a refresh once a day has passed since the last.
+    coverage=Coverage("day", by="write", lag=timedelta(days=1)),
     rules=(Rule("cik_is_ten_digits", "length(cik) = 10"),),
 )

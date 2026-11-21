@@ -231,9 +231,7 @@ def test_a_fill_then_a_day_brings_everything_up_to_date(lake, monkeypatch):
     edgar = Edgar()
     monkeypatch.setattr(sec, "download", edgar.download)
     fetcher = edgar.fetcher(lake.root)
-    update(
-        lake, now=datetime(2025, 11, 4, 12, tzinfo=UTC), fetcher=fetcher, identity=False
-    )
+    update(lake, now=datetime(2025, 11, 4, 12, tzinfo=UTC), fetcher=fetcher, identity=False)
     # Only followed issuers: Apple is on SEC's ticker list, the other CIK is not.
     assert lake.load("issuers")["cik"].to_list() == [CIK]
     stored = lake.load("filings").sort("filed")

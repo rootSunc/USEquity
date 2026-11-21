@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
+
+#: Rebuilt as a whole once a week.
+WEEKLY = Coverage("week", by="write")
 
 SECURITIES = DatasetSpec(
     name="securities",
@@ -25,6 +29,7 @@ SECURITIES = DatasetSpec(
         "source": "VARCHAR",
     },
     key=("security_id",),
+    coverage=WEEKLY,
 )
 
 HISTORY = DatasetSpec(
@@ -43,5 +48,6 @@ HISTORY = DatasetSpec(
         "basis": "VARCHAR",
     },
     key=("symbol", "start_date"),
+    coverage=WEEKLY,
     rules=(Rule("ends_after_it_starts", "end_date >= start_date"),),
 )

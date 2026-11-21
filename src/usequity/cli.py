@@ -5,12 +5,21 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
-from datetime import date
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 
 from equitylake_core.catalog import CatalogError
 
-from usequity import REGISTRY, USLake, __version__, config, lake_root, open_lake
+from usequity import (
+    REGISTRY,
+    USLake,
+    __version__,
+    config,
+    health,
+    lake_root,
+    open_lake,
+    schedule,
+)
 from usequity.market import VENDORS
 from usequity.roles import primary
 from usequity.update import backfill, fetcher_for, update
@@ -61,21 +70,47 @@ def _sources(args: argparse.Namespace) -> int:
 
 def _update(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
+    started = datetime.now(UTC)
+    print(f"usequity update {started:%Y-%m-%d %H:%M:%S} UTC", flush=True)
+    report = None
+    code = 1
+    try:
+        report = _run_update(lake, args)
+        code = _print_report(report)
+        return code
+    finally:
+        health.record_run(
+            lake,
+            health.Run(
+                started=started,
+                finished=datetime.now(UTC),
+                exit=code,
+                snapshots=len(report.commits) if report else 0,
+                missing=[day.isoformat() for day in report.missing] if report else [],
+                notes=len(report.notes) if report else 0,
+            ),
+        )
+
+
+def _run_update(lake, args: argparse.Namespace):
     since = date.fromisoformat(args.since) if args.since else None
     fetcher = fetcher_for(lake)
     roles = config.assignments(lake.root)
     if args.actions and primary(roles, "corporate_actions") is None:
         raise ValueError("no source can fill corporate_actions: see `usequity sources`")
-    report = update(
+    return update(
         lake,
         since=since,
         fetcher=fetcher,
         roles=roles,
-        identity=True if args.identity else False if args.actions else None,
-        actions=args.actions,
+        identity=True if args.identity else None,
+        actions=True if args.actions else None,
         fill_sec=True if args.sec_fill else None,
         progress=lambda line: print(line, flush=True),
     )
+
+
+def _print_report(report) -> int:
     for commit in report.commits:
         for dataset, rows in commit.rows.items():
             partitions = ", ".join(commit.partitions[dataset]) or "all"
@@ -119,15 +154,71 @@ def _backfill(args: argparse.Namespace) -> int:
     return 0
 
 
+def _schedule(args: argparse.Namespace) -> int:
+    root = lake_root(args.root)
+    if args.action == "install":
+        open_lake(root)  # refuse to schedule a directory that is not a lake
+        at = time.fromisoformat(args.at)
+        job = schedule.install(root, at)
+        print(f"installed {job.label}: daily at {job.at}")
+        print(f"  runs   {' '.join(job.command)}")
+        print(f"  logs   {root.resolve() / schedule.LOG}")
+        print(f"  file   {job.path}")
+        return 0
+    if args.action == "remove":
+        job = schedule.remove(root)
+        print(f"removed {job.label}" if job else "nothing was scheduled for this lake")
+        return 0
+    job, loaded = schedule.installed(root)
+    if not job.path.exists():
+        print("not scheduled: `usequity schedule install` runs `update` every day")
+        return 1
+    print(f"{job.label}: {'scheduled' if loaded else 'defined but not loaded'}, daily at {job.at}")
+    print(f"  file   {job.path}")
+    for run in health.runs(open_lake(root), last=3):
+        print(f"  ran    {run['started']}  exit {run['exit']}  {run['snapshots']} snapshot(s)")
+    return 0 if loaded else 1
+
+
+def _coverage_note(spec, cells) -> str:
+    """One short phrase: how much of what a dataset owes it holds."""
+    counts = cells.counts()
+    if spec.coverage.by == "write":
+        if counts["gap"]:
+            return "refresh due"
+        return f"current ({cells.cells['period'].max()})" if counts["covered"] else "-"
+    owed = sum(counts[state] for state in ("covered", "empty", "gap"))
+    note = f"{counts['covered']:,}/{owed:,} {spec.coverage.grain}s"
+    if counts["gap"]:
+        gaps = [cell.period for cell in cells.gaps()]
+        shown = ", ".join(gaps[-3:])
+        note += f"; missing {len(gaps):,} ({'..., ' if len(gaps) > 3 else ''}{shown})"
+    return note
+
+
 def _status(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
+    found = health.coverage(lake)
     print(f"{lake.root}  snapshot {lake.snapshot()}")
-    print(f"{'dataset':<24}{'rows':>12}{'files':>7}  {'first':<12}{'last':<12}")
+    print(f"{'dataset':<20}{'rows':>13}{'files':>7}  {'first':<12}{'last':<12}coverage")
     for item in lake.summary():
+        spec = lake.registry[item.dataset]
+        cells = found.datasets.get(item.dataset) if found is not None else None
+        note = _coverage_note(spec, cells) if cells is not None else ""
         print(
-            f"{item.dataset:<24}{item.rows:>12,}{item.files:>7}  "
-            f"{item.first or '-':<12}{item.last or '-':<12}"
+            f"{item.dataset:<20}{item.rows:>13,}{item.files:>7}  "
+            f"{item.first or '-':<12}{item.last or '-':<12}{note}"
         )
+    recent = health.runs(lake)
+    if recent:
+        print()
+        print("recent updates")
+        for run in recent:
+            missing = f", missing {', '.join(run['missing'])}" if run["missing"] else ""
+            print(
+                f"  {run['started']}  exit {run['exit']}  {run['snapshots']} snapshot(s), "
+                f"{run['notes']} note(s){missing}"
+            )
     return 0
 
 
@@ -195,6 +286,12 @@ def parser() -> argparse.ArgumentParser:
     )
     fill.set_defaults(run=_backfill)
     commands.add_parser("status", help="what each dataset holds").set_defaults(run=_status)
+    planned = commands.add_parser("schedule", help="run `update` every day (macOS, Linux)")
+    planned.add_argument("action", choices=["install", "status", "remove"])
+    planned.add_argument(
+        "--at", default="06:30", help="New York time to run at, HH:MM (default: 06:30)"
+    )
+    planned.set_defaults(run=_schedule)
     commands.add_parser(
         "sources", help="which vendor fills which role for each dataset, and what is missing"
     ).set_defaults(run=_sources)
@@ -224,7 +321,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         return args.run(args)
-    except (CatalogError, ValueError) as exc:
+    except (CatalogError, ValueError, schedule.ScheduleError) as exc:
         print(f"usequity: {exc}", file=sys.stderr)
         return 1
 

@@ -39,7 +39,8 @@ uv sync
 ```sh
 uv run usequity init      # 建一个空湖，默认在 ~/usequity
 uv run usequity update    # 把所有数据集更新到今天；没有变化就不产生新版本
-uv run usequity status    # 每个数据集有多少行、覆盖哪段时间
+uv run usequity status    # 每个数据集有多少行、覆盖哪段时间、还缺什么，以及最近几次更新
+uv run usequity schedule install   # 每天自动 update（macOS、Linux）
 uv run usequity load trading_calendar --start 2026-11-01 --end 2026-11-30
 ```
 
@@ -85,7 +86,9 @@ bars = lake.load("daily_bars", symbols=["META"], start="2020-01-01")
 - `security_id` 为空表示身份表里没有覆盖这一行的区间，数据照常返回。
 - 身份来自 Massive 的参考数据（每个代码只有现持有者或最后一个持有者）和 Alpaca 的更名记录（2020 年起才密集）。更早的更名只有新旧代码的 FIGI 相同才能接上。落在所有区间之外的行情照样保存，`security_id` 为空，不会算到现在的持有者头上；区间从 1970 年起、中间没有断点的代码，前任的行情仍会算到现持有者头上。
 
-`update` 每周重建一次身份表（约 40 个请求，几分钟），`usequity update --identity` 立即重建。
+每个数据集声明自己欠什么：日线每个交易日一行（2016 年起），身份表每周重建一次，公司行动和 SEC 数据每天刷新一次。`update` 只做到期的事，`status` 的 coverage 一列说明每个数据集是否到期、缺哪些交易日。`--identity`、`--actions` 强制立即刷新。
+
+`usequity schedule install` 每天纽约时间 06:30 运行 `update`（这时上一个交易日的行情已定，SEC 也发布了前一天的索引）。macOS 用 launchd，Linux 用 systemd 用户定时器，电脑睡着错过的会在醒来后补跑。输出写在湖的 `logs/update.log`，每次运行的结果记在 `logs/runs.jsonl`。`schedule status` 查看，`schedule remove` 移除。macOS 上按本机时间计划，美国和本地夏令时切换日期不同的几周里会差一小时。
 
 ## 开发
 

@@ -29,6 +29,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import polars as pl
+from equitylake_core.coverage import label
 from equitylake_core.lake import Commit, Lake
 from equitylake_core.source import Fetcher, FetchError
 
@@ -89,11 +90,21 @@ def last_filed(lake: Lake) -> date | None:
     return frame["filed"].max() if frame.height else None
 
 
-def _write(lake: Lake, run: str, puts: dict[str, pl.DataFrame], message: str) -> Commit | None:
+def _write(
+    lake: Lake,
+    run: str,
+    puts: dict[str, pl.DataFrame],
+    message: str,
+    *,
+    refreshed: date | None = None,
+) -> Commit | None:
+    """Write *puts*; with *refreshed*, record each as refreshed that day even if nothing changed."""
     with lake.write(run) as write:
         for dataset, frame in puts.items():
             if frame.height:
                 write.put(dataset, frame)
+            if refreshed is not None:
+                write.empty(dataset, [label("day", refreshed)])
         return write.commit(message=message)
 
 
@@ -279,7 +290,7 @@ def refresh(
         facts = _sourced(fact_frames, sec.FACT_SCHEMA)
         filed = _sourced(filing_frames, sec.FILING_SCHEMA)
         puts = {"issuers": _issuers(issuer_rows), "filings": filed, "financial_facts": facts}
-        commit = _write(lake, f"sec-{day:%Y%m%d}", puts, f"sec {day}")
+        commit = _write(lake, f"sec-{day:%Y%m%d}", puts, f"sec {day}", refreshed=date.today())
         if commit is not None:
             report.commits.append(commit)
         if facts.height:

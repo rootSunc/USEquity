@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import timedelta
+
+from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
 
 SPEC = DatasetSpec(
@@ -34,6 +37,8 @@ SPEC = DatasetSpec(
     key=("ex_date", "symbol", "action", "seq"),
     time="ex_date",
     partition="year",
+    # Refreshed as a whole: owed a refresh once a day has passed since the last.
+    coverage=Coverage("day", by="write", lag=timedelta(days=1)),
     rules=(
         Rule("known_action", "action IN ('split', 'dividend', 'spin_off')"),
         Rule("split_has_ratios", "action <> 'split' OR (split_from > 0 AND split_to > 0)"),

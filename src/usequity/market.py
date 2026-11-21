@@ -55,3 +55,18 @@ ROLES: dict[str, tuple[Use, ...]] = {
     filings.SPEC.name: filings.ROLES,
     financial_facts.SPEC.name: financial_facts.ROLES,
 }
+
+
+class LakeCalendar:
+    """The sessions the lake's own ``trading_calendar`` holds, for the core's planner."""
+
+    def __init__(self, lake):
+        self.lake = lake
+        self._days: list[date] | None = None
+
+    def sessions(self, start: date, end: date) -> list[date]:
+        if self._days is None:
+            from equitylake_core.lake import Lake
+
+            self._days = sorted(Lake.load(self.lake, "trading_calendar", columns=["date"])["date"])
+        return [day for day in self._days if start <= day <= end]

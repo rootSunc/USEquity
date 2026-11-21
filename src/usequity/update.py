@@ -13,6 +13,7 @@ from equitylake_core.source import Fetcher, FetchError
 from usequity import config
 from usequity import sec as sec_lake
 from usequity.datasets import adj_factors, corporate_actions, daily_bars, securities
+from usequity.health import due, refreshed_label
 from usequity.market import DERIVED, ROLES, VENDORS
 from usequity.roles import Assignment, lost, primary, resolve, sources_for
 from usequity.sources import alpaca, massive
@@ -21,8 +22,6 @@ from usequity.sources import alpaca, massive
 LOOKBACK = timedelta(days=10)
 #: The consolidated tape may only be asked about what is at least 15 minutes old.
 SETTLE = timedelta(minutes=30)
-#: The full reference list is some forty paced requests; it is fetched this often.
-IDENTITY_EVERY = timedelta(days=7)
 
 
 @dataclass
@@ -50,18 +49,6 @@ def roles_for(fetcher: Fetcher | None) -> list[Assignment]:
     return resolve(ROLES, {name: "" if name in names else "not configured" for name in VENDORS}, {})
 
 
-def _identity_is_stale(lake: Lake, fetcher: Fetcher, moment: datetime) -> bool:
-    """Whether the reference list was last fetched longer ago than ``IDENTITY_EVERY``."""
-    if fetcher.archive is None:
-        return True
-    fetched = [
-        datetime.fromisoformat(entry["fetched_at"])
-        for entry in fetcher.archive.entries(massive.NAME)
-        if entry["key"] == "tickers/true" and entry["status"] == 200
-    ]
-    return not fetched or moment - max(fetched) >= IDENTITY_EVERY
-
-
 def _refresh_identity(
     lake: Lake, fetcher: Fetcher, moment: datetime, roles: list[Assignment]
 ) -> Commit | None:
@@ -74,6 +61,9 @@ def _refresh_identity(
     with lake.write(f"identity-{moment:%Y%m%d}") as write:
         write.replace("securities", found)
         write.replace("symbol_history", history)
+        # Recorded even when nothing changed: the weekly rebuild was done.
+        write.empty("securities", [refreshed_label(moment.date())])
+        write.empty("symbol_history", [refreshed_label(moment.date())])
         return write.commit(message=f"identity {moment.date()}")
 
 
@@ -99,7 +89,7 @@ def update(
     since: date | None = None,
     fetcher: Fetcher | None = None,
     identity: bool | None = None,
-    actions: bool = False,
+    actions: bool | None = None,
     fill_sec: bool | None = None,
     roles: list[Assignment] | None = None,
     progress: Callable[[str], None] = lambda _line: None,
@@ -108,8 +98,10 @@ def update(
 
     Each session is its own snapshot, so an update that stops half way keeps
     what it got; a session a source would not serve stays missing and is
-    asked for again by the next update. Security identity is rebuilt when
-    *identity* says so; left to itself, once a week.
+    asked for again by the next update. Security identity (weekly) and
+    corporate actions (daily) are refreshed when their coverage says one is
+    due (:mod:`usequity.health`); *identity* and *actions* force (``True``)
+    or skip (``False``) them.
 
     *roles* says which vendor fills which role for each dataset (see
     :func:`usequity.config.assignments`); left out, every vendor *fetcher* may
@@ -127,7 +119,7 @@ def update(
         return report
     report.notes.extend(lost(roles))
     if primary(roles, "securities") is not None and (
-        identity or (identity is None and _identity_is_stale(lake, fetcher, moment))
+        identity or (identity is None and due(lake, "securities", moment))
     ):
         try:
             rebuilt = _refresh_identity(lake, fetcher, moment, roles)
@@ -138,6 +130,8 @@ def update(
                 report.commits.append(rebuilt)
     if primary(roles, "daily_bars") is not None:
         _fetch_sessions(lake, fetcher, report, roles, since or moment.date() - LOOKBACK, moment)
+    if actions is None:
+        actions = due(lake, "corporate_actions", moment)
     if actions and primary(roles, "corporate_actions") is not None:
         _refresh_actions(lake, fetcher, report, roles, progress)
     elif any("daily_bars" in commit.rows for commit in report.commits):
@@ -279,6 +273,7 @@ def _refresh_actions(
     factors = adj_factors.derive(actions, bars, history)
     with lake.write(f"actions-{date.today():%Y%m%d}") as write:
         write.replace("corporate_actions", actions)
+        write.empty("corporate_actions", [refreshed_label(date.today())])
         write.replace("adj_factors", factors)
         commit = write.commit(message="corporate actions")
     if commit is not None:
