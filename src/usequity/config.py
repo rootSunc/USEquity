@@ -46,6 +46,24 @@ LAKE_TEMPLATE = """\
 """
 
 
+DEMO_TEMPLATE = """\
+# A demo lake: no keys. Bars, splits and dividends of a few tickers come from
+# Yahoo (unofficial, today's tickers only); SEC filings and financials of the
+# same companies need only a contact address (SEC_USER_AGENT, see
+# `usequity config`). Add an Alpaca key for the whole market since 2016.
+
+[sources.yahoo]
+enabled = true
+
+[watchlist]
+symbols = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "BRK.B", "JPM", "SPY"]
+
+[sec]
+# "watchlist": only the watchlist's issuers; "all": every listed company (3 GB first fill).
+scope = "watchlist"
+"""
+
+
 class ConfigError(ValueError):
     """A settings file cannot be read, or settings are where they are no longer looked for."""
 
@@ -70,11 +88,11 @@ def lake_settings(root: str | Path | None) -> dict:
     return _read(Path(root) / LAKE_FILE) if root is not None else {}
 
 
-def write_lake_template(root: str | Path) -> None:
+def write_lake_template(root: str | Path, *, demo: bool = False) -> None:
     """Give a new lake a ``lake.toml`` that explains itself; an existing one is left alone."""
     target = Path(root) / LAKE_FILE
     if not target.exists():
-        target.write_text(LAKE_TEMPLATE, encoding="utf-8")
+        target.write_text(DEMO_TEMPLATE if demo else LAKE_TEMPLATE, encoding="utf-8")
 
 
 @dataclass(frozen=True)
@@ -101,8 +119,20 @@ def source_states(root: str | Path | None = None) -> list[SourceState]:
     states = []
     for source in VENDORS.values():
         values = _credentials(source, stored)
-        if (switches.get(source.name) or {}).get("enabled") is False:
+        switch = (switches.get(source.name) or {}).get("enabled")
+        if switch is False:
             states.append(SourceState(source.name, False, f"turned off in {LAKE_FILE}"))
+        elif source.opt_in and switch is not True:
+            states.append(
+                SourceState(
+                    source.name,
+                    False,
+                    f"unofficial: used only when {LAKE_FILE} says [sources.{source.name}] "
+                    "enabled = true",
+                )
+            )
+        elif not source.credentials:
+            states.append(SourceState(source.name, True, f"turned on in {LAKE_FILE}"))
         elif not all(values.values()):
             missing = ", ".join(v for f, v in source.credentials.items() if not values[f])
             states.append(SourceState(source.name, False, f"no credentials ({missing})"))
@@ -131,6 +161,22 @@ def policies(root: str | Path | None = None) -> dict[str, Policy]:
         for source in VENDORS.values()
         if source.name in used
     }
+
+
+def watchlist(root: str | Path | None = None) -> list[str]:
+    """The tickers ``lake.toml`` lists under ``[watchlist] symbols``, upper-cased, in order."""
+    found = (lake_settings(root).get("watchlist") or {}).get("symbols") or []
+    if not isinstance(found, list) or not all(isinstance(item, str) for item in found):
+        raise ConfigError(f"{LAKE_FILE}: [watchlist] symbols must be a list of tickers")
+    return list(dict.fromkeys(item.strip().upper() for item in found if item.strip()))
+
+
+def sec_scope(root: str | Path | None = None) -> str:
+    """``all`` (every listed issuer and every known security's) or ``watchlist``."""
+    scope = (lake_settings(root).get("sec") or {}).get("scope", "all")
+    if scope not in ("all", "watchlist"):
+        raise ConfigError(f'{LAKE_FILE}: [sec] scope must be "all" or "watchlist"')
+    return scope
 
 
 def assignments(root: str | Path | None = None) -> list[Assignment]:

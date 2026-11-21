@@ -36,8 +36,10 @@ from equitylake_core.source import Fetcher, FetchError
 from usequity.datasets import fundamentals
 from usequity.sources import sec
 
-#: Behind by more than this, a fill from the bulk files is cheaper than a day at a time.
+#: Behind by more than this, a fill is cheaper than a day at a time.
 CATCH_UP = timedelta(days=30)
+#: Up to this many issuers, a fill asks for each instead of reading the 3 GB bulk files.
+BY_ISSUER = 200
 #: Issuers per staged file in a fill: of filings, and of facts (about 10,000 facts each).
 BATCH = 2000
 FACTS_BATCH = 400
@@ -76,12 +78,82 @@ def _sourced(frames: list[pl.DataFrame], schema: dict) -> pl.DataFrame:
     return frame.with_columns(source=pl.lit(sec.NAME))
 
 
-def followed(lake: Lake, fetcher: Fetcher) -> set[str]:
-    """The CIKs the lake follows: those of known securities, and those SEC lists with a ticker."""
+def followed(lake: Lake, fetcher: Fetcher, watchlist: list[str] | None = None) -> set[str]:
+    """The CIKs the lake follows: those of known securities, and those SEC lists with a ticker.
+
+    With *watchlist*, only the issuers of those tickers.
+    """
+    listed = sec.parse_tickers(fetcher.fetch(sec.tickers_request()))
+    if watchlist is not None:
+        wanted = {symbol.replace(".", "-") for symbol in watchlist} | set(watchlist)
+        return {cik for cik, ticker, _ in listed if ticker in wanted}
     known = Lake.load(lake, "securities", columns=["cik"])["cik"].drop_nulls().to_list()
     ciks = {sec.cik10(cik) for cik in known if cik.isdigit()}
-    listed = sec.parse_tickers(fetcher.fetch(sec.tickers_request()))
     return ciks | {cik for cik, _, _ in listed}
+
+
+def last_refreshed(lake: Lake) -> date | None:
+    """The last day the SEC datasets were brought up to date (written, or found unchanged)."""
+    from equitylake_core import coverage
+
+    with lake.catalog() as catalog:
+        moments = [coverage.refreshed(catalog, "filings", revisions="_revisions")]
+        attempts = coverage.attempted(catalog, "filings")
+    if not attempts.is_empty():
+        moments.append(attempts["at"].max())
+    found = [moment for moment in moments if moment is not None]
+    return max(found).date() if found else None
+
+
+def fill_issuers(
+    lake: Lake,
+    fetcher: Fetcher,
+    ciks: set[str],
+    *,
+    progress: Callable[[str], None] = lambda _line: None,
+) -> Report:
+    """Fill the SEC datasets for a few issuers by asking for each, instead of the bulk files."""
+    report = Report()
+    wanted = sorted(ciks)
+    answers = fetcher.fetch_all([sec.submissions_request(cik) for cik in wanted])
+    issuer_rows: list[dict] = []
+    filings: list[pl.DataFrame] = []
+    older: list[str] = []
+    for cik, answer in zip(wanted, answers, strict=True):
+        if isinstance(answer, FetchError):
+            report.notes.append(f"sec {cik}: no submissions ({answer})")
+            continue
+        issuer, rows, pages = sec.parse_submissions(answer)
+        issuer_rows.append(issuer)
+        filings.append(rows)
+        older.extend(pages)
+    for name, answer in zip(
+        older, fetcher.fetch_all([sec.submissions_page_request(n) for n in older]), strict=True
+    ):
+        if isinstance(answer, bytes):
+            filings.append(sec.parse_filings(name[3:13], json.loads(answer)))
+    facts = []
+    for answer in fetcher.fetch_all([sec.companyfacts_request(cik) for cik in wanted]):
+        if isinstance(answer, bytes):
+            facts.append(sec.parse_companyfacts(answer))
+    found = _sourced(facts, sec.FACT_SCHEMA)
+    derived = fundamentals.derive(found.filter(pl.col("concept").is_in(fundamentals.concepts())))
+    puts = {
+        "issuers": _issuers(issuer_rows),
+        "filings": _sourced(filings, sec.FILING_SCHEMA),
+        "financial_facts": found,
+    }
+    today = date.today()
+    commit = _write(lake, f"sec-issuers-{today:%Y%m%d}", puts, "sec (by issuer)", refreshed=today)
+    if commit is not None:
+        report.commits.append(commit)
+    commit = _write(
+        lake, f"sec-fundamentals-{today:%Y%m%d}", {"fundamentals": derived}, "fundamentals"
+    )
+    if commit is not None:
+        report.commits.append(commit)
+    progress(f"sec: {len(issuer_rows)} issuers, {found.height:,} facts")
+    return report
 
 
 def last_filed(lake: Lake) -> date | None:

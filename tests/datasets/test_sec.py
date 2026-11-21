@@ -230,6 +230,7 @@ def lake(tmp_path):
 def test_a_fill_then_a_day_brings_everything_up_to_date(lake, monkeypatch):
     edgar = Edgar()
     monkeypatch.setattr(sec, "download", edgar.download)
+    monkeypatch.setattr("usequity.sec.BY_ISSUER", 0)  # one issuer, read from the bulk files
     fetcher = edgar.fetcher(lake.root)
     update(lake, now=datetime(2025, 11, 4, 12, tzinfo=UTC), fetcher=fetcher, identity=False)
     # Only followed issuers: Apple is on SEC's ticker list, the other CIK is not.
@@ -267,3 +268,29 @@ def test_without_a_contact_sec_is_not_asked(lake):
         identity=False,
     )
     assert any(note.startswith("filings: no primary source") for note in report.notes)
+
+
+def test_a_few_issuers_are_filled_by_asking_for_each(lake):
+    edgar = Edgar()
+    (lake.root / "lake.toml").write_text(
+        '[sec]\nscope = "watchlist"\n\n[watchlist]\nsymbols = ["AAPL"]\n'
+    )
+    update(
+        lake,
+        now=datetime(2025, 11, 4, 12, tzinfo=UTC),
+        fetcher=edgar.fetcher(lake.root),
+        identity=False,
+    )
+    assert not any("zip" in url for url in edgar.asked)
+    assert lake.load("issuers")["cik"].to_list() == [CIK]
+    assert sorted(lake.load("filings")["accession"].to_list()) == ["A-K", "A-Q4"]
+    assert lake.load("fundamentals", symbols=["AAPL"]).height > 0
+    asked = len(edgar.asked)
+    update(
+        lake,
+        now=datetime(2025, 11, 4, 13, tzinfo=UTC),
+        fetcher=edgar.fetcher(lake.root),
+        identity=False,
+    )
+    # Refreshed today already: no issuer is asked again.
+    assert [u for u in edgar.asked[asked:] if "submissions" in u or "companyfacts" in u] == []

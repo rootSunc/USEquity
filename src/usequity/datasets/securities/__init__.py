@@ -18,6 +18,7 @@ ROLES = (
         ("alpaca",),
         gives="name changes, which join a security's old and new tickers",
         without="tickers are joined only where their FIGIs agree, so most renames are missed",
+        with_primary=("massive",),
     ),
 )
 

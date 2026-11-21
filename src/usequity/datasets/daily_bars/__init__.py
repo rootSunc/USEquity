@@ -7,7 +7,8 @@ from usequity.roles import Use
 ROLES = (
     Use(
         "primary",
-        ("alpaca",),
+        # Yahoo only for a watchlist, under today's tickers (see sources/yahoo.py).
+        ("alpaca", "yahoo"),
         gives="the bars, 2016 on, under the ticker each security traded as that day",
         without="no daily bars are fetched",
     ),
@@ -19,6 +20,7 @@ ROLES = (
             "each day asks for the tickers of the last stored session (a new listing waits "
             "until the day is fetched again) and no price is checked against a second source"
         ),
+        with_primary=("alpaca",),
     ),
 )
 

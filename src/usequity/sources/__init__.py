@@ -36,3 +36,5 @@ class Info:
     headers: Callable[[dict[str, str]], dict[str, str]]
     #: Requests that may be in flight at once (the pace still holds across them).
     concurrency: int = 1
+    #: Used only when a lake's ``lake.toml`` turns it on (an unofficial source).
+    opt_in: bool = False

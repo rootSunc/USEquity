@@ -46,6 +46,16 @@ uv run usequity load trading_calendar --start 2026-11-01 --end 2026-11-30
 
 湖目录依次取自 `--root`、环境变量 `USEQUITY_ROOT`、`~/usequity`。`usequity config` 打印湖、设置和凭证各在哪里，以及每个来源用不用、为什么。
 
+### 不填任何密钥先试试
+
+```sh
+uv run usequity init --profile demo   # 建在 ~/usequity-demo，约 10 秒；设了 SEC_USER_AGENT 约 20 秒
+```
+
+演示湖不需要任何密钥：10 只股票 2016 年起的日线、拆股和分红来自 Yahoo（非官方，只用于自选清单），设了 `SEC_USER_AGENT` 的话再加上这几家公司的 SEC 申报和财务。`status` 会注明这样的日线按今天的代码存储：Yahoo 把一只证券的历史都挂在它现在的代码上（`META` 包含它叫 FB 时的行情），也不给已退市的代码，所以它只是演示和自选清单的来源，不是全市场、无幸存者偏差的数据。自选清单在湖的 `lake.toml` 的 `[watchlist] symbols` 下，Yahoo 要在 `[sources.yahoo]` 下写 `enabled = true` 才会使用。
+
+一张表只来自一个来源。填了 Alpaca 密钥后，原来来自 Yahoo 的日线不会和 Alpaca 的混在一起：`update` 会提示，`usequity backfill --start 2016-01-01 --replace` 清空后用新来源重新填。
+
 ### 数据源凭证
 
 日线来自 [Alpaca](https://alpaca.markets/) 的免费行情接口，[Massive](https://massive.com/) 的免费接口用来发现当天有哪些代码并核对价格。把 `configs/credentials.example.toml` 复制为 `~/.config/usequity/credentials.toml`，`chmod 600` 后填入密钥；也可以用环境变量 `APCA_API_KEY_ID`、`APCA_API_SECRET_KEY`、`MASSIVE_API_KEY`（环境变量优先）。有密钥的来源就会被使用；没有 Alpaca 密钥时 `update` 不抓日线，其余照常。

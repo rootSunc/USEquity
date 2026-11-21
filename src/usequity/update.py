@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
+import polars as pl
 from equitylake_core.lake import Commit, Lake
 from equitylake_core.raw import RawArchive
 from equitylake_core.source import Fetcher, FetchError
@@ -13,10 +14,10 @@ from equitylake_core.source import Fetcher, FetchError
 from usequity import config
 from usequity import sec as sec_lake
 from usequity.datasets import adj_factors, corporate_actions, daily_bars, securities
-from usequity.health import due, refreshed_label
+from usequity.health import due, final_session, refreshed_label
 from usequity.market import DERIVED, ROLES, VENDORS
 from usequity.roles import Assignment, lost, primary, resolve, sources_for
-from usequity.sources import alpaca, massive
+from usequity.sources import alpaca, massive, yahoo
 
 #: How far back an update looks for sessions without bars, unless told otherwise.
 LOOKBACK = timedelta(days=10)
@@ -128,11 +129,19 @@ def update(
         else:
             if rebuilt is not None:
                 report.commits.append(rebuilt)
-    if primary(roles, "daily_bars") is not None:
+    bars_from = _settled_source(lake, "daily_bars", primary(roles, "daily_bars"), report)
+    actions_from = _settled_source(
+        lake, "corporate_actions", primary(roles, "corporate_actions"), report
+    )
+    if bars_from == yahoo.NAME:
+        _fetch_watchlist(
+            lake, fetcher, report, moment, actions=actions_from == yahoo.NAME, progress=progress
+        )
+    elif bars_from is not None:
         _fetch_sessions(lake, fetcher, report, roles, since or moment.date() - LOOKBACK, moment)
     if actions is None:
         actions = due(lake, "corporate_actions", moment)
-    if actions and primary(roles, "corporate_actions") is not None:
+    if actions and actions_from == massive.NAME:
         _refresh_actions(lake, fetcher, report, roles, progress)
     elif any("daily_bars" in commit.rows for commit in report.commits):
         _rederive_factors(lake, report)
@@ -158,23 +167,27 @@ def _refresh_sec(
     ``CATCH_UP`` old.
     """
     try:
-        ciks = sec_lake.followed(lake, fetcher)
+        scope = config.sec_scope(lake.root)
+        ciks = sec_lake.followed(
+            lake, fetcher, config.watchlist(lake.root) if scope == "watchlist" else None
+        )
     except FetchError as exc:
         report.notes.append(f"sec: not refreshed ({exc})")
         return
-    last = sec_lake.last_filed(lake)
+    last = sec_lake.last_refreshed(lake)
     today = moment.date()
     behind = last is None or today - last > sec_lake.CATCH_UP
     if fill or (fill is None and behind):
         if primary(roles, "financial_facts") is None:
             report.notes.append("sec: a fill needs the financial_facts role too")
             return
-        progress(f"sec: filling from the bulk files for {len(ciks):,} issuers (about 3 GB)")
-        done = sec_lake.fill(lake, fetcher, ciks, progress=progress)
-        last = sec_lake.last_filed(lake)
-    elif last is None:
-        report.notes.append("sec: nothing stored yet; run `usequity update --sec-fill`")
-        return
+        if len(ciks) <= sec_lake.BY_ISSUER:
+            done = sec_lake.fill_issuers(lake, fetcher, ciks, progress=progress)
+            last = today
+        else:
+            progress(f"sec: filling from the bulk files for {len(ciks):,} issuers (about 3 GB)")
+            done = sec_lake.fill(lake, fetcher, ciks, progress=progress)
+            last = sec_lake.last_filed(lake)
     else:
         done = sec_lake.Report()
     if last is not None:
@@ -184,6 +197,117 @@ def _refresh_sec(
         done.notes.extend(more.notes)
     report.commits.extend(done.commits)
     report.notes.extend(done.notes)
+
+
+def stored_sources(lake: Lake, dataset: str) -> set[str]:
+    """The vendors the stored rows of *dataset* came from, judged by its latest partition."""
+    spec = lake.registry[dataset]
+    last = next((item.last for item in lake.summary() if item.dataset == dataset), None)
+    if last is None:
+        return set()
+    start = None
+    if spec.partition != "none" and spec.time is not None:
+        start = spec.period(spec.label(date.fromisoformat(str(last)[:10])))[0]
+    rows = Lake.load(lake, dataset, start=start, columns=["source"])
+    return set(rows["source"].drop_nulls().unique().to_list())
+
+
+def _settled_source(lake: Lake, dataset: str, chosen: str | None, report: Report) -> str | None:
+    """*chosen*, unless the stored rows came from another vendor: one table, one source.
+
+    Moving a table to another vendor (a key added, a key gone) is a deliberate
+    replacement, ``usequity backfill --replace``, never a quiet mix.
+    """
+    if chosen is None:
+        return None
+    stored = stored_sources(lake, dataset)
+    if not stored or stored == {chosen}:
+        return chosen
+    report.notes.append(
+        f"{dataset}: its rows come from {', '.join(sorted(stored))} and this lake now takes them "
+        f"from {chosen}; not mixed. Run `usequity backfill --start 2016-01-01 --replace` to "
+        "replace them, or turn the new source off in lake.toml"
+    )
+    return None
+
+
+def _fetch_watchlist(
+    lake: Lake,
+    fetcher: Fetcher,
+    report: Report,
+    moment: datetime,
+    *,
+    actions: bool,
+    start: date | None = None,
+    progress: Callable[[str], None] = lambda _line: None,
+) -> None:
+    """Bars (and, with *actions*, splits and dividends) of the watchlist's tickers from Yahoo.
+
+    Each ticker is asked from a little before its last stored session, or
+    from *start* (2016) when nothing is stored or its rows still rest on a
+    spin-off Yahoo may not have applied yet. One snapshot for the lot.
+    """
+    symbols = config.watchlist(lake.root)
+    final = final_session(lake, moment)
+    if not symbols:
+        report.notes.append(
+            "daily_bars: Yahoo fills only a watchlist; list tickers under [watchlist] symbols "
+            "in lake.toml"
+        )
+        return
+    if final is None:
+        return
+    floor = start or date(2016, 1, 1)
+    stored = Lake.load(
+        lake,
+        "daily_bars",
+        where=pl.col("symbol").is_in(symbols),
+        columns=["symbol", "date", "flags"],
+    )
+    last = dict(stored.group_by("symbol").agg(pl.col("date").max()).iter_rows())
+    redo = set(
+        stored.filter(pl.col("flags").list.contains(yahoo.GUESSED))["symbol"].unique().to_list()
+    )
+    asks = {
+        symbol: (
+            floor
+            if start is not None or symbol not in last or symbol in redo
+            else max(floor, last[symbol] - timedelta(days=10))
+        )
+        for symbol in symbols
+    }
+    if all(begin > final for begin in asks.values()):
+        return
+    answers = fetcher.fetch_all(
+        [yahoo.chart_request(symbol, begin, final) for symbol, begin in asks.items()]
+    )
+    bars, events = [], []
+    for (symbol, begin), answer in zip(asks.items(), answers, strict=True):
+        if isinstance(answer, FetchError):
+            reason = (
+                "not on Yahoo (delisted, or not its ticker)" if answer.status == 404 else answer
+            )
+            report.notes.append(f"{symbol}: {reason}")
+            continue
+        found, happened = yahoo.parse_chart(answer, symbol)
+        bars.append(found.filter(pl.col("date").is_between(begin, final)))
+        if actions and happened.height:
+            events.append(happened.filter(pl.col("ex_date") >= begin))
+    rows = pl.concat(bars) if bars else pl.DataFrame()
+    with lake.write(f"watchlist-{moment:%Y%m%d}") as write:
+        if rows.height:
+            write.put("daily_bars", rows.with_columns(source=pl.lit(yahoo.NAME)))
+        if actions:
+            if events:
+                happened = pl.concat(events, how="diagonal").with_columns(source=pl.lit(yahoo.NAME))
+                write.put("corporate_actions", corporate_actions.number(happened))
+            write.empty("corporate_actions", [refreshed_label(moment.date())])
+        commit = write.commit(message=f"watchlist {moment.date()}")
+    if commit is not None:
+        report.commits.append(commit)
+        if "daily_bars" in commit.rows or "corporate_actions" in commit.rows:
+            _rederive_factors(lake, report)
+    progress(f"watchlist: {len(symbols)} tickers, {rows.height:,} bars")
 
 
 def _fetch_sessions(
@@ -369,4 +493,59 @@ def backfill(
             f"{fetcher.requests.get(alpaca.NAME, 0):,} requests so far"
         )
     report.requests = dict(fetcher.requests)
+    return report
+
+
+def replace_sources(
+    lake: Lake,
+    fetcher: Fetcher,
+    roles: list[Assignment],
+    start: date,
+    *,
+    now: datetime | None = None,
+    progress: Callable[[str], None] = lambda _line: None,
+) -> Report:
+    """Move bars and corporate actions to the vendors this lake now takes them from.
+
+    Each table whose stored rows came from another vendor is emptied (its
+    adjustment factors too) and filled again: from Yahoo for the watchlist,
+    or from Alpaca a month at a time from *start*. Corporate actions from
+    Massive come back with the next ``update``.
+    """
+    moment = now or datetime.now(UTC)
+    report = Report()
+    bars_from = primary(roles, "daily_bars")
+    actions_from = primary(roles, "corporate_actions")
+    cleared = []
+    for dataset, chosen in (("daily_bars", bars_from), ("corporate_actions", actions_from)):
+        stored = stored_sources(lake, dataset)
+        if chosen is not None and stored and stored != {chosen}:
+            cleared.append(dataset)
+    if not cleared:
+        report.notes.append("nothing to replace: every table already comes from its source")
+        return report
+    with lake.write(f"replace-{moment:%Y%m%d}") as write:
+        for dataset in cleared:
+            write.replace(dataset, Lake.load(lake, dataset).head(0))
+        if "corporate_actions" in cleared:
+            write.replace("adj_factors", Lake.load(lake, "adj_factors").head(0))
+        commit = write.commit(message=f"cleared {', '.join(cleared)} to change source")
+    if commit is not None:
+        report.commits.append(commit)
+    progress(f"cleared {', '.join(cleared)}")
+    if bars_from == yahoo.NAME:
+        _fetch_watchlist(
+            lake,
+            fetcher,
+            report,
+            moment,
+            actions=actions_from == yahoo.NAME,
+            start=start,
+            progress=progress,
+        )
+    elif "daily_bars" in cleared:
+        filled = backfill(lake, fetcher, start, now=moment, progress=progress)
+        report.commits.extend(filled.commits)
+        report.notes.extend(filled.notes)
+        report.missing = filled.missing
     return report

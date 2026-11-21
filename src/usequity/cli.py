@@ -22,14 +22,41 @@ from usequity import (
 )
 from usequity.market import VENDORS
 from usequity.roles import primary
-from usequity.update import backfill, fetcher_for, update
+from usequity.update import backfill, fetcher_for, replace_sources, stored_sources, update
+
+#: Where a demo lake goes when no root is named, apart from a real one.
+DEMO_ROOT = "~/usequity-demo"
 
 
 def _init(args: argparse.Namespace) -> int:
-    lake = USLake.init(lake_root(args.root), REGISTRY)
-    config.write_lake_template(lake.root)
+    demo = args.profile == "demo"
+    root = lake_root(args.root or (DEMO_ROOT if demo else None))
+    lake = USLake.init(root, REGISTRY)
+    config.write_lake_template(lake.root, demo=demo)
     print(f"lake ready at {lake.root}")
-    return 0
+    if not demo:
+        return 0
+    print(
+        "filling the demo: a few tickers from Yahoo, and their SEC filings if SEC_USER_AGENT is set"
+    )
+    args.root = str(lake.root)
+    for flag in ("since", "identity", "actions", "sec_fill"):
+        setattr(args, flag, None)
+    code = _update(args)
+    print(
+        f"""
+try it:
+  usequity --root {lake.root} status
+  usequity --root {lake.root} load daily_bars --symbols AAPL --start 2026-01-01 --adjust split
+  usequity --root {lake.root} load fundamentals --symbols NVDA --columns item,period_end,days,value
+
+  from usequity import open_lake
+  lake = open_lake("{lake.root}")
+  lake.load("fundamentals", symbols=["AAPL"], as_of="2024-03-01")
+
+The whole market since 2016 needs a free Alpaca key: see `usequity config`."""
+    )
+    return code
 
 
 def _config(args: argparse.Namespace) -> int:
@@ -63,7 +90,9 @@ def _sources(args: argparse.Namespace) -> int:
     for item in config.assignments(root):
         filled = item.source or "-"
         print(f"  {item.dataset:<18} {item.use.role:<11} {filled:<9} {item.use.gives}")
-        if item.source is None:
+        if item.source is None and item.reason.startswith("no use without"):
+            print(f"  {'':<18} {'':<11} {'':<9} ({item.reason})")
+        elif item.source is None:
             print(f"  {'':<18} {'':<11} {'':<9} without it: {item.use.without} ({item.reason})")
     return 0
 
@@ -134,8 +163,20 @@ def _print_report(report) -> int:
 def _backfill(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
     fetcher = fetcher_for(lake)
-    if fetcher is None or primary(config.assignments(lake.root), "daily_bars") is None:
+    roles = config.assignments(lake.root)
+    if fetcher is None or primary(roles, "daily_bars") is None:
         raise ValueError("no source can fill daily_bars: see `usequity sources`")
+    if args.replace:
+        report = replace_sources(
+            lake,
+            fetcher,
+            roles,
+            date.fromisoformat(args.start),
+            progress=lambda line: print(line, flush=True),
+        )
+        return _print_report(report)
+    if primary(roles, "daily_bars") != "alpaca":
+        raise ValueError("backfill by month needs Alpaca; a watchlist lake fills with `update`")
     report = backfill(
         lake,
         fetcher,
@@ -199,12 +240,20 @@ def _coverage_note(spec, cells) -> str:
 def _status(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
     found = health.coverage(lake)
+    roles = config.assignments(lake.root)
+    filled = {item.dataset for item in roles if item.use.role == "primary" and item.source}
+    fed = {"symbol_history": "securities", "issuers": "filings"}
     print(f"{lake.root}  snapshot {lake.snapshot()}")
     print(f"{'dataset':<20}{'rows':>13}{'files':>7}  {'first':<12}{'last':<12}coverage")
     for item in lake.summary():
         spec = lake.registry[item.dataset]
         cells = found.datasets.get(item.dataset) if found is not None else None
         note = _coverage_note(spec, cells) if cells is not None else ""
+        role = fed.get(item.dataset, item.dataset)
+        if cells is not None and any(r.dataset == role for r in roles) and role not in filled:
+            note = "no source (see `usequity sources`)"
+        if item.dataset == "daily_bars" and "yahoo" in stored_sources(lake, "daily_bars"):
+            note += "; Yahoo watchlist, under today's tickers"
         print(
             f"{item.dataset:<20}{item.rows:>13,}{item.files:>7}  "
             f"{item.first or '-':<12}{item.last or '-':<12}{note}"
@@ -251,7 +300,15 @@ def parser() -> argparse.ArgumentParser:
     top.add_argument("--version", action="version", version=f"usequity {__version__}")
     top.add_argument("--root", help="the lake directory (default: $USEQUITY_ROOT, else ~/usequity)")
     commands = top.add_subparsers(dest="command", required=True)
-    commands.add_parser("init", help="make an empty lake").set_defaults(run=_init)
+    made = commands.add_parser("init", help="make an empty lake")
+    made.add_argument(
+        "--profile",
+        choices=["empty", "demo"],
+        default="empty",
+        help="demo: no keys, ten tickers from Yahoo and their SEC data, filled right away "
+        f"(default root {DEMO_ROOT})",
+    )
+    made.set_defaults(run=_init)
     refresh = commands.add_parser("update", help="bring every dataset up to date")
     refresh.add_argument(
         "--since", help="look for sessions without bars from this date (default: 10 days back)"
@@ -283,6 +340,12 @@ def parser() -> argparse.ArgumentParser:
         "--uncovered",
         action="store_true",
         help="on sessions that already have bars, fetch tickers no identity interval covers",
+    )
+    fill.add_argument(
+        "--replace",
+        action="store_true",
+        help="empty bars and corporate actions that came from another source, and fill them "
+        "again from the one this lake now uses",
     )
     fill.set_defaults(run=_backfill)
     commands.add_parser("status", help="what each dataset holds").set_defaults(run=_status)

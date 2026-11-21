@@ -159,7 +159,7 @@ def drop_restated_spin_offs(events: pl.DataFrame) -> pl.DataFrame:
     return events.with_row_index("_event").join(restated, on="_event", how="anti").drop("_event")
 
 
-def _number(events: pl.DataFrame) -> pl.DataFrame:
+def number(events: pl.DataFrame) -> pl.DataFrame:
     """One row per distinct event, ``seq`` counting those that share a key."""
     for column, dtype in SCHEMA.items():
         if column not in events.columns and column != "seq":
@@ -227,10 +227,10 @@ def fetch(
             ),
         ]
     )
-    return _number(pl.concat([tickers_on(history, massive_events), *frames], how="diagonal"))
+    return number(pl.concat([tickers_on(history, massive_events), *frames], how="diagonal"))
 
 
 def merge(stored: pl.DataFrame, fresh: pl.DataFrame, since: date) -> pl.DataFrame:
     """*stored* before *since*, plus *fresh*, with ``seq`` assigned again over the join."""
     kept = stored.filter(pl.col("ex_date") < since).drop("seq")
-    return _number(pl.concat([kept, fresh.drop("seq")], how="diagonal"))
+    return number(pl.concat([kept, fresh.drop("seq")], how="diagonal"))

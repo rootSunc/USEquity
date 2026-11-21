@@ -13,7 +13,7 @@ from usequity import REGISTRY, USLake
 from usequity.adjust import apply_adjustment
 from usequity.datasets.adj_factors import derive
 from usequity.datasets.corporate_actions import tickers_on
-from usequity.datasets.corporate_actions.source import SCHEMA, _number
+from usequity.datasets.corporate_actions.source import SCHEMA, number
 from usequity.identity import attach
 from usequity.sources import alpaca
 from usequity.sources.massive import parse_dividends, parse_splits
@@ -226,7 +226,7 @@ def test_adjustment_scales_prices_before_the_ex_date_and_volume_the_other_way():
 
 
 def test_numbering_counts_only_events_that_share_a_key():
-    numbered = _number(
+    numbered = number(
         pl.DataFrame(
             {
                 "ex_date": [date(2020, 11, 6), date(2020, 11, 6)],
@@ -294,7 +294,7 @@ def test_a_spin_off_replaces_the_split_massive_restates_it_as():
             "source": ["massive", "alpaca", "massive"],
         }
     )
-    kept = _number(events)
+    kept = number(events)
     assert kept.select("ex_date", "action", "source").rows() == [
         (date(2021, 8, 2), "split", "massive"),
         (date(2023, 1, 4), "spin_off", "alpaca"),

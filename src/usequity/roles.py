@@ -38,6 +38,8 @@ class Use:
     gives: str
     #: What is lost when no candidate fills it.
     without: str
+    #: For a role other than primary: the primaries it works with (``None``: any).
+    with_primary: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -66,7 +68,7 @@ def resolve(
     unknown = sorted(set(chosen) - set(roles))
     if unknown:
         raise RoleError(f"lake.toml names no dataset with sources: {', '.join(unknown)}")
-    found = []
+    found: list[Assignment] = []
     for dataset, uses in roles.items():
         wanted = chosen.get(dataset) or {}
         declared = {use.role for use in uses}
@@ -74,6 +76,14 @@ def resolve(
         if extra:
             raise RoleError(f"lake.toml: {dataset} has no role {', '.join(extra)}")
         for use in uses:
+            lead = next(
+                (
+                    item.source
+                    for item in found
+                    if item.dataset == dataset and item.use.role == "primary"
+                ),
+                None,
+            )
             pick = wanted.get(use.role)
             if pick is False:
                 found.append(Assignment(dataset, use, None, "left empty in lake.toml"))
@@ -87,6 +97,18 @@ def resolve(
                 candidates, by = (pick,), "named in lake.toml"
             else:
                 candidates, by = use.candidates, "first usable candidate"
+            if use.role != "primary" and (
+                lead is None or (use.with_primary is not None and lead not in use.with_primary)
+            ):
+                found.append(
+                    Assignment(
+                        dataset,
+                        use,
+                        None,
+                        f"no use without its primary ({lead or 'none'})",
+                    )
+                )
+                continue
             source = next((name for name in candidates if usable.get(name) == ""), None)
             if source is not None:
                 found.append(Assignment(dataset, use, source, by))
@@ -120,5 +142,7 @@ def lost(assignments: list[Assignment], datasets: set[str] | None = None) -> lis
     return [
         f"{item.dataset}: no {item.use.role} source, so {item.use.without}"
         for item in assignments
-        if item.source is None and (datasets is None or item.dataset in datasets)
+        if item.source is None
+        and not item.reason.startswith("no use without")
+        and (datasets is None or item.dataset in datasets)
     ]
