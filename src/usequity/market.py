@@ -12,11 +12,15 @@ from usequity.datasets import (
     adj_factors,
     corporate_actions,
     daily_bars,
+    filings,
+    financial_facts,
+    fundamentals,
+    issuers,
     securities,
     trading_calendar,
 )
 from usequity.roles import Use
-from usequity.sources import Info, alpaca, massive
+from usequity.sources import Info, alpaca, massive, sec
 
 REGISTRY = Registry(
     [
@@ -26,6 +30,10 @@ REGISTRY = Registry(
         corporate_actions.SPEC,
         adj_factors.SPEC,
         daily_bars.SPEC,
+        issuers.SPEC,
+        filings.SPEC,
+        financial_facts.SPEC,
+        fundamentals.SPEC,
     ]
 )
 
@@ -36,7 +44,7 @@ DERIVED: dict[str, Callable[[date], pl.DataFrame]] = {
 }
 
 #: Every vendor this package can ask, by name.
-VENDORS: dict[str, Info] = {info.name: info for info in (alpaca.INFO, massive.INFO)}
+VENDORS: dict[str, Info] = {info.name: info for info in (alpaca.INFO, massive.INFO, sec.INFO)}
 
 #: The roles of every fetched dataset. Identity is one fetch for two datasets,
 #: declared under ``securities``.
@@ -44,4 +52,6 @@ ROLES: dict[str, tuple[Use, ...]] = {
     securities.SECURITIES.name: securities.ROLES,
     daily_bars.SPEC.name: daily_bars.ROLES,
     corporate_actions.SPEC.name: corporate_actions.ROLES,
+    filings.SPEC.name: filings.ROLES,
+    financial_facts.SPEC.name: financial_facts.ROLES,
 }

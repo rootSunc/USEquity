@@ -22,7 +22,7 @@
 | `securities`、`symbol_history` | 证券身份，代码在哪段时间指向哪只证券 | 可用；2020 年以前的更名只有部分能接上 |
 | `daily_bars` | 未复权日线 | 日更可用；2016-01-04 起已回补（2,686 万行） |
 | `corporate_actions`、`adj_factors` | 拆股、分红、拆分（spin-off）及复权因子 | 可用；读取时 `adjust="split"` 或 `"total_return"` |
-| `issuers`、`filings`、`financial_facts`、`fundamentals` | SEC 申报与 XBRL 财务 | 计划中 |
+| `issuers`、`filings`、`financial_facts`、`fundamentals` | SEC 发行人、申报（含受理时刻）、XBRL 财务事实、标准化财务科目 | 可用；只需 SEC 联系信息，不需要密钥 |
 
 不做：盘前盘后、分钟线、逐笔、OTC、实时行情。
 
@@ -47,7 +47,17 @@ uv run usequity load trading_calendar --start 2026-11-01 --end 2026-11-30
 
 ### 数据源凭证
 
-日线来自 [Alpaca](https://alpaca.markets/) 的免费行情接口，[Massive](https://massive.com/) 的免费接口用来发现当天有哪些代码并核对价格。把 `configs/credentials.example.toml` 复制为 `~/.config/usequity/credentials.toml`，`chmod 600` 后填入密钥；也可以用环境变量 `APCA_API_KEY_ID`、`APCA_API_SECRET_KEY`、`MASSIVE_API_KEY`（环境变量优先）。有密钥的来源就会被使用；没有 Alpaca 密钥时 `update` 只更新日历。
+日线来自 [Alpaca](https://alpaca.markets/) 的免费行情接口，[Massive](https://massive.com/) 的免费接口用来发现当天有哪些代码并核对价格。把 `configs/credentials.example.toml` 复制为 `~/.config/usequity/credentials.toml`，`chmod 600` 后填入密钥；也可以用环境变量 `APCA_API_KEY_ID`、`APCA_API_SECRET_KEY`、`MASSIVE_API_KEY`（环境变量优先）。有密钥的来源就会被使用；没有 Alpaca 密钥时 `update` 不抓日线，其余照常。
+
+SEC 的数据不需要密钥，但 SEC 要求每个客户端报上名字和联系邮箱：在凭证文件的 `[sec]` 下写 `user_agent = "my-research-app you@example.com"`，或设环境变量 `SEC_USER_AGENT`。第一次 `update` 会从 SEC 的两个夜间批量包（约 3 GB，下载后即删）填入发行人、全部申报和 XBRL 事实；之后每天按 SEC 的当日索引只问当天有申报的发行人。落后超过 30 天时自动改用批量包，`update --sec-fill` 可以强制重填。
+
+```python
+lake.load("fundamentals", symbols=["AAPL"])                      # 每个科目每个期间取最新申报的值
+lake.load("fundamentals", symbols=["AAPL"], as_of="2024-03-01")  # 只用当天已经申报的
+lake.load("financial_facts", symbols=["AAPL"])                   # 原始事实，每份申报各一行
+```
+
+财务事实只含不带维度的（没有分部、股类拆分），季度值缺失时由累计值相减得到（`derived` 为真）；按 IFRS 申报的外国公司暂不进标准化科目。
 
 每个数据集有一个主源，另有可选的核对源或补充源。`usequity sources` 列出每个角色由谁来填、空着的角色意味着少了什么，例如没有 Massive 密钥时日线照常日更，但每天只问上一个交易日的代码、不做双源核对，身份表和公司行动不再刷新。湖的 `lake.toml` 可以指定或空出某个角色（`[datasets.daily_bars]` 下写 `verify = false`）。
 

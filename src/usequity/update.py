@@ -11,6 +11,7 @@ from equitylake_core.raw import RawArchive
 from equitylake_core.source import Fetcher, FetchError
 
 from usequity import config
+from usequity import sec as sec_lake
 from usequity.datasets import adj_factors, corporate_actions, daily_bars, securities
 from usequity.market import DERIVED, ROLES, VENDORS
 from usequity.roles import Assignment, lost, primary, resolve, sources_for
@@ -99,6 +100,7 @@ def update(
     fetcher: Fetcher | None = None,
     identity: bool | None = None,
     actions: bool = False,
+    fill_sec: bool | None = None,
     roles: list[Assignment] | None = None,
     progress: Callable[[str], None] = lambda _line: None,
 ) -> Report:
@@ -140,8 +142,54 @@ def update(
         _refresh_actions(lake, fetcher, report, roles, progress)
     elif any("daily_bars" in commit.rows for commit in report.commits):
         _rederive_factors(lake, report)
+    if primary(roles, "filings") is not None:
+        _refresh_sec(lake, fetcher, report, roles, moment, fill_sec, progress)
     report.requests = dict(fetcher.requests)
     return report
+
+
+def _refresh_sec(
+    lake: Lake,
+    fetcher: Fetcher,
+    report: Report,
+    roles: list[Assignment],
+    moment: datetime,
+    fill: bool | None,
+    progress: Callable[[str], None],
+) -> None:
+    """Issuers, filings and facts: a fill from the bulk files when far behind, else day by day.
+
+    *fill* forces a fill (``True``) or forbids one (``False``); left to
+    itself, a fill runs when nothing is stored or the last filing is more than
+    ``CATCH_UP`` old.
+    """
+    try:
+        ciks = sec_lake.followed(lake, fetcher)
+    except FetchError as exc:
+        report.notes.append(f"sec: not refreshed ({exc})")
+        return
+    last = sec_lake.last_filed(lake)
+    today = moment.date()
+    behind = last is None or today - last > sec_lake.CATCH_UP
+    if fill or (fill is None and behind):
+        if primary(roles, "financial_facts") is None:
+            report.notes.append("sec: a fill needs the financial_facts role too")
+            return
+        progress(f"sec: filling from the bulk files for {len(ciks):,} issuers (about 3 GB)")
+        done = sec_lake.fill(lake, fetcher, ciks, progress=progress)
+        last = sec_lake.last_filed(lake)
+    elif last is None:
+        report.notes.append("sec: nothing stored yet; run `usequity update --sec-fill`")
+        return
+    else:
+        done = sec_lake.Report()
+    if last is not None:
+        days = sec_lake.days_to_refresh(last, today)
+        more = sec_lake.refresh(lake, fetcher, ciks, days, progress=progress)
+        done.commits.extend(more.commits)
+        done.notes.extend(more.notes)
+    report.commits.extend(done.commits)
+    report.notes.extend(done.notes)
 
 
 def _fetch_sessions(

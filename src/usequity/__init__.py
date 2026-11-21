@@ -10,7 +10,8 @@ import polars as pl
 from equitylake_core.lake import Lake
 
 from usequity.adjust import apply_adjustment
-from usequity.identity import attach, intervals_for, within
+from usequity.datasets.fundamentals import latest
+from usequity.identity import attach, ciks_for, intervals_for, within
 from usequity.market import REGISTRY
 
 __version__ = "0.2.0"
@@ -54,10 +55,20 @@ class USLake(Lake):
         *adjust* restates ``daily_bars`` prices: ``split`` for splits, or
         ``total_return`` for splits and USD cash dividends. The newest price
         stays the raw price.
+
+        The SEC datasets are keyed by CIK. There *symbols* names issuers
+        (through the securities' CIKs, else SEC's ticker list) and *as_of*
+        says what was known that day: rows filed on or before it.
+        ``fundamentals`` keeps one row per issuer, item and period, from the
+        latest filing known on *as_of* (today when not given).
         """
         if adjust is not None and dataset != "daily_bars":
             raise ValueError(f"{dataset} has no adjustment")
         spec = self.registry[dataset]
+        if "cik" in spec.key:
+            return self._load_by_issuer(
+                dataset, start, end, columns, snapshot, where, symbols, as_of
+            )
         by_ticker = "symbol" in spec.key and spec.time is not None
         if not by_ticker:
             if symbols is not None:
@@ -86,6 +97,31 @@ class USLake(Lake):
         if unknown:
             raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
         return frame.select(*wanted, "security_id")
+
+    def _load_by_issuer(self, dataset, start, end, columns, snapshot, where, symbols, as_of):
+        spec = self.registry[dataset]
+        day = date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
+        if symbols is not None:
+            ciks = ciks_for(
+                super().load("symbol_history", snapshot=snapshot),
+                super().load("securities", snapshot=snapshot),
+                super().load("issuers", snapshot=snapshot),
+                list(symbols),
+                day,
+            )
+            named = pl.col("cik").is_in(ciks)
+            where = named if where is None else named & where
+        if day is not None and "filed" in spec.columns:
+            known = pl.col("filed") <= day
+            where = known if where is None else known & where
+        frame = super().load(dataset, start=start, end=end, snapshot=snapshot, where=where)
+        if dataset == "fundamentals":
+            frame = latest(frame)
+        wanted = list(columns) if columns is not None else list(spec.columns)
+        unknown = [column for column in wanted if column not in spec.columns]
+        if unknown:
+            raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
+        return frame.select(wanted)
 
 
 def open_lake(root: str | Path | None = None) -> USLake:

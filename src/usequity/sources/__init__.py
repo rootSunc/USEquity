@@ -34,3 +34,5 @@ class Info:
     limits: str
     #: Request headers from the credential values.
     headers: Callable[[dict[str, str]], dict[str, str]]
+    #: Requests that may be in flight at once (the pace still holds across them).
+    concurrency: int = 1

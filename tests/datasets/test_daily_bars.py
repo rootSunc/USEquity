@@ -152,7 +152,10 @@ def test_an_update_stores_each_finished_session_and_flags_a_disagreement(lake):
         identity=False,
         fetcher=market.fetcher(lake.root),
     )
-    assert report.missing == [] and report.notes == []
+    assert report.missing == []
+    assert [
+        note for note in report.notes if not note.startswith(("filings:", "financial_facts:"))
+    ] == []
     assert report.requests == {"massive": 1, "alpaca": 2}
     asked = [query for host, query in market.asked if host == "data.alpaca.markets"]
     # The preferred share is not asked for; the symbol without a bar is simply absent.

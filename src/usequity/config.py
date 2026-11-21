@@ -125,6 +125,7 @@ def policies(root: str | Path | None = None) -> dict[str, Policy]:
         source.name: Policy(
             source.name,
             min_interval=source.min_interval,
+            concurrency=source.concurrency,
             headers=source.headers(_credentials(source, stored)),
         )
         for source in VENDORS.values()

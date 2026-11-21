@@ -80,3 +80,33 @@ def attach(frame: pl.DataFrame, history: pl.DataFrame, time: str) -> pl.DataFram
         .select("_row", "security_id")
     )
     return indexed.join(matched, on="_row", how="left").drop("_row")
+
+
+def ciks_for(
+    history: pl.DataFrame,
+    securities: pl.DataFrame,
+    issuers: pl.DataFrame,
+    symbols: Sequence[str],
+    as_of: date | None = None,
+) -> list[str]:
+    """The SEC registrants *symbols* name: through each ticker's security, else SEC's ticker list.
+
+    GOOG and GOOGL both name Alphabet's one CIK.
+    """
+    end = pl.col("end_date").fill_null(_NEVER)
+    found: list[str] = []
+    for symbol in dict.fromkeys(symbols):
+        rows = history.filter(pl.col("symbol") == symbol)
+        if as_of is not None:
+            rows = rows.filter((pl.col("start_date") <= as_of) & (end >= as_of))
+        else:
+            rows = rows.sort(end, "start_date").tail(1)
+        ciks = (
+            securities.filter(pl.col("security_id").is_in(rows["security_id"].to_list()))["cik"]
+            .drop_nulls()
+            .to_list()
+        )
+        if not ciks and "tickers" in issuers.columns:
+            ciks = issuers.filter(pl.col("tickers").list.contains(symbol))["cik"].to_list()
+        found.extend(ciks)
+    return list(dict.fromkeys(found))

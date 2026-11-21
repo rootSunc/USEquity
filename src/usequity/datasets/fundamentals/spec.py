@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+from equitylake_core.spec import DatasetSpec, Rule
+
+SPEC = DatasetSpec(
+    name="fundamentals",
+    description=(
+        "A small set of standard items (revenue, net income, assets, ...) per issuer and "
+        "period, from US GAAP facts, once per filing that reported them. Each item is taken "
+        "from the first of its listed concepts a filing used, so one filing never mixes two "
+        "definitions. A quarter a filing only reported cumulatively (Q4 in a 10-K, Q2 and Q3 "
+        "of a cash flow statement) is the difference of two cumulative periods with the same "
+        "start, the earlier one as known when the later was filed; such rows have `derived`. "
+        "Per-share and share-count items are never differenced. Filers reporting under IFRS "
+        "are not covered."
+    ),
+    columns={
+        "cik": "VARCHAR",
+        "item": "VARCHAR",
+        # Null for a balance at a moment.
+        "period_start": "DATE",
+        "period_end": "DATE",
+        # 0 for a moment; about 91 for a quarter, 365 for a year.
+        "days": "INTEGER",
+        "value": "DOUBLE",
+        "unit": "VARCHAR",
+        # The concept the value came from (for a derived quarter, the cumulative one's).
+        "concept": "VARCHAR",
+        "accession": "VARCHAR",
+        "filed": "DATE",
+        "form": "VARCHAR",
+        "fiscal_year": "INTEGER",
+        "fiscal_period": "VARCHAR",
+        "derived": "BOOLEAN",
+    },
+    key=("cik", "item", "period_end", "days", "accession"),
+    time="period_end",
+    partition="year",
+    sort=("cik", "item", "period_end", "filed"),
+    rules=(Rule("days_not_negative", "days >= 0"),),
+)

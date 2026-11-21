@@ -1,0 +1,271 @@
+"""SEC: issuers, filings and facts from EDGAR's answers, and fundamentals derived from them."""
+
+from __future__ import annotations
+
+import json
+import zipfile
+from datetime import UTC, date, datetime
+
+import polars as pl
+import pytest
+from equitylake_core.extensions import ExtensionUnavailableError
+from equitylake_core.raw import RawArchive
+from equitylake_core.source import Fetcher, Policy, Response
+
+from usequity import REGISTRY, USLake
+from usequity.datasets import fundamentals
+from usequity.sources import sec
+from usequity.update import update
+
+CIK = "0000320193"
+OTHER = "0000789019"
+
+
+def _fact(start, end, val, accn, filed, form="10-Q", fy=2025, fp="Q1"):
+    fact = {"end": end, "val": val, "accn": accn, "fy": fy, "fp": fp, "form": form, "filed": filed}
+    if start:
+        fact["start"] = start
+    return fact
+
+
+def companyfacts(cik=CIK, extra=()):
+    revenue = [
+        _fact("2024-09-29", "2024-12-28", 100, "A-Q1", "2025-01-31"),
+        _fact("2024-09-29", "2025-03-29", 190, "A-Q2", "2025-05-02", fp="Q2"),
+        _fact("2024-09-29", "2025-06-28", 300, "A-Q3", "2025-08-01", fp="Q3"),
+        _fact("2024-09-29", "2025-09-27", 420, "A-K", "2025-10-31", form="10-K", fp="FY"),
+        *extra,
+    ]
+    return json.dumps(
+        {
+            "cik": int(cik),
+            "entityName": "Apple Inc.",
+            "facts": {
+                "us-gaap": {
+                    "Revenues": {"units": {"USD": revenue}},
+                    # Ranked lower: never used where Revenues is.
+                    "SalesRevenueNet": {
+                        "units": {
+                            "USD": [_fact("2024-09-29", "2024-12-28", 1, "A-Q1", "2025-01-31")]
+                        }
+                    },
+                    "Assets": {
+                        "units": {"USD": [_fact(None, "2025-09-27", 900, "A-K", "2025-10-31")]}
+                    },
+                    "EarningsPerShareBasic": {
+                        "units": {
+                            "USD/shares": [
+                                _fact("2024-09-29", "2025-06-28", 3.0, "A-Q3", "2025-08-01"),
+                                _fact("2024-09-29", "2025-09-27", 4.0, "A-K", "2025-10-31"),
+                            ]
+                        }
+                    },
+                },
+                "dei": {
+                    "EntityCommonStockSharesOutstanding": {
+                        "units": {"shares": [_fact(None, "2025-10-17", 15e9, "A-K", "2025-10-31")]}
+                    }
+                },
+            },
+        }
+    ).encode()
+
+
+def submissions(cik=CIK, accessions=(("A-K", "10-K", "2025-10-31"),), older=()):
+    recent = {
+        "accessionNumber": [a for a, _, _ in accessions],
+        "form": [f for _, f, _ in accessions],
+        "filingDate": [d for _, _, d in accessions],
+        "acceptanceDateTime": [f"{d}T13:05:15.000Z" for _, _, d in accessions],
+        "reportDate": ["" for _ in accessions],
+        "items": ["" for _ in accessions],
+        "primaryDocument": ["doc.htm" for _ in accessions],
+        "isXBRL": [1 for _ in accessions],
+        "isInlineXBRL": [0 for _ in accessions],
+        "size": [1000 for _ in accessions],
+    }
+    return json.dumps(
+        {
+            "cik": cik,
+            "name": "Apple Inc.",
+            "entityType": "operating",
+            "sic": "3571",
+            "fiscalYearEnd": "0927",
+            "tickers": ["AAPL"],
+            "exchanges": ["Nasdaq"],
+            "filings": {"recent": recent, "files": [{"name": name} for name in older]},
+        }
+    ).encode()
+
+
+INDEX = b"""Description: Daily Index of EDGAR Dissemination Feed by Form Type
+
+Form Type   Company Name                                                  CIK         Date Filed  File Name
+---------------------------------------------------------------------------------------------------------------------------------------------
+10-Q             Apple Inc.                                                    320193      20251103    edgar/data/320193/A-Q4.txt
+SCHEDULE 13G/A   Apple Inc.                                                    320193      20251103    edgar/data/320193/A-13G.txt
+4                Someone Else                                                  1234567     20251103    edgar/data/1234567/X-4.txt
+"""
+
+
+def test_companyfacts_are_one_row_per_fact_per_filing():
+    facts = sec.parse_companyfacts(companyfacts())
+    assert facts.height == 9
+    balance = facts.filter(pl.col("concept") == "Assets").row(0, named=True)
+    assert balance["period_start"] is None and balance["days"] == 0
+    year = facts.filter((pl.col("concept") == "Revenues") & (pl.col("form") == "10-K")).row(
+        0, named=True
+    )
+    assert year["days"] == 364 and year["value"] == 420 and year["cik"] == CIK
+
+
+def test_submissions_give_the_issuer_and_utc_acceptance():
+    issuer, filings, older = sec.parse_submissions(submissions(older=("CIK-001.json",)))
+    assert issuer["cik"] == CIK and issuer["fiscal_year_end"] == "0927"
+    assert older == ["CIK-001.json"]
+    row = filings.row(0, named=True)
+    assert row["accepted_at"] == datetime(2025, 10, 31, 13, 5, 15, tzinfo=UTC)
+    assert row["is_xbrl"] is True and row["items"] is None
+
+
+def test_the_daily_index_keeps_forms_with_spaces():
+    assert sec.parse_daily_index(INDEX) == [
+        ("10-Q", CIK, "A-Q4"),
+        ("SCHEDULE 13G/A", CIK, "A-13G"),
+        ("4", "0001234567", "X-4"),
+    ]
+
+
+def test_quarters_reported_only_cumulatively_are_differenced():
+    rows = fundamentals.derive(sec.parse_companyfacts(companyfacts()))
+    revenue = rows.filter(pl.col("item") == "revenue").sort("period_end", "days")
+    quarters = revenue.filter(pl.col("days") < 100)
+    assert quarters.select("period_end", "value", "derived").rows() == [
+        (date(2024, 12, 28), 100.0, False),
+        (date(2025, 3, 29), 90.0, True),
+        (date(2025, 6, 28), 110.0, True),
+        (date(2025, 9, 27), 120.0, True),
+    ]
+    assert quarters["concept"].unique().to_list() == ["Revenues"]
+    # A per-share item is never differenced.
+    eps = rows.filter(pl.col("item") == "eps_basic")
+    assert eps["days"].to_list() == [364]
+    assert rows.filter(pl.col("item") == "assets")["days"].to_list() == [0]
+
+
+def test_a_restated_period_is_known_only_from_its_filing():
+    restated = _fact("2024-09-29", "2024-12-28", 105, "A-Q1-2026", "2026-01-30", fy=2026)
+    rows = fundamentals.derive(sec.parse_companyfacts(companyfacts(extra=(restated,))))
+    q1 = rows.filter((pl.col("item") == "revenue") & (pl.col("period_end") == date(2024, 12, 28)))
+    assert fundamentals.latest(q1, date(2025, 6, 1))["value"].to_list() == [100.0]
+    assert fundamentals.latest(q1)["value"].to_list() == [105.0]
+
+
+class Edgar:
+    """A fake EDGAR: index days, submissions, facts and the ticker list."""
+
+    def __init__(self):
+        self.asked: list[str] = []
+
+    def transport(self, url, headers, timeout):
+        assert headers["User-Agent"] == "test app test@example.com"
+        self.asked.append(url)
+        if url.endswith("company_tickers_exchange.json"):
+            body = {
+                "fields": ["cik", "name", "ticker", "exchange"],
+                "data": [[320193, "Apple", "AAPL", "Nasdaq"]],
+            }
+            return Response(200, json.dumps(body).encode())
+        if "form.20251103.idx" in url:
+            return Response(200, INDEX)
+        if "/daily-index/" in url:
+            return Response(404, b"")
+        if url.endswith(f"submissions/CIK{CIK}.json"):
+            return Response(
+                200,
+                submissions(
+                    accessions=(("A-K", "10-K", "2025-10-31"), ("A-Q4", "10-Q", "2025-11-03"))
+                ),
+            )
+        if url.endswith(f"companyfacts/CIK{CIK}.json"):
+            later = _fact("2025-09-28", "2025-12-27", 130, "A-Q4", "2025-11-03", fy=2026)
+            return Response(200, companyfacts(extra=(later,)))
+        return Response(404, b"")
+
+    def fetcher(self, root):
+        policy = Policy("sec", headers={"User-Agent": "test app test@example.com"})
+        return Fetcher(
+            {"sec": policy},
+            archive=RawArchive(root / "raw"),
+            transport=self.transport,
+            sleep=lambda seconds: None,
+        )
+
+    def download(self, policy, url, target):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(target, "w") as archive:
+            if url.endswith("submissions.zip"):
+                archive.writestr(
+                    f"CIK{CIK}.json", submissions(older=(f"CIK{CIK}-submissions-001.json",))
+                )
+                older = json.loads(submissions(accessions=(("A-OLD", "10-K", "2010-10-27"),)))
+                archive.writestr(
+                    f"CIK{CIK}-submissions-001.json", json.dumps(older["filings"]["recent"])
+                )
+                archive.writestr(f"CIK{OTHER}.json", submissions(cik=OTHER))
+            else:
+                archive.writestr(f"CIK{CIK}.json", companyfacts())
+                archive.writestr(f"CIK{OTHER}.json", companyfacts(cik=OTHER))
+        return target.stat().st_size
+
+
+@pytest.fixture
+def lake(tmp_path):
+    try:
+        return USLake.init(tmp_path / "lake", REGISTRY)
+    except ExtensionUnavailableError as exc:
+        pytest.skip(str(exc))
+
+
+def test_a_fill_then_a_day_brings_everything_up_to_date(lake, monkeypatch):
+    edgar = Edgar()
+    monkeypatch.setattr(sec, "download", edgar.download)
+    fetcher = edgar.fetcher(lake.root)
+    update(
+        lake, now=datetime(2025, 11, 4, 12, tzinfo=UTC), fetcher=fetcher, identity=False
+    )
+    # Only followed issuers: Apple is on SEC's ticker list, the other CIK is not.
+    assert lake.load("issuers")["cik"].to_list() == [CIK]
+    stored = lake.load("filings").sort("filed")
+    assert stored["accession"].to_list() == ["A-OLD", "A-K", "A-Q4"]
+    assert not (lake.root / "staging" / "sec" / "companyfacts.zip").exists()
+    facts = lake.load("financial_facts")
+    assert "A-Q4" in facts["accession"].to_list()
+    # Per-issuer answers are not archived; the index and the ticker list are.
+    kept = {entry["key"] for entry in RawArchive(lake.root / "raw").entries("sec")}
+    assert "company_tickers_exchange" in kept and "form-index/20251103" in kept
+    assert not [key for key in kept if key.startswith(("submissions/", "companyfacts/"))]
+    q = lake.load("fundamentals", symbols=["AAPL"]).filter(
+        (pl.col("item") == "revenue") & (pl.col("days") < 100)
+    )
+    assert q.sort("period_end")["value"].to_list() == [100.0, 90.0, 110.0, 120.0, 130.0]
+    earlier = lake.load("fundamentals", symbols=["AAPL"], as_of="2025-09-01")
+    assert earlier.filter(pl.col("item") == "revenue")["period_end"].max() == date(2025, 6, 28)
+    assert lake.load("filings", symbols=["AAPL"], as_of="2025-10-31")[
+        "accession"
+    ].sort().to_list() == [
+        "A-K",
+        "A-OLD",
+    ]
+    again = update(lake, now=datetime(2025, 11, 4, 12, tzinfo=UTC), fetcher=fetcher, identity=False)
+    assert not [c for c in again.commits if set(c.rows) & {"filings", "financial_facts"}]
+
+
+def test_without_a_contact_sec_is_not_asked(lake):
+    report = update(
+        lake,
+        now=datetime(2025, 11, 4, 12, tzinfo=UTC),
+        fetcher=Fetcher({}, transport=lambda *a: Response(500, b"")),
+        identity=False,
+    )
+    assert any(note.startswith("filings: no primary source") for note in report.notes)

@@ -20,7 +20,7 @@ def credentials(tmp_path, monkeypatch):
 
 def test_no_credentials_means_no_sources(tmp_path):
     assert config.policies(tmp_path) == {}
-    assert [state.used for state in config.source_states(tmp_path)] == [False, False]
+    assert not any(state.used for state in config.source_states(tmp_path))
 
 
 def test_a_source_with_credentials_is_used(tmp_path, credentials):

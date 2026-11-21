@@ -73,6 +73,7 @@ def _update(args: argparse.Namespace) -> int:
         roles=roles,
         identity=True if args.identity else False if args.actions else None,
         actions=args.actions,
+        fill_sec=True if args.sec_fill else None,
         progress=lambda line: print(line, flush=True),
     )
     for commit in report.commits:
@@ -173,6 +174,11 @@ def parser() -> argparse.ArgumentParser:
         "--actions",
         action="store_true",
         help="fetch splits and dividends and recompute adjustment factors",
+    )
+    refresh.add_argument(
+        "--sec-fill",
+        action="store_true",
+        help="refill issuers, filings and facts from SEC's bulk files (about 3 GB, 15 minutes)",
     )
     refresh.set_defaults(run=_update)
     fill = commands.add_parser(
