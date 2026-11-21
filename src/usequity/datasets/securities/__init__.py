@@ -1,7 +1,7 @@
 """Security identity: what each security is, and which ticker meant it when."""
 
 from usequity.datasets.securities.build import FLOOR, Rename, Ticker, build
-from usequity.datasets.securities.source import fetch
+from usequity.datasets.securities.source import fetch, traded_in
 from usequity.datasets.securities.spec import HISTORY, SECURITIES
 from usequity.roles import Use
 
@@ -22,4 +22,14 @@ ROLES = (
     ),
 )
 
-__all__ = ["FLOOR", "HISTORY", "ROLES", "SECURITIES", "Rename", "Ticker", "build", "fetch"]
+__all__ = [
+    "FLOOR",
+    "HISTORY",
+    "ROLES",
+    "SECURITIES",
+    "Rename",
+    "Ticker",
+    "build",
+    "fetch",
+    "traded_in",
+]

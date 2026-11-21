@@ -22,6 +22,12 @@ class Item:
     concepts: tuple[str, ...]
 
 
+#: An item's concepts are the same quantity under different names (the 2018
+#: revenue standard renamed revenue; some filers tag basic and diluted EPS as
+#: one). A concept that measures something else (net income to common
+#: holders, profit including minority interests, cash including restricted
+#: cash) is an item of its own, never a fallback: a fallback is used period by
+#: period, and mixing definitions breaks quarters that must add up to a year.
 ITEMS = (
     Item(
         "revenue",
@@ -30,18 +36,10 @@ ITEMS = (
         (
             "Revenues",
             "RevenueFromContractWithCustomerExcludingAssessedTax",
-            "RevenueFromContractWithCustomerIncludingAssessedTax",
             "SalesRevenueNet",
-            "SalesRevenueGoodsNet",
-            "SalesRevenueServicesNet",
         ),
     ),
-    Item(
-        "cost_of_revenue",
-        "flow",
-        "USD",
-        ("CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold"),
-    ),
+    Item("cost_of_revenue", "flow", "USD", ("CostOfRevenue", "CostOfGoodsAndServicesSold")),
     Item("gross_profit", "flow", "USD", ("GrossProfit",)),
     Item("operating_income", "flow", "USD", ("OperatingIncomeLoss",)),
     Item(
@@ -50,29 +48,24 @@ ITEMS = (
         "USD",
         (
             "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
-            "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
         ),
     ),
     Item("income_tax", "flow", "USD", ("IncomeTaxExpenseBenefit",)),
+    Item("net_income", "flow", "USD", ("NetIncomeLoss",)),
     Item(
-        "net_income",
-        "flow",
-        "USD",
-        ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "ProfitLoss"),
+        "net_income_to_common", "flow", "USD", ("NetIncomeLossAvailableToCommonStockholdersBasic",)
     ),
+    Item("profit_including_minority", "flow", "USD", ("ProfitLoss",)),
+    Item("operating_cash_flow", "flow", "USD", ("NetCashProvidedByUsedInOperatingActivities",)),
     Item(
-        "operating_cash_flow",
+        "operating_cash_flow_continuing",
         "flow",
         "USD",
-        (
-            "NetCashProvidedByUsedInOperatingActivities",
-            "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
-        ),
+        ("NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",),
     ),
     Item("capital_expenditure", "flow", "USD", ("PaymentsToAcquirePropertyPlantAndEquipment",)),
-    Item(
-        "dividends_paid", "flow", "USD", ("PaymentsOfDividends", "PaymentsOfDividendsCommonStock")
-    ),
+    Item("dividends_paid", "flow", "USD", ("PaymentsOfDividends",)),
+    Item("dividends_paid_common", "flow", "USD", ("PaymentsOfDividendsCommonStock",)),
     Item(
         "eps_basic",
         "per_share",
@@ -89,29 +82,25 @@ ITEMS = (
     Item(
         "shares_diluted", "shares", "shares", ("WeightedAverageNumberOfDilutedSharesOutstanding",)
     ),
+    Item("cash", "balance", "USD", ("CashAndCashEquivalentsAtCarryingValue", "Cash")),
     Item(
-        "cash",
+        "cash_and_restricted",
         "balance",
         "USD",
-        (
-            "CashAndCashEquivalentsAtCarryingValue",
-            "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
-            "Cash",
-        ),
+        ("CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",),
     ),
     Item("current_assets", "balance", "USD", ("AssetsCurrent",)),
     Item("assets", "balance", "USD", ("Assets",)),
     Item("current_liabilities", "balance", "USD", ("LiabilitiesCurrent",)),
     Item("liabilities", "balance", "USD", ("Liabilities",)),
-    Item("long_term_debt", "balance", "USD", ("LongTermDebtNoncurrent", "LongTermDebt")),
+    Item("long_term_debt_noncurrent", "balance", "USD", ("LongTermDebtNoncurrent",)),
+    Item("long_term_debt", "balance", "USD", ("LongTermDebt",)),
+    Item("equity", "balance", "USD", ("StockholdersEquity",)),
     Item(
-        "equity",
+        "equity_including_minority",
         "balance",
         "USD",
-        (
-            "StockholdersEquity",
-            "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
-        ),
+        ("StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",),
     ),
     Item("shares_outstanding", "balance", "shares", ("CommonStockSharesOutstanding",)),
 )
@@ -119,6 +108,19 @@ ITEMS = (
 #: A quarter is 80 to 100 days, a year 350 to 380; anything else is cumulative or odd.
 QUARTER = (80, 100)
 YEAR = (350, 380)
+#: The month a period ends in, as ``YYYY-MM``: its end less 15 days, so that a
+#: 52/53-week year ending 2016-01-02 is December's, and one filing's 12-30 and
+#: the next one's 12-31 are the same quarter.
+PERIOD = (pl.col("period_end") - pl.duration(days=15)).dt.strftime("%Y-%m")
+#: ``instant``, ``quarter`` or ``year``; null for a period of any other length.
+PERIOD_TYPE = (
+    pl.when(pl.col("days") == 0)
+    .then(pl.lit("instant"))
+    .when(pl.col("days").is_between(*QUARTER))
+    .then(pl.lit("quarter"))
+    .when(pl.col("days").is_between(*YEAR))
+    .then(pl.lit("year"))
+)
 
 COLUMNS = {
     "cik": pl.String,
@@ -126,6 +128,8 @@ COLUMNS = {
     "period_start": pl.Date,
     "period_end": pl.Date,
     "days": pl.Int32,
+    "period_type": pl.String,
+    "period": pl.String,
     "value": pl.Float64,
     "unit": pl.String,
     "concept": pl.String,
@@ -163,37 +167,38 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
     """The ``fundamentals`` rows *facts* (``financial_facts`` rows) support."""
     if facts.is_empty():
         return pl.DataFrame(schema=COLUMNS)
-    picked = (
+    mapped = (
         facts.lazy()
         .filter(pl.col("taxonomy") == "us-gaap")
         .join(_mapping().lazy(), on=["concept", "unit"], how="inner")
-        # One concept per item per filing and period: the best-ranked one it used.
-        .sort("rank")
-        .unique(
-            ["cik", "accession", "item", "period_end", "days"], keep="first", maintain_order=True
-        )
         .filter(
             pl.when(pl.col("kind") == "balance")
             .then(pl.col("days") == 0)
             .otherwise(pl.col("days") > 0)
         )
+        .with_columns(period_type=PERIOD_TYPE, period=PERIOD)
         .collect()
     )
-    direct = picked.filter(
-        (pl.col("days") == 0) | _between("days", QUARTER) | _between("days", YEAR)
-    ).with_columns(derived=pl.lit(False))
-    # Cumulative periods, years included, of additive items: the minuends.
+    # One concept per item per filing and period: the best-ranked one it used.
+    picked = mapped.sort("rank").unique(
+        ["cik", "accession", "item", "period", "period_type", "days"],
+        keep="first",
+        maintain_order=True,
+    )
+    direct = picked.filter(pl.col("period_type").is_not_null()).with_columns(derived=pl.lit(False))
     later = picked.filter((pl.col("kind") == "flow") & (pl.col("days") > QUARTER[1]))
-    earlier = picked.filter(pl.col("kind") == "flow").select(
+    # The subtrahend is the same concept, from any filing: never one definition minus another.
+    earlier = mapped.filter(pl.col("kind") == "flow").select(
         "cik",
         "item",
+        "concept",
         "period_start",
         pl.col("period_end").alias("cut"),
         pl.col("value").alias("before"),
         pl.col("filed").alias("before_filed"),
     )
     pairs = (
-        later.join(earlier, on=["cik", "item", "period_start"], how="inner")
+        later.join(earlier, on=["cik", "item", "concept", "period_start"], how="inner")
         .with_columns(gap=(pl.col("period_end") - pl.col("cut")).dt.total_days())
         .filter(_between("gap", QUARTER) & (pl.col("before_filed") <= pl.col("filed")))
         # The earlier period as known when the later one was filed.
@@ -206,6 +211,8 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
         (pl.col("cut") + pl.duration(days=1)).alias("period_start"),
         "period_end",
         pl.col("gap").cast(pl.Int32).alias("days"),
+        pl.lit("quarter").alias("period_type"),
+        PERIOD.alias("period"),
         (pl.col("value") - pl.col("before")).alias("value"),
         "unit",
         "concept",
@@ -217,10 +224,10 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
         pl.lit(True).alias("derived"),
     )
     # A quarter the same filing reported directly wins over the difference.
-    reported = direct.filter(_between("days", QUARTER)).select(
-        "cik", "item", "accession", "period_end"
+    reported = direct.filter(pl.col("period_type") == "quarter").select(
+        "cik", "item", "accession", "period"
     )
-    quarters = quarters.join(reported, on=["cik", "item", "accession", "period_end"], how="anti")
+    quarters = quarters.join(reported, on=["cik", "item", "accession", "period"], how="anti")
     # One row per key: a reported value before a derived one, then the longer
     # cumulative period's difference (a filer whose fiscal year moved can give two).
     return (
@@ -230,18 +237,25 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
         )
         .cast(COLUMNS)
         .unique(
-            ["cik", "item", "period_end", "days", "accession"], keep="first", maintain_order=True
+            ["cik", "item", "period", "period_type", "accession"],
+            keep="first",
+            maintain_order=True,
         )
         .sort("cik", "item", "period_end", "filed", "days")
     )
 
 
 def latest(rows: pl.DataFrame, as_of=None) -> pl.DataFrame:
-    """Per issuer, item and period, the value of the latest filing filed on or before *as_of*."""
+    """Per issuer, item and period, the value of the latest filing filed on or before *as_of*.
+
+    A period is the month it ends in and its type: filers do not always give
+    one quarter the same first or last day (2011-12-31 or 2012-01-01; 12-30 or
+    12-31).
+    """
     if as_of is not None:
         rows = rows.filter(pl.col("filed") <= pl.lit(as_of).cast(pl.Date))
     return (
         rows.sort("filed", "accession")
-        .unique(["cik", "item", "period_end", "days"], keep="last", maintain_order=False)
-        .sort("cik", "item", "period_end", "days")
+        .unique(["cik", "item", "period", "period_type"], keep="last", maintain_order=False)
+        .sort("cik", "item", "period_end", "period_type")
     )

@@ -294,3 +294,76 @@ def test_a_few_issuers_are_filled_by_asking_for_each(lake):
     )
     # Refreshed today already: no issuer is asked again.
     assert [u for u in edgar.asked[asked:] if "submissions" in u or "companyfacts" in u] == []
+
+
+def _indexed_lake(lake, through):
+    with lake.write("seed") as write:
+        write.complete("filings", [through.isoformat()])
+        write.commit()
+
+
+class Days(Edgar):
+    """EDGAR whose daily indexes are given per day: an answer, or a status."""
+
+    def __init__(self, days):
+        super().__init__()
+        self.days = days
+
+    def transport(self, url, headers, timeout):
+        for day, answer in self.days.items():
+            if f"form.{day:%Y%m%d}.idx" in url:
+                self.asked.append(url)
+                return answer if isinstance(answer, Response) else Response(200, answer)
+        return super().transport(url, headers, timeout)
+
+
+def test_a_day_that_cannot_be_finished_is_where_the_next_run_starts(lake):
+    from usequity import sec as sec_lake
+
+    _indexed_lake(lake, date(2025, 10, 30))
+    edgar = Days(
+        {
+            date(2025, 10, 31): INDEX.replace(b"20251103", b"20251031"),
+            date(2025, 11, 3): Response(503, b""),
+        }
+    )
+    fetcher = edgar.fetcher(lake.root)
+    days = sec_lake.days_to_refresh(sec_lake.last_indexed(lake), date(2025, 11, 4))
+    assert days == [date(2025, 10, 31), date(2025, 11, 1), date(2025, 11, 2), date(2025, 11, 3)]
+    report = sec_lake.refresh(lake, fetcher, {CIK}, days, now=datetime(2025, 11, 4, 12, tzinfo=UTC))
+    # The weekend had no index and is done; Monday failed and is not.
+    assert sec_lake.last_indexed(lake) == date(2025, 11, 2)
+    assert any("2025-11-03" in note for note in report.notes)
+
+
+def test_an_index_not_out_yet_is_not_taken_for_a_holiday(lake):
+    from usequity import sec as sec_lake
+
+    _indexed_lake(lake, date(2025, 11, 2))
+    edgar = Days({date(2025, 11, 3): Response(403, b"")})
+    early = datetime(2025, 11, 4, 2, 0, tzinfo=UTC)  # an hour before EDGAR publishes the 3rd
+    report = sec_lake.refresh(lake, edgar.fetcher(lake.root), {CIK}, [date(2025, 11, 3)], now=early)
+    assert sec_lake.last_indexed(lake) == date(2025, 11, 2)
+    assert report.notes == ["sec 2025-11-03: index not published yet"]
+    later = datetime(2025, 11, 4, 7, 0, tzinfo=UTC)
+    sec_lake.refresh(lake, edgar.fetcher(lake.root), {CIK}, [date(2025, 11, 3)], now=later)
+    assert sec_lake.last_indexed(lake) == date(2025, 11, 3)
+
+
+def test_one_quarter_given_two_ways_is_one_period_and_definitions_never_mix():
+    rows = sec.parse_companyfacts(
+        companyfacts(
+            extra=(
+                # The same first quarter, its end a day off in a later filing.
+                _fact("2024-09-29", "2024-12-29", 101, "A-Q1-2026", "2026-01-30", fy=2026),
+            )
+        )
+    )
+    derived = fundamentals.derive(rows)
+    q1 = fundamentals.latest(derived).filter(
+        (pl.col("item") == "revenue") & (pl.col("period") == "2024-12")
+    )
+    assert q1.height == 1 and q1["value"].to_list() == [101.0]
+    # SalesRevenueNet (ranked lower) is the same quantity; never used where Revenues is.
+    assert set(derived.filter(pl.col("item") == "revenue")["concept"]) == {"Revenues"}
+    assert {item.name for item in fundamentals.ITEMS} >= {"net_income", "net_income_to_common"}

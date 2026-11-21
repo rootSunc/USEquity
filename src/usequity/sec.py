@@ -25,7 +25,7 @@ import shutil
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -36,6 +36,8 @@ from equitylake_core.source import Fetcher, FetchError
 from usequity.datasets import fundamentals
 from usequity.sources import sec
 
+#: When EDGAR has surely published a day's index, counted from that day's start (UTC).
+INDEX_READY = timedelta(hours=30)
 #: Behind by more than this, a fill is cheaper than a day at a time.
 CATCH_UP = timedelta(days=30)
 #: Up to this many issuers, a fill asks for each instead of reading the 3 GB bulk files.
@@ -92,17 +94,31 @@ def followed(lake: Lake, fetcher: Fetcher, watchlist: list[str] | None = None) -
     return ciks | {cik for cik, _, _ in listed}
 
 
-def last_refreshed(lake: Lake) -> date | None:
-    """The last day the SEC datasets were brought up to date (written, or found unchanged)."""
+def last_indexed(lake: Lake) -> date | None:
+    """The last disseminated day whose filings are all in the lake.
+
+    Each day the daily refresh has gone through (and each day a fill
+    covered) is recorded as a complete ``filings`` cell under that day's
+    date. A lake filled before days were recorded falls back to the day
+    before its last stored filing.
+    """
     from equitylake_core import coverage
 
     with lake.catalog() as catalog:
-        moments = [coverage.refreshed(catalog, "filings", revisions="_revisions")]
         attempts = coverage.attempted(catalog, "filings")
-    if not attempts.is_empty():
-        moments.append(attempts["at"].max())
-    found = [moment for moment in moments if moment is not None]
-    return max(found).date() if found else None
+    days = attempts.filter(
+        (pl.col("outcome") == "complete") & pl.col("period").str.contains(r"^\d{4}-\d{2}-\d{2}$")
+    )["period"]
+    if days.len():
+        return date.fromisoformat(days.max())
+    last = last_filed(lake)
+    return None if last is None else last - timedelta(days=1)
+
+
+def _done(write, day: date) -> None:
+    """Record that every filing disseminated on *day* is in the lake."""
+    for dataset in ("issuers", "filings", "financial_facts"):
+        write.complete(dataset, [label("day", day)])
 
 
 def fill_issuers(
@@ -110,6 +126,7 @@ def fill_issuers(
     fetcher: Fetcher,
     ciks: set[str],
     *,
+    now: datetime | None = None,
     progress: Callable[[str], None] = lambda _line: None,
 ) -> Report:
     """Fill the SEC datasets for a few issuers by asking for each, instead of the bulk files."""
@@ -143,8 +160,15 @@ def fill_issuers(
         "filings": _sourced(filings, sec.FILING_SCHEMA),
         "financial_facts": found,
     }
-    today = date.today()
-    commit = _write(lake, f"sec-issuers-{today:%Y%m%d}", puts, "sec (by issuer)", refreshed=today)
+    today = (now or datetime.now(UTC)).date()
+    # Each issuer's answer is current, so every day before today is in.
+    commit = _write(
+        lake,
+        f"sec-issuers-{today:%Y%m%d}",
+        puts,
+        "sec (by issuer)",
+        indexed=today - timedelta(days=1),
+    )
     if commit is not None:
         report.commits.append(commit)
     commit = _write(
@@ -168,15 +192,15 @@ def _write(
     puts: dict[str, pl.DataFrame],
     message: str,
     *,
-    refreshed: date | None = None,
+    indexed: date | None = None,
 ) -> Commit | None:
-    """Write *puts*; with *refreshed*, record each as refreshed that day even if nothing changed."""
+    """Write *puts*; with *indexed*, record that day's filings as all in, even if nothing changed."""
     with lake.write(run) as write:
         for dataset, frame in puts.items():
             if frame.height:
                 write.put(dataset, frame)
-            if refreshed is not None:
-                write.empty(dataset, [label("day", refreshed)])
+        if indexed is not None:
+            _done(write, indexed)
         return write.commit(message=message)
 
 
@@ -234,6 +258,14 @@ def fill(
             ("fundamentals", "fundamentals-*.parquet"),
         ):
             _write_by_partition(lake, dataset, staging, pattern, report, progress)
+        # The nightly bulk files hold every day up to the one before the last filing in them.
+        last = last_filed(lake)
+        if last is not None:
+            with lake.write("sec-fill-indexed") as write:
+                _done(write, last - timedelta(days=1))
+                commit = write.commit(message="sec fill: days covered")
+            if commit is not None:
+                report.commits.append(commit)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     return report
@@ -314,9 +346,18 @@ def refresh(
     ciks: set[str],
     days: Iterable[date],
     *,
+    now: datetime | None = None,
     progress: Callable[[str], None] = lambda _line: None,
 ) -> Report:
-    """Bring the SEC datasets up to date one disseminated day at a time."""
+    """Bring the SEC datasets up to date one disseminated day at a time, oldest first.
+
+    A day is recorded as done only when everything it needs was fetched and
+    written; the first day that cannot be finished stops the run, so the next
+    one starts there. EDGAR publishes a day's index at about 03:00 UTC the
+    next day: a missing index is a weekend or holiday only once that is
+    ``INDEX_READY`` behind; before, it is not out yet.
+    """
+    moment = now or datetime.now(UTC)
     report = Report()
     for day in days:
         began = time.monotonic()
@@ -324,10 +365,17 @@ def refresh(
         try:
             body = fetcher.fetch(request)
         except FetchError as exc:
-            # No index on a weekend or holiday; a later one names its filings.
-            if exc.status in (403, 404):
+            published = datetime.combine(day, datetime.min.time(), UTC) + INDEX_READY
+            if exc.status in (403, 404) and moment >= published:
+                # No filings disseminated that day (a weekend or a holiday).
+                with lake.write(f"sec-{day:%Y%m%d}") as write:
+                    _done(write, day)
+                    write.commit(message=f"sec {day}: no index")
                 continue
-            report.notes.append(f"sec {day}: no daily index ({exc})")
+            if exc.status in (403, 404):
+                report.notes.append(f"sec {day}: index not published yet")
+            else:
+                report.notes.append(f"sec {day}: no daily index ({exc})")
             break
         lines = [line for line in sec.parse_daily_index(body) if line[1] in ciks]
         filers = sorted({cik for _, cik, _ in lines})
@@ -362,7 +410,7 @@ def refresh(
         facts = _sourced(fact_frames, sec.FACT_SCHEMA)
         filed = _sourced(filing_frames, sec.FILING_SCHEMA)
         puts = {"issuers": _issuers(issuer_rows), "filings": filed, "financial_facts": facts}
-        commit = _write(lake, f"sec-{day:%Y%m%d}", puts, f"sec {day}", refreshed=date.today())
+        commit = _write(lake, f"sec-{day:%Y%m%d}", puts, f"sec {day}", indexed=day)
         if commit is not None:
             report.commits.append(commit)
         if facts.height:
@@ -384,6 +432,5 @@ def refresh(
 
 
 def days_to_refresh(last: date, today: date) -> list[date]:
-    """The disseminated days from *last* (again, in case it was partial) to yesterday."""
-    span = (today - last).days
-    return [last + timedelta(days=offset) for offset in range(span)]
+    """The days after *last*, the last one done, up to yesterday."""
+    return [last + timedelta(days=offset) for offset in range(1, (today - last).days)]

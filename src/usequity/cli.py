@@ -18,6 +18,7 @@ from usequity import (
     health,
     lake_root,
     open_lake,
+    repair,
     schedule,
 )
 from usequity.market import VENDORS
@@ -195,6 +196,19 @@ def _backfill(args: argparse.Namespace) -> int:
     return 0
 
 
+def _repair(args: argparse.Namespace) -> int:
+    lake = open_lake(args.root)
+    done = repair.daily_bars(lake)
+    for symbol, rows in sorted(done.removed.items()):
+        print(f"daily_bars: removed {rows:,} row(s) of {symbol} (not a security)")
+    print(
+        f"daily_bars: divergence replayed over {done.reflagged_sessions} session(s) of archived "
+        f"answers; flagged rows {done.flags_before:,} -> {done.flags_after:,}"
+    )
+    print(f"snapshot {done.commit.snapshot}" if done.commit else "nothing changed")
+    return 0
+
+
 def _schedule(args: argparse.Namespace) -> int:
     root = lake_root(args.root)
     if args.action == "install":
@@ -349,6 +363,9 @@ def parser() -> argparse.ArgumentParser:
     )
     fill.set_defaults(run=_backfill)
     commands.add_parser("status", help="what each dataset holds").set_defaults(run=_status)
+    commands.add_parser(
+        "repair", help="apply today's rules to stored rows (test issues, divergence flags)"
+    ).set_defaults(run=_repair)
     planned = commands.add_parser("schedule", help="run `update` every day (macOS, Linux)")
     planned.add_argument("action", choices=["install", "status", "remove"])
     planned.add_argument(

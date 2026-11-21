@@ -401,3 +401,66 @@ def test_uncovered_fetches_tickers_no_interval_covers_on_sessions_already_stored
         (october, "LATER", 10.5),
         (november, "AAA", 10.0),
     ]
+
+
+def test_test_issues_are_not_securities():
+    from usequity.symbols import test_issue
+
+    for symbol in ("ZZZTS", "ZVZZT", "MTEST.A", "NTEST.C", "ZBZX", "CBO"):
+        assert test_issue(symbol) and not plain(symbol), symbol
+    for symbol in ("AAPL", "ZTS", "INTT", "TEST", "NTST", "BRK.B"):
+        assert not test_issue(symbol), symbol
+
+
+def test_prices_within_a_tick_agree():
+    from usequity.datasets.daily_bars.source import _flag
+
+    bars = pl.DataFrame(
+        {
+            "date": [FRIDAY] * 4,
+            "symbol": ["CUT", "TICK", "OPEN", "BIG"],
+            "open": [0.3999, 46.5, 7.85, 889350.0],
+            "high": [0.5, 47.0, 8.0, 890000.0],
+            "low": [0.3, 46.0, 7.5, 883929.07],
+            "close": [0.4, 46.5, 7.9, 887540.0],
+            "volume": [1.0] * 4,
+            "vwap": [None] * 4,
+            "trades": [1] * 4,
+        },
+        schema=alpaca.BARS_SCHEMA,
+    )
+    reference = bars.select("symbol", "open", "high", "low", "close").with_columns(
+        pl.Series("open", [0.399999, 46.4999, 7.86, 889350.0]),
+        pl.Series("low", [0.3, 46.0, 7.5, 883929.075]),
+    )
+    flagged = _flag(bars, reference)
+    assert flagged.filter(pl.col("flags").list.len() > 0)["symbol"].to_list() == ["OPEN"]
+
+
+def test_repair_replays_flags_from_the_archive_and_drops_test_issues(lake):
+    from usequity import repair
+
+    market = Market()
+    market.grouped[FRIDAY] = {"AAA": 11.0, "BBB": 11.00001}
+    market.bars[FRIDAY] = {"AAA": 11.0, "BBB": 11.0, "ZZZTT": 1.0}
+    update(
+        lake,
+        now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
+        since=FRIDAY,
+        identity=False,
+        actions=False,
+        fetcher=market.fetcher(lake.root),
+    )
+    with lake.write("old-rules") as write:
+        stored = lake.load("daily_bars").drop("security_id", strict=False)
+        extra = stored.head(1).with_columns(symbol=pl.lit("ZZZTT"))
+        write.put(
+            "daily_bars",
+            pl.concat([stored.with_columns(flags=pl.lit(["cross_source_divergence"])), extra]),
+        )
+        write.commit()
+    done = repair.daily_bars(lake)
+    assert done.removed == {"ZZZTT": 1}
+    assert done.flags_before == 2 and done.flags_after == 0
+    assert sorted(lake.load("daily_bars")["symbol"].to_list()) == ["AAA", "BBB"]
+    assert repair.daily_bars(lake).commit is None

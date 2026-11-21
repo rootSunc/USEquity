@@ -58,6 +58,7 @@ def _refresh_identity(
         moment.date(),
         Lake.load(lake, "symbol_history"),
         renames=alpaca.NAME in sources_for(roles, "securities"),
+        traded=lambda symbols: securities.traded_in(lake, symbols),
     )
     with lake.write(f"identity-{moment:%Y%m%d}") as write:
         write.replace("securities", found)
@@ -174,7 +175,7 @@ def _refresh_sec(
     except FetchError as exc:
         report.notes.append(f"sec: not refreshed ({exc})")
         return
-    last = sec_lake.last_refreshed(lake)
+    last = sec_lake.last_indexed(lake)
     today = moment.date()
     behind = last is None or today - last > sec_lake.CATCH_UP
     if fill or (fill is None and behind):
@@ -182,17 +183,16 @@ def _refresh_sec(
             report.notes.append("sec: a fill needs the financial_facts role too")
             return
         if len(ciks) <= sec_lake.BY_ISSUER:
-            done = sec_lake.fill_issuers(lake, fetcher, ciks, progress=progress)
-            last = today
+            done = sec_lake.fill_issuers(lake, fetcher, ciks, now=moment, progress=progress)
         else:
             progress(f"sec: filling from the bulk files for {len(ciks):,} issuers (about 3 GB)")
             done = sec_lake.fill(lake, fetcher, ciks, progress=progress)
-            last = sec_lake.last_filed(lake)
+        last = sec_lake.last_indexed(lake)
     else:
         done = sec_lake.Report()
     if last is not None:
         days = sec_lake.days_to_refresh(last, today)
-        more = sec_lake.refresh(lake, fetcher, ciks, days, progress=progress)
+        more = sec_lake.refresh(lake, fetcher, ciks, days, now=moment, progress=progress)
         done.commits.extend(more.commits)
         done.notes.extend(more.notes)
     report.commits.extend(done.commits)

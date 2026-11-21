@@ -22,6 +22,11 @@ SPEC = DatasetSpec(
         "period_end": "DATE",
         # 0 for a moment; about 91 for a quarter, 365 for a year.
         "days": "INTEGER",
+        # instant, quarter or year.
+        "period_type": "VARCHAR",
+        # YYYY-MM the period ends in (its end less 15 days): with period_type, what
+        # identifies a period across filings that give its ends a day apart.
+        "period": "VARCHAR",
         "value": "DOUBLE",
         "unit": "VARCHAR",
         # The concept the value came from (for a derived quarter, the cumulative one's).
@@ -33,9 +38,12 @@ SPEC = DatasetSpec(
         "fiscal_period": "VARCHAR",
         "derived": "BOOLEAN",
     },
-    key=("cik", "item", "period_end", "days", "accession"),
+    key=("cik", "item", "period", "period_type", "accession"),
     time="period_end",
     partition="year",
     sort=("cik", "item", "period_end", "filed"),
-    rules=(Rule("days_not_negative", "days >= 0"),),
+    rules=(
+        Rule("days_not_negative", "days >= 0"),
+        Rule("known_period_type", "period_type IN ('instant', 'quarter', 'year')"),
+    ),
 )

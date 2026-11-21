@@ -22,12 +22,15 @@ previous build under the same ticker takes that build's ``security_id``.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 FLOOR = date(1970, 1, 1)
 #: A delisting this close to a name change is the name change.
 _SAME_EVENT = timedelta(days=7)
+#: A change of a ticker that already changed this shortly before repeats or corrects it.
+_REPEATED = timedelta(days=30)
 _ONE_DAY = timedelta(days=1)
 #: A ticker, as opposed to the CUSIP some name changes carry in its place.
 _TICKER = re.compile(r"^[A-Z][A-Za-z.]*$")
@@ -82,23 +85,65 @@ def _overlap(a_start: date, a_end: date | None, b_start: date, b_end: date | Non
     return (a_end is None or b_start <= a_end) and (b_end is None or a_start <= b_end)
 
 
+def settle_repeats(
+    renames: list[Rename], traded: Callable[[str, date, date], bool] | None = None
+) -> list[Rename]:
+    """One change per event: a ticker changed again within ``_REPEATED`` repeats the change.
+
+    The source reports some changes twice, days apart, and sometimes corrects
+    the new ticker (WE to WEWKQ on 2023-11-08, then WE to WEWKQ and WE to
+    WEKWQ on 11-16). Of such a run the change kept is the first dated on or
+    after which the old ticker no longer traded (``traded(ticker, first,
+    last)`` says whether it has bars in that span): CISSV traded on 2023-06-21,
+    so of 06-21 and 06-22 the change is the 22nd's. With no such evidence the
+    first is kept: a change dated too early leaves the old ticker's last days
+    without a security, one dated too late gives the new ticker's first days
+    to whoever held it before.
+    """
+    kept: list[Rename] = []
+    by_old: dict[str, list[Rename]] = {}
+    for change in sorted(renames, key=lambda item: (item.day, item.old, item.new)):
+        by_old.setdefault(change.old, []).append(change)
+    for old, changes in by_old.items():
+        run: list[Rename] = []
+        for change in [*changes, None]:
+            if change is not None and run and change.day - run[0].day <= _REPEATED:
+                run.append(change)
+                continue
+            if run:
+                end = run[-1].day
+                fitting = [
+                    item for item in run if traded is not None and not traded(old, item.day, end)
+                ]
+                day = (fitting[0] if fitting else run[0]).day
+                # Records of one day are one change under several spellings of the
+                # new ticker (BITE.WS to ABVEW and to ABVE.W): all of them stand.
+                kept.extend(item for item in run if item.day == day)
+            run = [change] if change is not None else []
+    return sorted(kept, key=lambda item: (item.day, item.old, item.new))
+
+
 def build(
     tickers: list[Ticker],
     renames: list[Rename],
     previous: list[tuple[str, date, date | None, str]] = (),
+    traded: Callable[[str, date, date], bool] | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """The rows of ``securities`` and of ``symbol_history``.
 
     *previous* is the stored ``symbol_history`` as (symbol, start, end,
     security_id): identifiers are taken from it where intervals still overlap.
+    *traded* (whether a ticker has stored bars in a span) settles a change the
+    source reports twice (:func:`settle_repeats`).
     """
+    renames = settle_repeats(renames, traded)
     current = {
         record.symbol: _Interval(record.symbol, FLOOR, record.delisted, "directory", record)
         for record in tickers
     }
     extra: dict[str, list[_Interval]] = {}
 
-    for change in sorted(renames, key=lambda item: (item.day, item.old, item.new)):
+    for change in renames:
         if change.old == change.new or not (
             _TICKER.match(change.old) and _TICKER.match(change.new)
         ):

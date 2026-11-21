@@ -207,9 +207,24 @@ def test_a_dividend_without_a_prior_close_is_flagged_and_not_applied():
             "currency": ["USD"],
         }
     )
-    factors = derive(actions, _bars())
+    # B is held, but its first bar comes after the ex-date.
+    later = pl.DataFrame({"symbol": ["B"], "date": [date(2020, 11, 9)], "close": [10.0]})
+    factors = derive(actions, pl.concat([_bars(), later], how="diagonal_relaxed"))
     assert factors["flags"].to_list() == [["missing_prior_close"]]
     assert factors["dividend_factor"].to_list() == [1.0]
+
+
+def test_a_ticker_with_no_bars_gets_no_factor():
+    actions = pl.DataFrame(
+        {
+            "ex_date": [date(2020, 11, 6)],
+            "symbol": ["FUNDX"],
+            "action": ["dividend"],
+            "cash": [1.0],
+            "currency": ["USD"],
+        }
+    )
+    assert derive(actions, _bars()).is_empty()
 
 
 def test_adjustment_scales_prices_before_the_ex_date_and_volume_the_other_way():

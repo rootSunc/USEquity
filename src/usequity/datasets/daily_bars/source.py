@@ -12,6 +12,26 @@ from usequity.symbols import plain
 #: Flag: the second source's open, high, low or close is not the stored one.
 DIVERGENCE = "cross_source_divergence"
 _PRICES = ("open", "high", "low", "close")
+#: Alpaca cuts prices to four decimals and Massive gives six (0.3999 against
+#: 0.399999), so prices within one 0.0001 tick, or one part in 10^8 of a price
+#: like BRK.A's, agree. Measured 2026-11-05 to 11-16: 160 to 180 rows a day
+#: differed only so; 0 to 4 a day differed more, nearly all in the open.
+TICK = 0.0001
+RELATIVE = 1e-8
+
+
+def differs(price: str, reference: str) -> pl.Expr:
+    """Whether two prices disagree by more than the precision the vendors give them in."""
+    allowed = pl.max_horizontal(pl.lit(TICK), pl.col(reference).abs() * RELATIVE) + 1e-9
+    return (pl.col(price) - pl.col(reference)).abs() > allowed
+
+
+def flags_against(bars: pl.DataFrame, reference: pl.DataFrame) -> pl.Expr:
+    """``flags`` for *bars* joined to a *reference* with ``<price>_reference`` columns."""
+    off = pl.any_horizontal(differs(price, f"{price}_reference") for price in _PRICES).fill_null(
+        False
+    )
+    return pl.when(off).then(pl.lit([DIVERGENCE])).otherwise(pl.lit([], dtype=pl.List(pl.String)))
 
 
 def _flag(bars: pl.DataFrame, reference: pl.DataFrame | None) -> pl.DataFrame:
@@ -19,10 +39,7 @@ def _flag(bars: pl.DataFrame, reference: pl.DataFrame | None) -> pl.DataFrame:
     flags = pl.lit([], dtype=pl.List(pl.String))
     if reference is not None:
         bars = bars.join(reference, on="symbol", how="left", suffix="_reference")
-        differs = pl.any_horizontal(
-            (pl.col(price) - pl.col(f"{price}_reference")).abs() > 1e-9 for price in _PRICES
-        ).fill_null(False)
-        flags = pl.when(differs).then(pl.lit([DIVERGENCE])).otherwise(flags)
+        flags = flags_against(bars, reference)
     return bars.with_columns(source=pl.lit(alpaca.NAME), flags=flags).select(
         *alpaca.BARS_SCHEMA, "source", "flags"
     )

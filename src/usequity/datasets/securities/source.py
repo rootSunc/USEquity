@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 
 import polars as pl
@@ -57,7 +58,12 @@ def rename(record: dict) -> Rename:
 
 
 def fetch(
-    fetcher: Fetcher, today: date, previous: pl.DataFrame, *, renames: bool | None = None
+    fetcher: Fetcher,
+    today: date,
+    previous: pl.DataFrame,
+    *,
+    renames: bool | None = None,
+    traded: Callable[[list[str]], Callable[[str, date, date], bool]] | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """``securities`` and ``symbol_history`` from the full reference list and every name change.
 
@@ -88,8 +94,32 @@ def fetch(
         (row["symbol"], row["start_date"], row["end_date"], row["security_id"])
         for row in previous.iter_rows(named=True)
     ]
-    securities, history = build(tickers, changes, stored)
+    evidence = traded([change.old for change in changes]) if traded is not None else None
+    securities, history = build(tickers, changes, stored, evidence)
     return (
         pl.DataFrame(securities, schema=SECURITIES_SCHEMA),
         pl.DataFrame(history, schema=HISTORY_SCHEMA),
     )
+
+
+def traded_in(lake, symbols) -> Callable[[str, date, date], bool]:
+    """Whether a ticker has stored bars between two days: evidence for :func:`settle_repeats`.
+
+    The bars of *symbols* (the tickers changes start from) are read once.
+    """
+    from equitylake_core.lake import Lake
+
+    rows = Lake.load(
+        lake,
+        "daily_bars",
+        where=pl.col("symbol").is_in(sorted(set(symbols))),
+        columns=["symbol", "date"],
+    )
+    days: dict[str, list[date]] = {}
+    for symbol, day in rows.select("symbol", "date").iter_rows():
+        days.setdefault(symbol, []).append(day)
+
+    def traded(symbol: str, first: date, last: date) -> bool:
+        return any(first <= day <= last for day in days.get(symbol, ()))
+
+    return traded

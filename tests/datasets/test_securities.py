@@ -192,3 +192,39 @@ def test_only_ticker_and_day_datasets_take_symbols(lake):
         lake.load("securities", symbols=["META"])
     with pytest.raises(ValueError, match="no column"):
         lake.load("daily_bars", columns=["nope"])
+
+
+def test_a_change_reported_again_is_one_change_dated_by_the_bars():
+    from usequity.datasets.securities.build import Rename, settle_repeats
+
+    d = date
+    renames = [
+        Rename("WE", "WEWKQ", d(2023, 11, 8)),
+        Rename("WE", "WEWKQ", d(2023, 11, 16)),
+        Rename("WE", "WEKWQ", d(2023, 11, 16)),
+        Rename("CISSV", "CISS", d(2023, 6, 21)),
+        Rename("CISSV", "CISS", d(2023, 6, 22)),
+        Rename("BITE.WS", "ABVEW", d(2024, 7, 1)),
+        Rename("BITE.WS", "ABVE.W", d(2024, 7, 1)),
+    ]
+    bars = {("CISSV", d(2023, 6, 21))}
+
+    def traded(symbol, first, last):
+        return any(s == symbol and first <= day <= last for s, day in bars)
+
+    kept = settle_repeats(renames, traded)
+    assert len(kept) == 4
+    assert ("CISSV", "CISS", d(2023, 6, 22)) in [(r.old, r.new, r.day) for r in kept]
+    assert [(r.old, r.new) for r in kept if r.old == "WE"] == [("WE", "WEWKQ")]
+    assert {r.new for r in kept if r.old == "BITE.WS"} == {"ABVEW", "ABVE.W"}
+    # Without bars, the first of a run stands.
+    assert [r.day for r in settle_repeats(renames[3:5])] == [d(2023, 6, 21)]
+
+
+def test_no_interval_ends_before_it_starts():
+    from usequity.datasets.securities.build import Rename, Ticker, build
+
+    tickers = [Ticker("WE", active=False, delisted=date(2023, 11, 8)), Ticker("WEWKQ")]
+    renames = [Rename("WE", "WEWKQ", date(2023, 11, 8)), Rename("WE", "WEKWQ", date(2023, 11, 16))]
+    _, history = build(tickers, renames)
+    assert all(row["end_date"] is None or row["end_date"] >= row["start_date"] for row in history)

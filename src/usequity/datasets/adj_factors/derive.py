@@ -151,12 +151,22 @@ def derive(
 
     *history* is ``symbol_history``; without it every ticker is its own security.
     An event after the last session in *bars* has not happened yet and is left
-    out, so a declared dividend does not move today's price.
+    out, so a declared dividend does not move today's price; so is one of a
+    ticker whose security has no bars at all.
     """
     empty = pl.DataFrame(schema=SCHEMA)
     if actions.is_empty() or bars.is_empty():
         return empty
     actions = actions.filter(pl.col("ex_date") <= bars["date"].max())
+    # A factor restates stored prices; a ticker of no security with bars has none
+    # to restate (mutual funds, OTC lines and preferreds pay most of the dividends).
+    held = set(bars["symbol"].unique().to_list())
+    if history is not None and not history.is_empty():
+        ids = history.filter(pl.col("symbol").is_in(list(held)))["security_id"].unique()
+        held |= set(history.filter(pl.col("security_id").is_in(ids))["symbol"].to_list())
+    actions = actions.filter(pl.col("symbol").is_in(sorted(held)))
+    if actions.is_empty():
+        return empty
     if actions.is_empty():
         return empty
     if history is None:

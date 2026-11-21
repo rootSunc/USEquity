@@ -10,6 +10,9 @@ What it serves is not what the lake stores, so the parser undoes it:
 * **Today's ticker.** History is stitched onto the ticker a security has
   now (``META`` returns Facebook's 2016 bars), and a delisted ticker returns
   nothing. Rows are stored under the ticker asked for.
+* **Old tickers answered with the new.** Asked for a ticker a security left
+  (BBBY after it became NXH), Yahoo returns the successor's whole series
+  under the old name; a watchlist should list today's tickers.
 * **Adjusted prices.** Open, high, low and close, and dividend amounts, are
   divided by every later split. Multiplying back by Yahoo's own split ratios
   restores raw prices. Yahoo lists a spin-off as a split with an odd ratio
