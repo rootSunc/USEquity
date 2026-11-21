@@ -185,6 +185,7 @@ def fetch(
     history: pl.DataFrame,
     *,
     since: date | None = None,
+    spin_offs: bool | None = None,
     progress: Callable[[str], None] = lambda _line: None,
 ) -> pl.DataFrame:
     """Every split, and every cash dividend and spin-off from *since* (2016 when not given).
@@ -192,11 +193,14 @@ def fetch(
     A dividend before the first stored bar changes no price this lake holds,
     so the first fetch does not ask for one. Pass *since* to fetch only what
     changed; the caller replaces the events on or after that day. Spin-offs
-    need Alpaca; without it, Massive's restated splits stay.
+    need Alpaca; without it, Massive's restated splits stay. *spin_offs* says
+    whether to ask; left out, Alpaca is asked when the fetcher may ask it.
     """
+    if spin_offs is None:
+        spin_offs = alpaca.NAME in fetcher.policies
     dividend_since = since or DIVIDEND_FLOOR
     frames = []
-    if alpaca.NAME in fetcher.policies:
+    if spin_offs:
         start = max(since or SPIN_OFF_FLOOR, SPIN_OFF_FLOOR)
         end = date.today() + timedelta(days=90)
         spins = [

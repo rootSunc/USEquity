@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import polars as pl
 import pytest
 from equitylake_core.extensions import ExtensionUnavailableError
@@ -55,4 +57,4 @@ def test_the_root_comes_from_the_argument_then_the_environment(root, monkeypatch
     assert lake_root("elsewhere").name == "elsewhere"
     assert open_lake().root == root.resolve()
     monkeypatch.delenv(ROOT_ENV)
-    assert lake_root().as_posix() == "data/us-lake"
+    assert lake_root() == Path("~/usequity").expanduser()

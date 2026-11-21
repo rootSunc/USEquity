@@ -37,17 +37,21 @@ uv sync
 ## 使用
 
 ```sh
-uv run usequity init      # 建一个空湖，默认在 data/us-lake
+uv run usequity init      # 建一个空湖，默认在 ~/usequity
 uv run usequity update    # 把所有数据集更新到今天；没有变化就不产生新版本
 uv run usequity status    # 每个数据集有多少行、覆盖哪段时间
 uv run usequity load trading_calendar --start 2026-11-01 --end 2026-11-30
 ```
 
-湖目录依次取自 `--root`、环境变量 `USEQUITY_ROOT`、`data/us-lake`。
+湖目录依次取自 `--root`、环境变量 `USEQUITY_ROOT`、`~/usequity`。`usequity config` 打印湖、设置和凭证各在哪里，以及每个来源用不用、为什么。
 
 ### 数据源凭证
 
-日线来自 [Alpaca](https://alpaca.markets/) 的免费行情接口，[Massive](https://massive.com/) 的免费接口用来发现当天有哪些代码并核对价格。把 `configs/sources.example.toml` 复制为 `configs/sources.local.toml`（已被 git 忽略），填入密钥并把对应段落设为 `enabled = true`；也可以用环境变量 `APCA_API_KEY_ID`、`APCA_API_SECRET_KEY`、`MASSIVE_API_KEY`。没有配置 Alpaca 时 `update` 只更新日历。
+日线来自 [Alpaca](https://alpaca.markets/) 的免费行情接口，[Massive](https://massive.com/) 的免费接口用来发现当天有哪些代码并核对价格。把 `configs/credentials.example.toml` 复制为 `~/.config/usequity/credentials.toml`，`chmod 600` 后填入密钥；也可以用环境变量 `APCA_API_KEY_ID`、`APCA_API_SECRET_KEY`、`MASSIVE_API_KEY`（环境变量优先）。有密钥的来源就会被使用；没有 Alpaca 密钥时 `update` 只更新日历。
+
+每个数据集有一个主源，另有可选的核对源或补充源。`usequity sources` 列出每个角色由谁来填、空着的角色意味着少了什么，例如没有 Massive 密钥时日线照常日更，但每天只问上一个交易日的代码、不做双源核对，身份表和公司行动不再刷新。湖的 `lake.toml` 可以指定或空出某个角色（`[datasets.daily_bars]` 下写 `verify = false`）。
+
+设置分三处，互不混放：仓库里只有代码；湖目录里的 `lake.toml` 说这个湖抓什么（例如 `[sources.massive]` 下写 `enabled = false` 关掉一个来源），它跟着数据走；密钥只在环境变量或上面的凭证文件里，不进湖也不进仓库。
 
 `update` 会补上最近 10 天里缺日线的交易日（`--since 2026-10-01` 可以看得更远，Massive 免费层只有近两年）。一个交易日约 10 个请求；每个来源的原始响应都保存在湖目录的 `raw/` 下。两个来源的开高低收不一致的行带 `cross_source_divergence` 标记，存的是 Alpaca 的值。
 

@@ -1,57 +1,138 @@
-"""Credentials and pacing for the sources, from a local file or the environment.
+"""Where a lake's settings and a person's credentials live, and which sources they allow.
 
-The file is ``configs/sources.local.toml`` under the working directory, or the
-one ``USEQUITY_SOURCES`` names. A source is used when its section says
-``enabled = true`` and its credentials are present; an environment variable
-wins over the file.
+Three things are kept apart:
+
+* the project: code and dataset declarations, nothing personal;
+* the lake: ``lake.toml`` in the lake directory says what this lake fetches
+  and from where, and travels with the data;
+* the person: credentials come from the environment or from
+  ``~/.config/usequity/credentials.toml`` (``USEQUITY_CREDENTIALS`` names
+  another file). They are never read from the lake or the working directory.
+
+A vendor may be asked when its credentials are present, unless the lake's
+``[sources.<name>]`` section says ``enabled = false``. Which vendor fills
+which role for a dataset is :mod:`usequity.roles`.
 """
 
 from __future__ import annotations
 
 import os
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 from equitylake_core.source import Policy
 
-SOURCES_ENV = "USEQUITY_SOURCES"
-DEFAULT_SOURCES = Path("configs") / "sources.local.toml"
+from usequity.market import ROLES, VENDORS
+from usequity.roles import Assignment, resolve
+from usequity.sources import Info
+
+CREDENTIALS_ENV = "USEQUITY_CREDENTIALS"
+DEFAULT_CREDENTIALS = Path("~/.config/usequity/credentials.toml")
+LAKE_FILE = "lake.toml"
+#: Where credentials were kept before they left the working directory.
+LEGACY_SOURCES = Path("configs") / "sources.local.toml"
+
+LAKE_TEMPLATE = """\
+# What this lake fetches. Credentials are not kept here: see `usequity config`.
+
+# A source is used when its credentials are present. Turn one off for the whole lake:
+# [sources.massive]
+# enabled = false
+#
+# Or leave one role of one dataset empty (`usequity sources` lists the roles):
+# [datasets.daily_bars]
+# verify = false
+"""
 
 
-def _sections(path: str | Path | None) -> dict:
-    target = Path(path or os.environ.get(SOURCES_ENV) or DEFAULT_SOURCES)
-    if not target.is_file():
+class ConfigError(ValueError):
+    """A settings file cannot be read, or settings are where they are no longer looked for."""
+
+
+def credentials_path() -> Path:
+    """The credentials file: ``USEQUITY_CREDENTIALS``, else the one under ``~/.config``."""
+    return Path(os.environ.get(CREDENTIALS_ENV) or DEFAULT_CREDENTIALS).expanduser()
+
+
+def _read(path: Path) -> dict:
+    if not path.is_file():
         return {}
-    with open(target, "rb") as handle:
-        return tomllib.load(handle)
+    try:
+        with open(path, "rb") as handle:
+            return tomllib.load(handle)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"{path}: {exc}") from exc
 
 
-def policies(path: str | Path | None = None) -> dict[str, Policy]:
-    """The sources that may be asked, by name."""
-    sections = _sections(path)
-    found: dict[str, Policy] = {}
+def lake_settings(root: str | Path | None) -> dict:
+    """The contents of the lake's ``lake.toml``; empty when there is none."""
+    return _read(Path(root) / LAKE_FILE) if root is not None else {}
 
-    def secret(section: str, field: str, variable: str) -> str:
-        return os.environ.get(variable) or str(sections.get(section, {}).get(field) or "")
 
-    def enabled(section: str) -> bool:
-        return bool(sections.get(section, {}).get("enabled"))
+def write_lake_template(root: str | Path) -> None:
+    """Give a new lake a ``lake.toml`` that explains itself; an existing one is left alone."""
+    target = Path(root) / LAKE_FILE
+    if not target.exists():
+        target.write_text(LAKE_TEMPLATE, encoding="utf-8")
 
-    key, secret_key = (
-        secret("alpaca", "api_key", "APCA_API_KEY_ID"),
-        secret("alpaca", "api_secret", "APCA_API_SECRET_KEY"),
-    )
-    if enabled("alpaca") and key and secret_key:
-        # The free plan allows 200 requests a minute.
-        found["alpaca"] = Policy(
-            "alpaca",
-            min_interval=0.35,
-            headers={"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret_key},
+
+@dataclass(frozen=True)
+class SourceState:
+    """Whether one source will be asked, and why not when it will not."""
+
+    name: str
+    used: bool
+    reason: str
+
+
+def _credentials(source: Info, stored: dict) -> dict[str, str]:
+    section = stored.get(source.name) or {}
+    return {
+        field: os.environ.get(variable) or str(section.get(field) or "")
+        for field, variable in source.credentials.items()
+    }
+
+
+def source_states(root: str | Path | None = None) -> list[SourceState]:
+    """Every known source, with whether this lake and these credentials allow it."""
+    stored = _read(credentials_path())
+    switches = lake_settings(root).get("sources") or {}
+    states = []
+    for source in VENDORS.values():
+        values = _credentials(source, stored)
+        if (switches.get(source.name) or {}).get("enabled") is False:
+            states.append(SourceState(source.name, False, f"turned off in {LAKE_FILE}"))
+        elif not all(values.values()):
+            missing = ", ".join(v for f, v in source.credentials.items() if not values[f])
+            states.append(SourceState(source.name, False, f"no credentials ({missing})"))
+        else:
+            states.append(SourceState(source.name, True, "credentials present"))
+    return states
+
+
+def policies(root: str | Path | None = None) -> dict[str, Policy]:
+    """The sources that may be asked for the lake at *root*, by name."""
+    stored = _read(credentials_path())
+    used = {state.name for state in source_states(root) if state.used}
+    if not used and not credentials_path().is_file() and LEGACY_SOURCES.is_file():
+        raise ConfigError(
+            f"credentials are no longer read from {LEGACY_SOURCES}: "
+            f"move its [alpaca] and [massive] keys to {credentials_path()} "
+            "(see `usequity config`)"
         )
-    key = secret("massive", "api_key", "MASSIVE_API_KEY")
-    if enabled("massive") and key:
-        # The free plan allows 5 requests a minute.
-        found["massive"] = Policy(
-            "massive", min_interval=13.0, headers={"Authorization": f"Bearer {key}"}
+    return {
+        source.name: Policy(
+            source.name,
+            min_interval=source.min_interval,
+            headers=source.headers(_credentials(source, stored)),
         )
-    return found
+        for source in VENDORS.values()
+        if source.name in used
+    }
+
+
+def assignments(root: str | Path | None = None) -> list[Assignment]:
+    """Who fills each role of each dataset in the lake at *root*."""
+    usable = {state.name: "" if state.used else state.reason for state in source_states(root)}
+    return resolve(ROLES, usable, lake_settings(root))

@@ -15,6 +15,8 @@ from usequity.datasets import (
     securities,
     trading_calendar,
 )
+from usequity.roles import Use
+from usequity.sources import Info, alpaca, massive
 
 REGISTRY = Registry(
     [
@@ -31,4 +33,15 @@ REGISTRY = Registry(
 #: that returns every row the dataset should hold.
 DERIVED: dict[str, Callable[[date], pl.DataFrame]] = {
     trading_calendar.SPEC.name: trading_calendar.derive,
+}
+
+#: Every vendor this package can ask, by name.
+VENDORS: dict[str, Info] = {info.name: info for info in (alpaca.INFO, massive.INFO)}
+
+#: The roles of every fetched dataset. Identity is one fetch for two datasets,
+#: declared under ``securities``.
+ROLES: dict[str, tuple[Use, ...]] = {
+    securities.SECURITIES.name: securities.ROLES,
+    daily_bars.SPEC.name: daily_bars.ROLES,
+    corporate_actions.SPEC.name: corporate_actions.ROLES,
 }

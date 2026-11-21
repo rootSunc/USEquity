@@ -15,7 +15,24 @@ from datetime import date
 import polars as pl
 from equitylake_core.source import Request
 
+from usequity.sources import Info
+
 NAME = "alpaca"
+INFO = Info(
+    name=NAME,
+    title="Alpaca market data",
+    url="https://alpaca.markets/",
+    official=True,
+    redistributable=False,
+    credentials={"api_key": "APCA_API_KEY_ID", "api_secret": "APCA_API_SECRET_KEY"},
+    # The free plan allows 200 requests a minute.
+    min_interval=0.35,
+    limits="200 requests a minute; nothing from the last 15 minutes",
+    headers=lambda values: {
+        "APCA-API-KEY-ID": values["api_key"],
+        "APCA-API-SECRET-KEY": values["api_secret"],
+    },
+)
 BARS_URL = "https://data.alpaca.markets/v2/stocks/bars"
 #: Symbols per request: a few thousand fit a URL, and a day of them fits a page.
 SYMBOLS_PER_REQUEST = 1500

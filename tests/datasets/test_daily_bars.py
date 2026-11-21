@@ -15,6 +15,8 @@ from equitylake_core.source import Fetcher, Policy, Response
 
 from usequity import REGISTRY
 from usequity.datasets.daily_bars import DIVERGENCE
+from usequity.market import ROLES
+from usequity.roles import resolve
 from usequity.sources import alpaca, massive
 from usequity.symbols import plain
 from usequity.update import backfill, update
@@ -236,8 +238,61 @@ def test_a_session_no_source_serves_stays_missing(lake):
         fetcher=market.fetcher(lake.root, with_massive=False),
     )
     assert report.missing == [FRIDAY]
-    assert report.notes == ["2026-11-13: no symbols to ask for"]
+    assert report.notes[-1] == "2026-11-13: no symbols to ask for"
     assert lake.load("daily_bars").is_empty()
+
+
+def test_an_empty_role_is_said_once_with_what_it_costs(lake):
+    market = Market()
+    market.bars[FRIDAY] = {"AAA": 11.0}
+    report = update(
+        lake,
+        now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
+        since=FRIDAY,
+        identity=False,
+        fetcher=market.fetcher(lake.root, with_massive=False),
+    )
+    said = [note for note in report.notes if "no verify source" in note]
+    assert len(said) == 1 and said[0].startswith("daily_bars: no verify source, so each day asks")
+    assert any(note.startswith("securities: no primary source") for note in report.notes)
+    assert any(note.startswith("corporate_actions: no primary source") for note in report.notes)
+
+
+def test_a_lake_can_leave_verification_out_though_it_could_verify(lake):
+    market = Market()
+    market.grouped[FRIDAY] = market.bars[FRIDAY] = {"AAA": 11.0}
+    fetcher = market.fetcher(lake.root)
+    roles = resolve(
+        ROLES, {"alpaca": "", "massive": ""}, {"datasets": {"daily_bars": {"verify": False}}}
+    )
+    report = update(
+        lake,
+        now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
+        since=FRIDAY,
+        identity=False,
+        fetcher=fetcher,
+        roles=roles,
+    )
+    assert fetcher.requests.get("massive", 0) == 0
+    assert report.missing == [FRIDAY]  # nothing stored yet, so no tickers to ask for
+    assert any(note.startswith("daily_bars: no verify source") for note in report.notes)
+
+
+def test_without_a_primary_source_no_bars_are_asked_for(lake):
+    market = Market()
+    market.grouped[FRIDAY] = market.bars[FRIDAY] = {"AAA": 11.0}
+    fetcher = market.fetcher(lake.root)
+    roles = resolve(ROLES, {"alpaca": "no credentials", "massive": ""}, {})
+    report = update(
+        lake,
+        now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
+        since=FRIDAY,
+        identity=False,
+        fetcher=fetcher,
+        roles=roles,
+    )
+    assert fetcher.requests == {} and report.missing == []
+    assert any(note.startswith("daily_bars: no primary source") for note in report.notes)
 
 
 def test_a_backfill_fetches_the_sessions_without_bars_a_month_at_a_time(lake):

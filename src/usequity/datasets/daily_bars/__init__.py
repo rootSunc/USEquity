@@ -2,5 +2,24 @@
 
 from usequity.datasets.daily_bars.source import DIVERGENCE, fetch_day, fetch_range
 from usequity.datasets.daily_bars.spec import SPEC
+from usequity.roles import Use
 
-__all__ = ["DIVERGENCE", "SPEC", "fetch_day", "fetch_range"]
+ROLES = (
+    Use(
+        "primary",
+        ("alpaca",),
+        gives="the bars, 2016 on, under the ticker each security traded as that day",
+        without="no daily bars are fetched",
+    ),
+    Use(
+        "verify",
+        ("massive",),
+        gives="which tickers traded each day, and a second opinion on every price",
+        without=(
+            "each day asks for the tickers of the last stored session (a new listing waits "
+            "until the day is fetched again) and no price is checked against a second source"
+        ),
+    ),
+)
+
+__all__ = ["DIVERGENCE", "ROLES", "SPEC", "fetch_day", "fetch_range"]

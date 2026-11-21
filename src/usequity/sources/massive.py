@@ -13,7 +13,21 @@ from datetime import date
 import polars as pl
 from equitylake_core.source import Request
 
+from usequity.sources import Info
+
 NAME = "massive"
+INFO = Info(
+    name=NAME,
+    title="Massive (formerly Polygon)",
+    url="https://massive.com/",
+    official=True,
+    redistributable=False,
+    credentials={"api_key": "MASSIVE_API_KEY"},
+    # The free plan allows 5 requests a minute.
+    min_interval=13.0,
+    limits="5 requests a minute; prices two years back",
+    headers=lambda values: {"Authorization": f"Bearer {values['api_key']}"},
+)
 GROUPED_URL = "https://api.massive.com/v2/aggs/grouped/locale/us/market/stocks/{day}"
 
 GROUPED_SCHEMA = {

@@ -3,5 +3,22 @@
 from usequity.datasets.securities.build import FLOOR, Rename, Ticker, build
 from usequity.datasets.securities.source import fetch
 from usequity.datasets.securities.spec import HISTORY, SECURITIES
+from usequity.roles import Use
 
-__all__ = ["FLOOR", "HISTORY", "SECURITIES", "Rename", "Ticker", "build", "fetch"]
+#: ``securities`` and ``symbol_history`` are built together from the same answers.
+ROLES = (
+    Use(
+        "primary",
+        ("massive",),
+        gives="every ticker, listed or delisted, with its current or last holder",
+        without="security identity is not rebuilt",
+    ),
+    Use(
+        "supplement",
+        ("alpaca",),
+        gives="name changes, which join a security's old and new tickers",
+        without="tickers are joined only where their FIGIs agree, so most renames are missed",
+    ),
+)
+
+__all__ = ["FLOOR", "HISTORY", "ROLES", "SECURITIES", "Rename", "Ticker", "build", "fetch"]

@@ -29,18 +29,21 @@ def _flag(bars: pl.DataFrame, reference: pl.DataFrame | None) -> pl.DataFrame:
 
 
 def fetch_day(
-    fetcher: Fetcher, day: date, known: Sequence[str] = ()
+    fetcher: Fetcher, day: date, known: Sequence[str] = (), *, verify: bool | None = None
 ) -> tuple[pl.DataFrame, list[str]]:
     """The bars of session *day*, and what there is to say about how they were got.
 
     Which symbols traded comes from Massive's one-request view of the day;
     when that is not to be had, *known* (the symbols of an earlier session)
     stands in and a symbol listed since is missed until the day is fetched
-    again. The bars themselves are Alpaca's.
+    again. The bars themselves are Alpaca's. *verify* says whether to ask
+    Massive; left out, it is asked when the fetcher may ask it.
     """
     notes: list[str] = []
     reference = None
-    if massive.NAME in fetcher.policies:
+    if verify is None:
+        verify = massive.NAME in fetcher.policies
+    if verify:
         try:
             reference = massive.parse_grouped(fetcher.fetch(massive.grouped_request(day)))
         except FetchError as exc:

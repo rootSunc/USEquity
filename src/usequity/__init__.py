@@ -17,12 +17,12 @@ __version__ = "0.2.0"
 
 #: Environment variable naming the lake directory.
 ROOT_ENV = "USEQUITY_ROOT"
-#: Where the lake is when nothing says otherwise, relative to the working directory.
-DEFAULT_ROOT = Path("data") / "us-lake"
+#: Where the lake is when nothing says otherwise.
+DEFAULT_ROOT = Path("~/usequity")
 
 
 def lake_root(root: str | Path | None = None) -> Path:
-    """The lake directory: *root*, else ``USEQUITY_ROOT``, else ``data/us-lake``."""
+    """The lake directory: *root*, else ``USEQUITY_ROOT``, else ``~/usequity``."""
     return Path(root or os.environ.get(ROOT_ENV) or DEFAULT_ROOT).expanduser()
 
 

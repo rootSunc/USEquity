@@ -10,14 +10,52 @@ from pathlib import Path
 
 from equitylake_core.catalog import CatalogError
 
-from usequity import REGISTRY, USLake, __version__, lake_root, open_lake
-from usequity.sources import massive
+from usequity import REGISTRY, USLake, __version__, config, lake_root, open_lake
+from usequity.market import VENDORS
+from usequity.roles import primary
 from usequity.update import backfill, fetcher_for, update
 
 
 def _init(args: argparse.Namespace) -> int:
     lake = USLake.init(lake_root(args.root), REGISTRY)
+    config.write_lake_template(lake.root)
     print(f"lake ready at {lake.root}")
+    return 0
+
+
+def _config(args: argparse.Namespace) -> int:
+    root = lake_root(args.root)
+    lake_file = root / config.LAKE_FILE
+    credentials = config.credentials_path()
+    print(f"lake         {root}" + ("" if root.is_dir() else "  (not made yet)"))
+    print(f"settings     {lake_file}" + ("" if lake_file.is_file() else "  (none)"))
+    print(f"credentials  {credentials}" + ("" if credentials.is_file() else "  (none)"))
+    for state in config.source_states(root):
+        print(f"source       {state.name}: {'used' if state.used else 'not used'}, {state.reason}")
+    if config.LEGACY_SOURCES.is_file():
+        print(
+            f"note         {config.LEGACY_SOURCES} is no longer read; move its keys to {credentials}"
+        )
+    return 0
+
+
+def _sources(args: argparse.Namespace) -> int:
+    root = lake_root(args.root)
+    print("vendors")
+    for state in config.source_states(root):
+        info = VENDORS[state.name]
+        terms = ("official" if info.official else "unofficial") + (
+            ", may be passed on" if info.redistributable else ", not to be passed on"
+        )
+        print(f"  {info.name:<9} {'usable' if state.used else 'not usable':<11} {state.reason}")
+        print(f"  {'':<9} {info.title}; {terms}; free plan: {info.limits}")
+    print()
+    print("roles")
+    for item in config.assignments(root):
+        filled = item.source or "-"
+        print(f"  {item.dataset:<18} {item.use.role:<11} {filled:<9} {item.use.gives}")
+        if item.source is None:
+            print(f"  {'':<18} {'':<11} {'':<9} without it: {item.use.without} ({item.reason})")
     return 0
 
 
@@ -25,12 +63,14 @@ def _update(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
     since = date.fromisoformat(args.since) if args.since else None
     fetcher = fetcher_for(lake)
-    if args.actions and (fetcher is None or massive.NAME not in fetcher.policies):
-        raise ValueError("corporate actions need Massive: see configs/sources.example.toml")
+    roles = config.assignments(lake.root)
+    if args.actions and primary(roles, "corporate_actions") is None:
+        raise ValueError("no source can fill corporate_actions: see `usequity sources`")
     report = update(
         lake,
         since=since,
         fetcher=fetcher,
+        roles=roles,
         identity=True if args.identity else False if args.actions else None,
         actions=args.actions,
         progress=lambda line: print(line, flush=True),
@@ -58,8 +98,8 @@ def _update(args: argparse.Namespace) -> int:
 def _backfill(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
     fetcher = fetcher_for(lake)
-    if fetcher is None:
-        raise ValueError("no source is configured: see configs/sources.example.toml")
+    if fetcher is None or primary(config.assignments(lake.root), "daily_bars") is None:
+        raise ValueError("no source can fill daily_bars: see `usequity sources`")
     report = backfill(
         lake,
         fetcher,
@@ -117,9 +157,7 @@ def _load(args: argparse.Namespace) -> int:
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="usequity", description=__doc__)
     top.add_argument("--version", action="version", version=f"usequity {__version__}")
-    top.add_argument(
-        "--root", help="the lake directory (default: $USEQUITY_ROOT, else data/us-lake)"
-    )
+    top.add_argument("--root", help="the lake directory (default: $USEQUITY_ROOT, else ~/usequity)")
     commands = top.add_subparsers(dest="command", required=True)
     commands.add_parser("init", help="make an empty lake").set_defaults(run=_init)
     refresh = commands.add_parser("update", help="bring every dataset up to date")
@@ -151,6 +189,13 @@ def parser() -> argparse.ArgumentParser:
     )
     fill.set_defaults(run=_backfill)
     commands.add_parser("status", help="what each dataset holds").set_defaults(run=_status)
+    commands.add_parser(
+        "sources", help="which vendor fills which role for each dataset, and what is missing"
+    ).set_defaults(run=_sources)
+    commands.add_parser(
+        "config",
+        help="where the lake, its settings and the credentials are, and which sources are used",
+    ).set_defaults(run=_config)
     load = commands.add_parser("load", help="print or export a dataset's rows")
     load.add_argument("dataset", choices=REGISTRY.names())
     load.add_argument("--start", help="first date, YYYY-MM-DD")

@@ -12,7 +12,8 @@ from equitylake_core.source import Fetcher, FetchError
 
 from usequity import config
 from usequity.datasets import adj_factors, corporate_actions, daily_bars, securities
-from usequity.market import DERIVED
+from usequity.market import DERIVED, ROLES, VENDORS
+from usequity.roles import Assignment, lost, primary, resolve, sources_for
 from usequity.sources import alpaca, massive
 
 #: How far back an update looks for sessions without bars, unless told otherwise.
@@ -35,17 +36,21 @@ class Report:
 
 
 def fetcher_for(lake: Lake) -> Fetcher | None:
-    """A fetcher for the configured sources that archives under the lake; ``None`` without Alpaca."""
-    policies = config.policies()
-    if alpaca.NAME not in policies:
+    """A fetcher for the sources this lake may ask, archiving under the lake; ``None`` if none."""
+    policies = config.policies(lake.root)
+    if not policies:
         return None
     return Fetcher(policies, archive=RawArchive(lake.root / "raw"))
 
 
+def roles_for(fetcher: Fetcher | None) -> list[Assignment]:
+    """Fill every role from the vendors *fetcher* may ask, as a lake with no settings would."""
+    names = set(fetcher.policies) if fetcher is not None else set()
+    return resolve(ROLES, {name: "" if name in names else "not configured" for name in VENDORS}, {})
+
+
 def _identity_is_stale(lake: Lake, fetcher: Fetcher, moment: datetime) -> bool:
     """Whether the reference list was last fetched longer ago than ``IDENTITY_EVERY``."""
-    if massive.NAME not in fetcher.policies:
-        return False
     if fetcher.archive is None:
         return True
     fetched = [
@@ -56,8 +61,15 @@ def _identity_is_stale(lake: Lake, fetcher: Fetcher, moment: datetime) -> bool:
     return not fetched or moment - max(fetched) >= IDENTITY_EVERY
 
 
-def _refresh_identity(lake: Lake, fetcher: Fetcher, moment: datetime) -> Commit | None:
-    found, history = securities.fetch(fetcher, moment.date(), Lake.load(lake, "symbol_history"))
+def _refresh_identity(
+    lake: Lake, fetcher: Fetcher, moment: datetime, roles: list[Assignment]
+) -> Commit | None:
+    found, history = securities.fetch(
+        fetcher,
+        moment.date(),
+        Lake.load(lake, "symbol_history"),
+        renames=alpaca.NAME in sources_for(roles, "securities"),
+    )
     with lake.write(f"identity-{moment:%Y%m%d}") as write:
         write.replace("securities", found)
         write.replace("symbol_history", history)
@@ -87,6 +99,7 @@ def update(
     fetcher: Fetcher | None = None,
     identity: bool | None = None,
     actions: bool = False,
+    roles: list[Assignment] | None = None,
     progress: Callable[[str], None] = lambda _line: None,
 ) -> Report:
     """Derive the computed datasets, then fetch every finished session that has no bars.
@@ -95,24 +108,52 @@ def update(
     what it got; a session a source would not serve stays missing and is
     asked for again by the next update. Security identity is rebuilt when
     *identity* says so; left to itself, once a week.
+
+    *roles* says which vendor fills which role for each dataset (see
+    :func:`usequity.config.assignments`); left out, every vendor *fetcher* may
+    ask is used. A dataset whose primary role is empty is not fetched, and
+    every empty role is reported with what the lake goes without.
     """
     moment = now or datetime.now(UTC)
     report = Report()
+    roles = roles if roles is not None else roles_for(fetcher)
     derived = _derive(lake, moment.date())
     if derived is not None:
         report.commits.append(derived)
     if fetcher is None:
         report.notes.append("no source is configured: only computed datasets were updated")
         return report
-    if identity or (identity is None and _identity_is_stale(lake, fetcher, moment)):
+    report.notes.extend(lost(roles))
+    if primary(roles, "securities") is not None and (
+        identity or (identity is None and _identity_is_stale(lake, fetcher, moment))
+    ):
         try:
-            rebuilt = _refresh_identity(lake, fetcher, moment)
+            rebuilt = _refresh_identity(lake, fetcher, moment, roles)
         except FetchError as exc:
             report.notes.append(f"security identity not refreshed ({exc})")
         else:
             if rebuilt is not None:
                 report.commits.append(rebuilt)
-    start = since or moment.date() - LOOKBACK
+    if primary(roles, "daily_bars") is not None:
+        _fetch_sessions(lake, fetcher, report, roles, since or moment.date() - LOOKBACK, moment)
+    if actions and primary(roles, "corporate_actions") is not None:
+        _refresh_actions(lake, fetcher, report, roles, progress)
+    elif any("daily_bars" in commit.rows for commit in report.commits):
+        _rederive_factors(lake, report)
+    report.requests = dict(fetcher.requests)
+    return report
+
+
+def _fetch_sessions(
+    lake: Lake,
+    fetcher: Fetcher,
+    report: Report,
+    roles: list[Assignment],
+    start: date,
+    moment: datetime,
+) -> None:
+    """Fetch every finished session from *start* that has no bars, one snapshot each."""
+    verify = massive.NAME in sources_for(roles, "daily_bars")
     due = _sessions_due(lake, start, moment)
     stored = Lake.load(lake, "daily_bars", start=start, columns=["date", "symbol"])
     have = set(stored["date"].unique().to_list())
@@ -125,7 +166,7 @@ def update(
         if day in have:
             continue
         try:
-            bars, notes = daily_bars.fetch_day(fetcher, day, known)
+            bars, notes = daily_bars.fetch_day(fetcher, day, known, verify=verify)
         except FetchError as exc:
             report.notes.append(f"{day}: not fetched ({exc})")
             report.missing.append(day)
@@ -140,12 +181,6 @@ def update(
         if commit is not None:
             report.commits.append(commit)
         known = bars["symbol"].to_list()
-    if actions:
-        _refresh_actions(lake, fetcher, report, progress)
-    elif any("daily_bars" in commit.rows for commit in report.commits):
-        _rederive_factors(lake, report)
-    report.requests = dict(fetcher.requests)
-    return report
 
 
 def _rederive_factors(lake: Lake, report: Report) -> None:
@@ -163,7 +198,11 @@ def _rederive_factors(lake: Lake, report: Report) -> None:
 
 
 def _refresh_actions(
-    lake: Lake, fetcher: Fetcher, report: Report, progress: Callable[[str], None]
+    lake: Lake,
+    fetcher: Fetcher,
+    report: Report,
+    roles: list[Assignment],
+    progress: Callable[[str], None],
 ) -> None:
     """Replace corporate actions and recompute the adjustment factors.
 
@@ -177,7 +216,13 @@ def _refresh_actions(
     if stored.height:
         since = stored["ex_date"].max() - corporate_actions.OVERLAP
     try:
-        fresh = corporate_actions.fetch(fetcher, history, since=since, progress=progress)
+        fresh = corporate_actions.fetch(
+            fetcher,
+            history,
+            since=since,
+            spin_offs=alpaca.NAME in sources_for(roles, "corporate_actions"),
+            progress=progress,
+        )
     except FetchError as exc:
         report.notes.append(f"corporate actions not refreshed ({exc})")
         return

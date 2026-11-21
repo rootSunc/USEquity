@@ -57,30 +57,38 @@ def rename(record: dict) -> Rename:
 
 
 def fetch(
-    fetcher: Fetcher, today: date, previous: pl.DataFrame
+    fetcher: Fetcher, today: date, previous: pl.DataFrame, *, renames: bool | None = None
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """``securities`` and ``symbol_history`` from the full reference list and every name change.
 
     About forty paced requests to Massive, a few minutes on the free plan.
+    *renames* says whether to ask Alpaca for name changes; left out, it is
+    asked when the fetcher may ask it.
     """
+    if renames is None:
+        renames = alpaca.NAME in fetcher.policies
     tickers = [
         ticker(record)
         for active in (True, False)
         for _, body in fetcher.pages(massive.tickers_request(active), massive.next_tickers_page)
         for record in massive.parse_tickers(body)
     ]
-    renames = [
-        rename(record)
-        for _, body in fetcher.pages(
-            alpaca.name_changes_request(FIRST_NAME_CHANGE, today), alpaca.next_page
-        )
-        for record in alpaca.parse_name_changes(body)
-    ]
+    changes = (
+        [
+            rename(record)
+            for _, body in fetcher.pages(
+                alpaca.name_changes_request(FIRST_NAME_CHANGE, today), alpaca.next_page
+            )
+            for record in alpaca.parse_name_changes(body)
+        ]
+        if renames
+        else []
+    )
     stored = [
         (row["symbol"], row["start_date"], row["end_date"], row["security_id"])
         for row in previous.iter_rows(named=True)
     ]
-    securities, history = build(tickers, renames, stored)
+    securities, history = build(tickers, changes, stored)
     return (
         pl.DataFrame(securities, schema=SECURITIES_SCHEMA),
         pl.DataFrame(history, schema=HISTORY_SCHEMA),
