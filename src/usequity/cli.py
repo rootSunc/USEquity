@@ -118,6 +118,7 @@ def _update(args: argparse.Namespace) -> int:
                 snapshots=len(report.commits) if report else 0,
                 missing=[day.isoformat() for day in report.missing] if report else [],
                 notes=len(report.notes) if report else 0,
+                failed=[f.split(":", 1)[0] for f in report.failures] if report else ["update"],
             ),
         )
 
@@ -141,6 +142,8 @@ def _run_update(lake, args: argparse.Namespace):
 
 
 def _print_report(report) -> int:
+    for failure in getattr(report, "failures", []):
+        print(failure, file=sys.stderr)
     for commit in report.commits:
         for dataset, rows in commit.rows.items():
             partitions = ", ".join(commit.partitions[dataset]) or "all"
@@ -153,6 +156,9 @@ def _print_report(report) -> int:
     if report.requests:
         sent = ", ".join(f"{source} {count}" for source, count in sorted(report.requests.items()))
         print(f"requests: {sent}")
+    if getattr(report, "failures", []):
+        print(f"{len(report.failures)} step(s) failed; the others ran")
+        return 3
     if report.missing:
         print("still missing: " + ", ".join(day.isoformat() for day in report.missing))
         return 2
@@ -278,6 +284,8 @@ def _status(args: argparse.Namespace) -> int:
         print("recent updates")
         for run in recent:
             missing = f", missing {', '.join(run['missing'])}" if run["missing"] else ""
+            if run.get("failed"):
+                missing += f", FAILED: {', '.join(run['failed'])}"
             print(
                 f"  {run['started']}  exit {run['exit']}  {run['snapshots']} snapshot(s), "
                 f"{run['notes']} note(s){missing}"

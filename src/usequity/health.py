@@ -12,7 +12,7 @@ Every ``update`` appends one line to ``logs/runs.jsonl`` in the lake.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -62,6 +62,19 @@ def due(lake: Lake, dataset: str, now: datetime) -> bool:
     return found is not None and found.counts()[dataset]["gap"] > 0
 
 
+def refreshed_on(lake: Lake, dataset: str) -> date | None:
+    """The last day *dataset* was refreshed: written, or asked for and found unchanged."""
+    from equitylake_core import coverage as cov
+
+    with lake.catalog() as catalog:
+        moments = [cov.refreshed(catalog, dataset, revisions="_revisions")]
+        attempts = cov.attempted(catalog, dataset)
+    if not attempts.is_empty():
+        moments.append(attempts["at"].max())
+    found = [moment for moment in moments if moment is not None]
+    return max(found).date() if found else None
+
+
 def refreshed_label(day: date) -> str:
     """The period a refresh records itself under when it found nothing new."""
     return label("day", day)
@@ -75,6 +88,8 @@ class Run:
     snapshots: int
     missing: list[str]
     notes: int
+    #: Steps that failed (their tracebacks are in logs/update.log).
+    failed: list[str] = field(default_factory=list)
 
 
 def record_run(lake: Lake, run: Run) -> None:
@@ -87,6 +102,7 @@ def record_run(lake: Lake, run: Run) -> None:
         "snapshots": run.snapshots,
         "missing": run.missing,
         "notes": run.notes,
+        "failed": run.failed,
     }
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -14,7 +15,7 @@ from equitylake_core.source import Fetcher, FetchError
 from usequity import config
 from usequity import sec as sec_lake
 from usequity.datasets import adj_factors, corporate_actions, daily_bars, securities
-from usequity.health import due, final_session, refreshed_label
+from usequity.health import due, final_session, refreshed_label, refreshed_on
 from usequity.market import DERIVED, ROLES, VENDORS
 from usequity.roles import Assignment, lost, primary, resolve, sources_for
 from usequity.sources import alpaca, massive, yahoo
@@ -33,6 +34,8 @@ class Report:
     notes: list[str] = field(default_factory=list)
     #: Sessions that still have no bars after the update.
     missing: list[date] = field(default_factory=list)
+    #: Steps that failed, each with its traceback; the other steps still ran.
+    failures: list[str] = field(default_factory=list)
     requests: dict[str, int] = field(default_factory=dict)
 
 
@@ -120,9 +123,12 @@ def update(
         report.notes.append("no source is configured: only computed datasets were updated")
         return report
     report.notes.extend(lost(roles))
-    if primary(roles, "securities") is not None and (
-        identity or (identity is None and due(lake, "securities", moment))
-    ):
+
+    def identity_step() -> None:
+        if primary(roles, "securities") is None:
+            return
+        if not (identity or (identity is None and due(lake, "securities", moment))):
+            return
         try:
             rebuilt = _refresh_identity(lake, fetcher, moment, roles)
         except FetchError as exc:
@@ -130,24 +136,45 @@ def update(
         else:
             if rebuilt is not None:
                 report.commits.append(rebuilt)
-    bars_from = _settled_source(lake, "daily_bars", primary(roles, "daily_bars"), report)
-    actions_from = _settled_source(
-        lake, "corporate_actions", primary(roles, "corporate_actions"), report
-    )
-    if bars_from == yahoo.NAME:
-        _fetch_watchlist(
-            lake, fetcher, report, moment, actions=actions_from == yahoo.NAME, progress=progress
+
+    bars_from = actions_from = None
+
+    def bars_step() -> None:
+        nonlocal bars_from, actions_from
+        bars_from = _settled_source(lake, "daily_bars", primary(roles, "daily_bars"), report)
+        actions_from = _settled_source(
+            lake, "corporate_actions", primary(roles, "corporate_actions"), report
         )
-    elif bars_from is not None:
-        _fetch_sessions(lake, fetcher, report, roles, since or moment.date() - LOOKBACK, moment)
-    if actions is None:
-        actions = due(lake, "corporate_actions", moment)
-    if actions and actions_from == massive.NAME:
-        _refresh_actions(lake, fetcher, report, roles, progress)
-    elif any("daily_bars" in commit.rows for commit in report.commits):
-        _rederive_factors(lake, report)
-    if primary(roles, "filings") is not None:
-        _refresh_sec(lake, fetcher, report, roles, moment, fill_sec, progress)
+        if bars_from == yahoo.NAME:
+            _fetch_watchlist(
+                lake, fetcher, report, moment, actions=actions_from == yahoo.NAME, progress=progress
+            )
+        elif bars_from is not None:
+            _fetch_sessions(lake, fetcher, report, roles, since or moment.date() - LOOKBACK, moment)
+
+    def actions_step() -> None:
+        wanted = actions if actions is not None else due(lake, "corporate_actions", moment)
+        if wanted and actions_from == massive.NAME:
+            _refresh_actions(lake, fetcher, report, roles, progress)
+        elif any("daily_bars" in commit.rows for commit in report.commits):
+            _rederive_factors(lake, report)
+
+    def sec_step() -> None:
+        if primary(roles, "filings") is not None:
+            _refresh_sec(lake, fetcher, report, roles, moment, fill_sec, progress)
+
+    # Each step stands alone: one that fails is reported and the others still run,
+    # so a fault in one dataset does not leave every other one stale.
+    for name, step in (
+        ("security identity", identity_step),
+        ("daily bars", bars_step),
+        ("corporate actions", actions_step),
+        ("sec", sec_step),
+    ):
+        try:
+            step()
+        except Exception:  # noqa: BLE001 - reported with its traceback, never swallowed
+            report.failures.append(f"{name}: failed\n{traceback.format_exc()}")
     report.requests = dict(fetcher.requests)
     return report
 
@@ -373,14 +400,19 @@ def _refresh_actions(
     """Replace corporate actions and recompute the adjustment factors.
 
     The first run takes every split and dividends since 2016. A later run
-    refetches the last two weeks and keeps the older rows, so a correction
-    near the edge is picked up without rereading the whole history.
+    asks again from two weeks before the last refresh, future ex-dates
+    included, and keeps the older rows, so a correction near the edge is
+    picked up without rereading the whole history. The window starts at the
+    last refresh, not at the latest stored ex-date: dividends are declared
+    years ahead (one for 2030 was stored), and counting from them asked for
+    nothing new.
     """
     history = Lake.load(lake, "symbol_history")
     stored = Lake.load(lake, "corporate_actions")
     since = None
-    if stored.height:
-        since = stored["ex_date"].max() - corporate_actions.OVERLAP
+    last = refreshed_on(lake, "corporate_actions")
+    if stored.height and last is not None:
+        since = min(last, date.today()) - corporate_actions.OVERLAP
     try:
         fresh = corporate_actions.fetch(
             fetcher,

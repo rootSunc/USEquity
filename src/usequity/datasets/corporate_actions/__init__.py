@@ -1,6 +1,13 @@
 """Splits, cash dividends and spin-offs, one row per event."""
 
-from usequity.datasets.corporate_actions.source import DIVIDEND_FLOOR, fetch, number, tickers_on
+from usequity.datasets.corporate_actions.source import (
+    DIVIDEND_FLOOR,
+    OVERLAP,
+    fetch,
+    merge,
+    number,
+    tickers_on,
+)
 from usequity.datasets.corporate_actions.spec import SPEC
 from usequity.roles import Use
 
@@ -20,4 +27,4 @@ ROLES = (
     ),
 )
 
-__all__ = ["DIVIDEND_FLOOR", "ROLES", "SPEC", "fetch", "number", "tickers_on"]
+__all__ = ["DIVIDEND_FLOOR", "OVERLAP", "ROLES", "SPEC", "fetch", "merge", "number", "tickers_on"]
