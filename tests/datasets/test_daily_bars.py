@@ -37,6 +37,16 @@ def _bar(day, close, volume=100):
     }
 
 
+def _last_day(end: str) -> date:
+    """The New York day a request's ``end`` falls on."""
+    from zoneinfo import ZoneInfo
+
+    if "T" not in end:
+        return date.fromisoformat(end)
+    moment = datetime.fromisoformat(end.replace("Z", "+00:00"))
+    return moment.astimezone(ZoneInfo("America/New_York")).date()
+
+
 class Market:
     """Scripted Massive and Alpaca: what each says about each day."""
 
@@ -52,6 +62,8 @@ class Market:
         parts = urlparse(url)
         query = {name: values[0] for name, values in parse_qs(parts.query).items()}
         self.asked.append((parts.netloc, query))
+        if parts.path.endswith("/trades"):
+            return Response(200, json.dumps({"trades": {}}).encode())
         if parts.netloc == "api.massive.com":
             day = date.fromisoformat(parts.path.rsplit("/", 1)[1])
             if day not in self.grouped:
@@ -61,7 +73,7 @@ class Market:
                 for symbol, close in self.grouped[day].items()
             ]
             return Response(200, json.dumps({"results": results}).encode())
-        first, last = date.fromisoformat(query["start"]), date.fromisoformat(query["end"])
+        first, last = date.fromisoformat(query["start"][:10]), _last_day(query["end"])
         asked = set(query["symbols"].split(","))
         wanted = sorted(
             (symbol, day)
@@ -157,7 +169,8 @@ def test_an_update_stores_each_finished_session_and_flags_a_disagreement(lake):
     assert [
         note for note in report.notes if not note.startswith(("filings:", "financial_facts:"))
     ] == []
-    assert report.requests == {"massive": 1, "alpaca": 2}
+    # Two pages of bars, then the session's closing prints for its official closes.
+    assert report.requests == {"massive": 1, "alpaca": 3}
     asked = [query for host, query in market.asked if host == "data.alpaca.markets"]
     # The preferred share is not asked for; the symbol without a bar is simply absent.
     assert asked[0]["symbols"] == "AAA,BBB,NEW"
@@ -166,9 +179,11 @@ def test_an_update_stores_each_finished_session_and_flags_a_disagreement(lake):
         (FRIDAY, "AAA", 11.0, "alpaca", []),
         (FRIDAY, "BBB", 11.25, "alpaca", [DIVERGENCE]),
     ]
+    # The calendar, the session's bars, then its (empty) official closes.
     assert [commit.partitions.get("daily_bars") for commit in report.commits] == [
         None,
         ("2026-11",),
+        None,
     ]
     # Both sources' answers are kept as they arrived.
     archive = RawArchive(lake.root / "raw")
@@ -203,7 +218,8 @@ def test_a_stored_session_is_not_asked_for_again_and_an_open_one_not_yet(lake):
         fetcher=fetcher,
     )
     assert during.commits == [] and during.missing == []
-    assert fetcher.requests == {"massive": 1, "alpaca": 1}
+    # Friday's bars and closing prints, once: an open session is asked for neither.
+    assert fetcher.requests == {"massive": 1, "alpaca": 2}
 
 
 def test_without_the_second_source_the_last_sessions_symbols_are_asked_for(lake):
@@ -334,7 +350,11 @@ def test_a_backfill_fetches_the_sessions_without_bars_a_month_at_a_time(lake):
     market.asked.clear()
     lines: list[str] = []
     report = backfill(lake, fetcher, date(2026, 10, 29), now=now, progress=lines.append)
-    asked = [(query["start"], query["end"], query["symbols"]) for _, query in market.asked]
+    asked = [
+        (query["start"], _last_day(query["end"]).isoformat(), query["symbols"])
+        for _, query in market.asked
+        if "timeframe" in query
+    ]
     # November first. Every known ticker is asked, so a reused ticker's earlier
     # holder (LATER in October) comes back with the month.
     assert asked == [
@@ -390,7 +410,11 @@ def test_uncovered_fetches_tickers_no_interval_covers_on_sessions_already_stored
         now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
         uncovered=True,
     )
-    asked = [(query["start"], query["end"], query["symbols"]) for _, query in market.asked]
+    asked = [
+        (query["start"], _last_day(query["end"]).isoformat(), query["symbols"])
+        for _, query in market.asked
+        if "timeframe" in query
+    ]
     # November's stored session is covered by AAA and LATER, so only GONE is asked.
     # October's is covered by AAA and GONE, so only LATER, the earlier holder, is asked.
     assert asked == [("2026-11-02", "2026-11-02", "GONE"), ("2026-10-30", "2026-10-30", "LATER")]

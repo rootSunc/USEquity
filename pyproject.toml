@@ -35,6 +35,7 @@ packages = ["src/usequity"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["failing_step: the test makes an update step fail on purpose"]
 
 [tool.ruff]
 line-length = 100

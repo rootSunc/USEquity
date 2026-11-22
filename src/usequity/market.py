@@ -16,6 +16,7 @@ from usequity.datasets import (
     financial_facts,
     fundamentals,
     issuers,
+    official_closes,
     securities,
     trading_calendar,
 )
@@ -30,6 +31,7 @@ REGISTRY = Registry(
         corporate_actions.SPEC,
         adj_factors.SPEC,
         daily_bars.SPEC,
+        official_closes.SPEC,
         issuers.SPEC,
         filings.SPEC,
         financial_facts.SPEC,
@@ -53,6 +55,7 @@ VENDORS: dict[str, Info] = {
 ROLES: dict[str, tuple[Use, ...]] = {
     securities.SECURITIES.name: securities.ROLES,
     daily_bars.SPEC.name: daily_bars.ROLES,
+    official_closes.SPEC.name: official_closes.ROLES,
     corporate_actions.SPEC.name: corporate_actions.ROLES,
     filings.SPEC.name: filings.ROLES,
     financial_facts.SPEC.name: financial_facts.ROLES,

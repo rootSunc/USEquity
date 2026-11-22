@@ -23,7 +23,15 @@ from usequity import (
 )
 from usequity.market import VENDORS
 from usequity.roles import primary
-from usequity.update import backfill, fetcher_for, replace_sources, stored_sources, update
+from usequity.update import (
+    Report,
+    backfill,
+    fetch_official_closes,
+    fetcher_for,
+    replace_sources,
+    stored_sources,
+    update,
+)
 
 #: Where a demo lake goes when no root is named, apart from a real one.
 DEMO_ROOT = "~/usequity-demo"
@@ -184,6 +192,18 @@ def _backfill(args: argparse.Namespace) -> int:
         return _print_report(report)
     if primary(roles, "daily_bars") != "alpaca":
         raise ValueError("backfill by month needs Alpaca; a watchlist lake fills with `update`")
+    if args.official_closes:
+        report = Report()
+        sessions = fetch_official_closes(
+            lake,
+            fetcher,
+            report,
+            date.fromisoformat(args.start),
+            date.fromisoformat(args.end) if args.end else None,
+            progress=lambda line: print(line, flush=True),
+        )
+        print(f"{sessions:,} session(s) of official closes fetched")
+        return _print_report(report)
     report = backfill(
         lake,
         fetcher,
@@ -362,6 +382,12 @@ def parser() -> argparse.ArgumentParser:
         "--uncovered",
         action="store_true",
         help="on sessions that already have bars, fetch tickers no identity interval covers",
+    )
+    fill.add_argument(
+        "--official-closes",
+        action="store_true",
+        help="fetch the official close of every session from --start that has bars and none yet "
+        "(a month per snapshot; can stop and run again)",
     )
     fill.add_argument(
         "--replace",

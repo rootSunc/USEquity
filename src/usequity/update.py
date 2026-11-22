@@ -14,7 +14,13 @@ from equitylake_core.source import Fetcher, FetchError
 
 from usequity import config
 from usequity import sec as sec_lake
-from usequity.datasets import adj_factors, corporate_actions, daily_bars, securities
+from usequity.datasets import (
+    adj_factors,
+    corporate_actions,
+    daily_bars,
+    official_closes,
+    securities,
+)
 from usequity.health import due, final_session, refreshed_label, refreshed_on
 from usequity.market import DERIVED, ROLES, VENDORS
 from usequity.roles import Assignment, lost, primary, resolve, sources_for
@@ -152,11 +158,17 @@ def update(
         elif bars_from is not None:
             _fetch_sessions(lake, fetcher, report, roles, since or moment.date() - LOOKBACK, moment)
 
+    def closes_step() -> None:
+        if bars_from == alpaca.NAME and primary(roles, "official_closes") == alpaca.NAME:
+            fetch_official_closes(
+                lake, fetcher, report, since or moment.date() - LOOKBACK, progress=progress
+            )
+
     def actions_step() -> None:
         wanted = actions if actions is not None else due(lake, "corporate_actions", moment)
         if wanted and actions_from == massive.NAME:
             _refresh_actions(lake, fetcher, report, roles, progress)
-        elif any("daily_bars" in commit.rows for commit in report.commits):
+        elif any(set(commit.rows) & {"daily_bars", "official_closes"} for commit in report.commits):
             _rederive_factors(lake, report)
 
     def sec_step() -> None:
@@ -168,6 +180,7 @@ def update(
     for name, step in (
         ("security identity", identity_step),
         ("daily bars", bars_step),
+        ("official closes", closes_step),
         ("corporate actions", actions_step),
         ("sec", sec_step),
     ):
@@ -376,12 +389,104 @@ def _fetch_sessions(
         known = bars["symbol"].to_list()
 
 
+def closes(lake: Lake) -> pl.DataFrame:
+    """Every stored session's close for pricing dividends: the official close where known.
+
+    ``symbol``, ``date``, ``close``. Alpaca's own close is the last sale, which for
+    a thinly traded name, or a fund before mid-2022, is not the official close.
+    """
+    bars = Lake.load(lake, "daily_bars", columns=["symbol", "date", "close"])
+    official = Lake.load(lake, "official_closes", columns=["symbol", "date", "price"])
+    if official.is_empty():
+        return bars
+    return (
+        bars.join(official, on=["symbol", "date"], how="left")
+        .with_columns(close=pl.coalesce("price", "close"))
+        .drop("price")
+    )
+
+
+def fetch_official_closes(
+    lake: Lake,
+    fetcher: Fetcher,
+    report: Report,
+    start: date,
+    end: date | None = None,
+    *,
+    progress: Callable[[str], None] = lambda _line: None,
+) -> int:
+    """Official closes of every session from *start* that has bars and none yet; one snapshot a month.
+
+    Returns the sessions fetched. A month is written as soon as its sessions are
+    in, so a long backfill can stop and be run again.
+    """
+    calendar = Lake.load(lake, "trading_calendar", start=start, end=end)
+    bars = Lake.load(lake, "daily_bars", start=start, end=end, columns=["date", "symbol"])
+    have = set(
+        Lake.load(lake, "official_closes", start=start, end=end, columns=["date"])["date"]
+        .unique()
+        .to_list()
+    )
+    # A session asked for and found without closing prints is answered too.
+    with lake.catalog() as catalog:
+        from equitylake_core import coverage as cov
+
+        asked = cov.attempted(catalog, "official_closes")["period"].to_list()
+    have |= {date.fromisoformat(period) for period in asked}
+    owed = sorted(set(bars["date"].unique().to_list()) - have, reverse=True)
+    if not owed:
+        return 0
+    history = Lake.load(lake, "symbol_history")
+    known = Lake.load(lake, "securities")
+    close_at = dict(calendar.select("date", "close_at").iter_rows())
+    done = 0
+    for month in sorted({day.replace(day=1) for day in owed}, reverse=True):
+        frames = []
+        empty: list[date] = []
+        for day in [d for d in owed if d.replace(day=1) == month]:
+            symbols = bars.filter(pl.col("date") == day)["symbol"].to_list()
+            try:
+                found = official_closes.fetch_session(
+                    fetcher,
+                    day,
+                    close_at[day],
+                    symbols,
+                    official_closes.listing_on(history, known, day),
+                )
+            except FetchError as exc:
+                report.notes.append(f"{day}: official closes not fetched ({exc})")
+                continue
+            if found.is_empty():
+                empty.append(day)
+            else:
+                frames.append(found)
+            done += 1
+        if frames or empty:
+            with lake.write(f"official-closes-{month:%Y%m}") as write:
+                if frames:
+                    write.put(
+                        "official_closes",
+                        pl.concat(frames).with_columns(source=pl.lit(alpaca.NAME)),
+                    )
+                if empty:
+                    # Asked and no closing print: answered, not to be asked again.
+                    write.empty("official_closes", [day.isoformat() for day in empty])
+                commit = write.commit(message=f"official_closes {month:%Y-%m}")
+            if commit is not None:
+                report.commits.append(commit)
+            progress(
+                f"official closes {month:%Y-%m}: {sum(f.height for f in frames):,} rows, "
+                f"{len(frames) + len(empty)} sessions"
+            )
+    return done
+
+
 def _rederive_factors(lake: Lake, report: Report) -> None:
     """Recompute the adjustment factors once new sessions may have reached a stored ex-date."""
     actions = Lake.load(lake, "corporate_actions")
     if actions.is_empty():
         return
-    bars = Lake.load(lake, "daily_bars", columns=["symbol", "date", "close"])
+    bars = closes(lake)
     factors = adj_factors.derive(actions, bars, Lake.load(lake, "symbol_history"))
     with lake.write(f"factors-{date.today():%Y%m%d}") as write:
         write.replace("adj_factors", factors)
@@ -425,7 +530,7 @@ def _refresh_actions(
         report.notes.append(f"corporate actions not refreshed ({exc})")
         return
     actions = fresh if since is None else corporate_actions.merge(stored, fresh, since)
-    bars = Lake.load(lake, "daily_bars", columns=["symbol", "date", "close"])
+    bars = closes(lake)
     factors = adj_factors.derive(actions, bars, history)
     with lake.write(f"actions-{date.today():%Y%m%d}") as write:
         write.replace("corporate_actions", actions)

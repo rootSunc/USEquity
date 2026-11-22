@@ -14,7 +14,7 @@ import polars as pl
 from usequity.identity import OWNER
 
 #: Prices that scale with a share. Volume scales the other way, and only for splits.
-PRICES = ("open", "high", "low", "close", "vwap")
+PRICES = ("open", "high", "low", "close", "vwap", "official_close")
 MODES = ("split", "total_return")
 
 

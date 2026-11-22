@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Sequence
-from datetime import date
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import polars as pl
 from equitylake_core.source import Request
@@ -51,8 +52,27 @@ BARS_SCHEMA = {
 }
 
 
+#: The free plan refuses any request reaching into the last 15 minutes.
+RECENT = timedelta(minutes=16)
+_NEW_YORK = ZoneInfo("America/New_York")
+
+
+def _until(end: date, now: datetime | None = None) -> str:
+    """The ``end`` of a request for bars through *end*: that day's end in New York, never newer
+    than ``RECENT`` ago. A bare date reads as the end of the day, which on the day itself is
+    in the future and makes the free plan refuse the whole request (HTTP 403)."""
+    last = datetime.combine(end + timedelta(days=1), time(0), _NEW_YORK) - timedelta(seconds=1)
+    cap = (now or datetime.now(UTC)) - RECENT
+    return min(last.astimezone(UTC), cap).isoformat().replace("+00:00", "Z")
+
+
 def bars_requests(
-    symbols: Sequence[str], start: date, end: date, *, chunk: int = SYMBOLS_PER_REQUEST
+    symbols: Sequence[str],
+    start: date,
+    end: date,
+    *,
+    chunk: int = SYMBOLS_PER_REQUEST,
+    now: datetime | None = None,
 ) -> Iterator[Request]:
     """Unadjusted daily bars of *symbols* from *start* to *end*, both included."""
     ordered = sorted(set(symbols))
@@ -65,7 +85,7 @@ def bars_requests(
                 ("symbols", ",".join(ordered[at : at + chunk])),
                 ("timeframe", "1Day"),
                 ("start", start.isoformat()),
-                ("end", end.isoformat()),
+                ("end", _until(end, now)),
                 ("feed", "sip"),
                 ("adjustment", "raw"),
                 ("asof", "-"),
@@ -81,9 +101,68 @@ def next_page(request: Request, body: bytes) -> Request | None:
         return None
     base = request.key.split("#")[0]
     page = int(request.key.partition("#")[2] or 1) + 1
-    return Request(NAME, f"{base}#{page}", request.url, request.params).with_params(
-        page_token=token
-    )
+    return Request(
+        NAME, f"{base}#{page}", request.url, request.params, request.archive
+    ).with_params(page_token=token)
+
+
+TRADES_URL = "https://data.alpaca.markets/v2/stocks/trades"
+#: The conditions of a closing print: the listing auction's cross (``6``) and a
+#: market center's official close (``M``, in the data from 2021-06-10 on).
+CLOSING_CONDITIONS = frozenset({"6", "M"})
+PRINTS_SCHEMA = {
+    "symbol": pl.String,
+    "at": pl.Datetime("us", "UTC"),
+    "price": pl.Float64,
+    "size": pl.Float64,
+    "venue": pl.String,
+    "conditions": pl.List(pl.String),
+}
+
+
+def trades_requests(
+    symbols: Sequence[str], start: datetime, end: datetime, *, chunk: int = SYMBOLS_PER_REQUEST
+) -> Iterator[Request]:
+    """Every trade of *symbols* from *start* to *end*, under the ticker of the day.
+
+    Not archived: a session's closing minutes are some 200,000 trades, and
+    Alpaca serves the same again.
+    """
+    ordered = sorted(set(symbols))
+    stamp = lambda moment: moment.astimezone(UTC).isoformat().replace("+00:00", "Z")  # noqa: E731
+    for number, at in enumerate(range(0, len(ordered), chunk)):
+        yield Request(
+            NAME,
+            f"trades/{stamp(start)}/{stamp(end)}/{number}",
+            TRADES_URL,
+            (
+                ("symbols", ",".join(ordered[at : at + chunk])),
+                ("start", stamp(start)),
+                ("end", stamp(end)),
+                ("feed", "sip"),
+                ("asof", "-"),
+                ("limit", str(PAGE_ROWS)),
+            ),
+            archive=False,
+        )
+
+
+def parse_closing_prints(body: bytes) -> pl.DataFrame:
+    """The trades of one page that carry a closing condition (``CLOSING_CONDITIONS``)."""
+    rows = [
+        {
+            "symbol": symbol,
+            "at": datetime.fromisoformat(trade["t"].replace("Z", "+00:00")),
+            "price": float(trade["p"]),
+            "size": float(trade["s"]),
+            "venue": trade.get("x"),
+            "conditions": [c for c in trade.get("c") or [] if c.strip()],
+        }
+        for symbol, trades in (json.loads(body).get("trades") or {}).items()
+        for trade in trades
+        if CLOSING_CONDITIONS & set(trade.get("c") or [])
+    ]
+    return pl.DataFrame(rows, schema=PRINTS_SCHEMA)
 
 
 def parse_bars(body: bytes) -> pl.DataFrame:

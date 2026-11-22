@@ -23,3 +23,26 @@ def no_configured_sources(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "LEGACY_SOURCES", tmp_path / "no-legacy-sources.toml")
     for variable in ("APCA_API_KEY_ID", "APCA_API_SECRET_KEY", "MASSIVE_API_KEY", "SEC_USER_AGENT"):
         monkeypatch.delenv(variable, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_failed_steps(monkeypatch, request):
+    """An update in a test never hides a failed step behind the numbers it asserts.
+
+    A test that means to fail a step says so with ``@pytest.mark.failing_step``.
+    """
+    import sys
+
+    import usequity.update as module
+
+    real = module.update
+    allowed = request.node.get_closest_marker("failing_step") is not None
+
+    def checked(*args, **kwargs):
+        report = real(*args, **kwargs)
+        assert allowed or report.failures == [], "\n".join(report.failures)
+        return report
+
+    for loaded in list(sys.modules.values()):
+        if getattr(loaded, "update", None) is real:
+            monkeypatch.setattr(loaded, "update", checked)

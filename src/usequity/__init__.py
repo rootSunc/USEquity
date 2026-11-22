@@ -78,6 +78,7 @@ class USLake(Lake):
             )
         history = super().load("symbol_history", snapshot=snapshot)
         spans = None
+        named = None
         if symbols is not None:
             day = date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
             spans = intervals_for(history, list(symbols), day)
@@ -87,13 +88,28 @@ class USLake(Lake):
         if spans is not None:
             frame = within(frame, spans, spec.time)
         frame = attach(frame, history, spec.time)
+        if dataset == "daily_bars":
+            official = (
+                super()
+                .load(
+                    "official_closes",
+                    start=start,
+                    end=end,
+                    snapshot=snapshot,
+                    columns=["date", "symbol", "price", "basis"],
+                    where=named if symbols is not None else None,
+                )
+                .rename({"price": "official_close", "basis": "close_basis"})
+            )
+            frame = frame.join(official, on=["date", "symbol"], how="left")
         if adjust is not None:
             factors = super().load("adj_factors", snapshot=snapshot)
             if factors.is_empty():
                 raise ValueError("no adjustment factors: run `usequity update --actions`")
             frame = apply_adjustment(frame, attach(factors, history, "ex_date"), adjust)
-        wanted = list(columns) if columns is not None else list(spec.columns)
-        unknown = [column for column in wanted if column not in spec.columns]
+        extra = ["official_close", "close_basis"] if dataset == "daily_bars" else []
+        wanted = list(columns) if columns is not None else [*spec.columns, *extra]
+        unknown = [column for column in wanted if column not in [*spec.columns, *extra]]
         if unknown:
             raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
         return frame.select(*wanted, "security_id")

@@ -92,6 +92,7 @@ def test_a_due_refresh_of_stored_actions_runs_to_the_end(lake):
     assert stored["ex_date"].to_list() == [date(2026, 11, 2), date(2026, 11, 16)]
 
 
+@pytest.mark.failing_step
 def test_a_failing_step_is_reported_and_the_rest_still_run(lake, monkeypatch):
     def broken(*args, **kwargs):
         raise RuntimeError("boom")
