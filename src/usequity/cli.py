@@ -19,6 +19,7 @@ from usequity import (
     lake_root,
     open_lake,
     repair,
+    retention,
     schedule,
 )
 from usequity.market import VENDORS
@@ -222,6 +223,17 @@ def _backfill(args: argparse.Namespace) -> int:
     return 0
 
 
+def _clean(args: argparse.Namespace) -> int:
+    lake = open_lake(args.root)
+    done = retention.apply(lake, keep_days=args.keep_days, dry_run=args.dry_run)
+    print(
+        f"{done.snapshots} snapshot(s): keep {done.kept}, expire {done.expired}; "
+        f"{done.files_deleted} file(s) of expired snapshots and {done.orphans_deleted} "
+        f"unregistered file(s) deleted" + (f" ({done.skipped})" if done.skipped else "")
+    )
+    return 0
+
+
 def _repair(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
     done = repair.daily_bars(lake)
@@ -397,6 +409,12 @@ def parser() -> argparse.ArgumentParser:
     )
     fill.set_defaults(run=_backfill)
     commands.add_parser("status", help="what each dataset holds").set_defaults(run=_status)
+    cleaning = commands.add_parser(
+        "clean", help="expire old snapshots and delete the files only they used (update does this)"
+    )
+    cleaning.add_argument("--keep-days", type=int, default=retention.KEEP_DAYS)
+    cleaning.add_argument("--dry-run", action="store_true")
+    cleaning.set_defaults(run=_clean)
     commands.add_parser(
         "repair", help="apply today's rules to stored rows (test issues, divergence flags)"
     ).set_defaults(run=_repair)

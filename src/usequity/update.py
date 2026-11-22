@@ -12,7 +12,7 @@ from equitylake_core.lake import Commit, Lake
 from equitylake_core.raw import RawArchive
 from equitylake_core.source import Fetcher, FetchError
 
-from usequity import config
+from usequity import config, retention
 from usequity import sec as sec_lake
 from usequity.datasets import (
     adj_factors,
@@ -189,6 +189,19 @@ def update(
         except Exception:  # noqa: BLE001 - reported with its traceback, never swallowed
             report.failures.append(f"{name}: failed\n{traceback.format_exc()}")
     report.requests = dict(fetcher.requests)
+    if not report.failures:
+        try:
+            done = retention.apply(lake, now=moment)
+        except Exception:  # noqa: BLE001 - reported with its traceback
+            report.failures.append(f"retention: failed\n{traceback.format_exc()}")
+        else:
+            if done.expired or done.files_deleted or done.orphans_deleted:
+                report.notes.append(
+                    f"retention: {done.expired} snapshot(s) expired, "
+                    f"{done.files_deleted + done.orphans_deleted} file(s) deleted"
+                )
+            elif done.skipped:
+                report.notes.append(f"retention: skipped ({done.skipped})")
     return report
 
 

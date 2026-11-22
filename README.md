@@ -20,7 +20,8 @@
 |---|---|---|
 | `trading_calendar` | 交易日、开收盘时间、半日市 | 可用 |
 | `securities`、`symbol_history` | 证券身份，代码在哪段时间指向哪只证券 | 可用；2020 年以前的更名只有部分能接上 |
-| `daily_bars` | 未复权日线 | 日更可用；2016-01-04 起已回补（2,686 万行） |
+| `daily_bars` | 未复权日线 | 日更可用；2016-01-04 起已回补（2,692 万行） |
+| `official_closes` | 官方收盘价：上市交易所发布的收盘价，没有时取其收盘集合竞价成交价 | 日更可用；历史回补见下 |
 | `corporate_actions`、`adj_factors` | 拆股、分红、拆分（spin-off）及复权因子 | 可用；读取时 `adjust="split"` 或 `"total_return"` |
 | `issuers`、`filings`、`financial_facts`、`fundamentals` | SEC 发行人、申报（含受理时刻）、XBRL 财务事实、标准化财务科目 | 可用；只需 SEC 联系信息，不需要密钥 |
 
@@ -87,6 +88,18 @@ lake.load("trading_calendar", snapshot=3)                      # 钉住湖的一
 bars = lake.load("daily_bars", symbols=["META"], start="2020-01-01")
 ```
 
+### 收盘价：`close` 和 `official_close`
+
+`daily_bars.close` 是 Alpaca 的最后成交价；交易所、指数和多数数据商说的“收盘价”是上市交易所的官方收盘价。两者在约 5% 的行上不同：低流动性证券的收盘集合竞价只成交了零股，以及 2022 年年中以前流动性好的基金（Alpaca 取到了竞价之后的成交，SPY 在 2016–2022 年有 924 天差 1 美分以上）。
+
+`official_closes` 从成交数据里挑出官方收盘价：2021-06-10 起是上市交易所发布的官方收盘价（条件 M），之前是它收盘集合竞价的成交（条件 6，取规模最大的那笔，即上市交易所的竞价），两者都没有的证券没有这一行。读日线时结果里多两列：`official_close` 和 `close_basis`（`official_close` 或 `closing_auction`）。复权会一并调整 `official_close`，分红因子也按官方收盘价计算。
+
+```sh
+uv run usequity backfill --official-closes --start 2016-01-04   # 一次性，约 2,700 个交易日；可中断后重跑
+```
+
+之后每天的 `update` 会顺带取当天的官方收盘价（约 20–40 个请求）。
+
 ### 代码不是证券
 
 美股代码会更名，也会被别的证券复用。日线按**当天的交易代码**存储，读取结果里另有一列 `security_id`，它跟着证券走，不随代码变。
@@ -97,6 +110,8 @@ bars = lake.load("daily_bars", symbols=["META"], start="2020-01-01")
 - 身份来自 Massive 的参考数据（每个代码只有现持有者或最后一个持有者）和 Alpaca 的更名记录（2020 年起才密集）。更早的更名只有新旧代码的 FIGI 相同才能接上。落在所有区间之外的行情照样保存，`security_id` 为空，不会算到现在的持有者头上；区间从 1970 年起、中间没有断点的代码，前任的行情仍会算到现持有者头上。
 
 每个数据集声明自己欠什么：日线每个交易日一行（2016 年起），身份表每周重建一次，公司行动和 SEC 数据每天刷新一次。`update` 只做到期的事，`status` 的 coverage 一列说明每个数据集是否到期、缺哪些交易日。`--identity`、`--actions` 强制立即刷新。
+
+每次成功的 `update` 结束时清理旧快照：保留最新的、最近 7 天的和每个数据集最近一次写入的快照，其余过期，只被它们用到的文件 24 小时后删除（`usequity clean` 手动执行，`--dry-run` 只看不删）。钉住更早的快照读取（`snapshot=`）在清理之后会失败。
 
 `usequity schedule install` 每天纽约时间 06:30 运行 `update`（这时上一个交易日的行情已定，SEC 也发布了前一天的索引）。macOS 用 launchd，Linux 用 systemd 用户定时器，电脑睡着错过的会在醒来后补跑。输出写在湖的 `logs/update.log`，每次运行的结果记在 `logs/runs.jsonl`。`schedule status` 查看，`schedule remove` 移除。macOS 上按本机时间计划，美国和本地夏令时切换日期不同的几周里会差一小时。
 
