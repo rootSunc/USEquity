@@ -96,6 +96,8 @@ def install(root: Path, at: time = DEFAULT_AT) -> Job:
             "Label": found.label,
             "ProgramArguments": found.command,
             "StartCalendarInterval": {"Hour": shown.hour, "Minute": shown.minute},
+            # Not "/": anything relative to the working directory lands in the lake.
+            "WorkingDirectory": str(root.resolve()),
             "StandardOutPath": str(log),
             "StandardErrorPath": str(log),
             "ProcessType": "Background",
@@ -111,7 +113,8 @@ def install(root: Path, at: time = DEFAULT_AT) -> Job:
     quoted = " ".join(f'"{part}"' for part in found.command)
     service.write_text(
         "[Unit]\nDescription=usequity daily update\n\n"
-        f"[Service]\nType=oneshot\nExecStart=/bin/sh -c '{quoted} >> \"{log}\" 2>&1'\n",
+        f"[Service]\nType=oneshot\nWorkingDirectory={root.resolve()}\n"
+        f"ExecStart=/bin/sh -c '{quoted} >> \"{log}\" 2>&1'\n",
         encoding="utf-8",
     )
     found.path.write_text(

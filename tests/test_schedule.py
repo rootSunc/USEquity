@@ -44,6 +44,7 @@ def test_install_writes_one_agent_per_lake_and_remove_takes_it_away(tmp_path, mo
     agent = plistlib.loads(job.path.read_bytes())
     assert agent["ProgramArguments"] == ["/opt/usequity", "--root", str(root.resolve()), "update"]
     assert agent["StandardOutPath"].endswith("logs/update.log")
+    assert agent["WorkingDirectory"] == str(root.resolve())
     assert (root / "logs").is_dir()
     assert ["launchctl", "bootstrap"] == calls[-1][:2]
     other = schedule.job(tmp_path / "elsewhere")
