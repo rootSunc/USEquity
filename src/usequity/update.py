@@ -24,7 +24,7 @@ from usequity.datasets import (
 from usequity.health import due, final_session, refreshed_label, refreshed_on
 from usequity.market import DERIVED, ROLES, VENDORS
 from usequity.roles import Assignment, lost, primary, resolve, sources_for
-from usequity.sources import alpaca, massive, yahoo
+from usequity.sources import alpaca, massive, openfigi, yahoo
 
 #: How far back an update looks for sessions without bars, unless told otherwise.
 LOOKBACK = timedelta(days=10)
@@ -60,7 +60,12 @@ def roles_for(fetcher: Fetcher | None) -> list[Assignment]:
 
 
 def _refresh_identity(
-    lake: Lake, fetcher: Fetcher, moment: datetime, roles: list[Assignment]
+    lake: Lake,
+    fetcher: Fetcher,
+    moment: datetime,
+    roles: list[Assignment],
+    notes: list[str] | None = None,
+    progress: Callable[[str], None] = lambda _line: None,
 ) -> Commit | None:
     found, history = securities.fetch(
         fetcher,
@@ -68,6 +73,10 @@ def _refresh_identity(
         Lake.load(lake, "symbol_history"),
         renames=alpaca.NAME in sources_for(roles, "securities"),
         traded=lambda symbols: securities.traded_in(lake, symbols),
+        figis=openfigi.NAME in sources_for(roles, "securities"),
+        known=Lake.load(lake, "securities"),
+        progress=progress,
+        notes=notes,
     )
     with lake.write(f"identity-{moment:%Y%m%d}") as write:
         write.replace("securities", found)
@@ -136,7 +145,7 @@ def update(
         if not (identity or (identity is None and due(lake, "securities", moment))):
             return
         try:
-            rebuilt = _refresh_identity(lake, fetcher, moment, roles)
+            rebuilt = _refresh_identity(lake, fetcher, moment, roles, report.notes, progress)
         except FetchError as exc:
             report.notes.append(f"security identity not refreshed ({exc})")
         else:

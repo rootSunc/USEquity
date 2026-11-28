@@ -14,6 +14,7 @@ from usequity.datasets.securities.source import (
     HISTORY_SCHEMA,
     SECURITIES_SCHEMA,
     rename,
+    retired_records,
     ticker,
 )
 
@@ -228,3 +229,165 @@ def test_no_interval_ends_before_it_starts():
     renames = [Rename("WE", "WEWKQ", date(2023, 11, 8)), Rename("WE", "WEKWQ", date(2023, 11, 16))]
     _, history = build(tickers, renames)
     assert all(row["end_date"] is None or row["end_date"] >= row["start_date"] for row in history)
+
+
+def test_a_share_class_figi_is_the_identifier_and_joins_its_tickers():
+    old = Ticker(
+        "HDI",
+        "Harley-Davidson",
+        "CS",
+        active=False,
+        delisted=date(2020, 1, 1),
+        share_class_figi="BBG001S5N8V8",
+    )
+    new = Ticker("HOG", "Harley-Davidson", "CS", share_class_figi="BBG001S5N8V8")
+    plain = Ticker("ZZZ", "No Figi Inc", "CS")
+    securities, history = build([old, new, plain], [])
+    assert sorted(row["security_id"] for row in securities) == ["BBG001S5N8V8", "US0000001"]
+    assert {row["symbol"]: row["security_id"] for row in history} == {
+        "HDI": "BBG001S5N8V8",
+        "HOG": "BBG001S5N8V8",
+        "ZZZ": "US0000001",
+    }
+    assert next(row for row in history if row["symbol"] == "HOG")["start_date"] == date(2020, 1, 2)
+
+
+def test_a_share_class_figi_does_not_take_the_bars_of_the_tickers_earlier_holder():
+    old = Ticker(
+        "CHFC",
+        "Chemical Financial",
+        "CS",
+        active=False,
+        delisted=date(2019, 8, 1),
+        share_class_figi="BBG001S5PRJ8",
+    )
+    new = Ticker("TCF", "TCF Financial", "CS", share_class_figi="BBG001S5PRJ8")
+    securities, history = build([old, new], [], traded=lambda symbol, first, last: symbol == "TCF")
+    assert len(securities) == 2
+    spans = sorted(
+        (row["start_date"], row["security_id"]) for row in history if row["symbol"] == "TCF"
+    )
+    assert spans[0][1].startswith("US") and spans[0][0] == FLOOR
+    assert spans[1] == (date(2019, 8, 2), "BBG001S5PRJ8")
+
+
+def test_of_a_stock_and_its_rights_sharing_a_figi_only_the_stock_keeps_it():
+    stock = Ticker(
+        "COLA", "Columbus", "CS", share_class_figi="BBG025M79N15", figi_source="openfigi"
+    )
+    rights = Ticker(
+        "COLAR", "Columbus Rights", "RIGHT", share_class_figi="BBG025M79N15", figi_source="openfigi"
+    )
+    _, history = build([stock, rights], [])
+    ids = {row["symbol"]: row["security_id"] for row in history}
+    assert ids["COLA"] == "BBG025M79N15" and ids["COLAR"].startswith("US")
+
+
+def test_a_lake_identifier_is_not_reused_for_a_security_that_gains_a_figi():
+    previous = [("ZZZ", FLOOR, None, "US0000007"), ("AAA", FLOOR, None, "US0000008")]
+    securities, _ = build(
+        [Ticker("ZZZ", "Z"), Ticker("AAA", "A", share_class_figi="BBG000000AAA")], [], previous
+    )
+    assert sorted(row["security_id"] for row in securities) == ["BBG000000AAA", "US0000007"]
+
+
+def test_a_when_issued_line_keeps_its_own_identifier_and_dates():
+    wi = Ticker(
+        "NVRIw",
+        "Enviri",
+        "CS",
+        active=False,
+        delisted=date(2026, 6, 2),
+        share_class_figi="BBG01YQ37BJ7",
+    )
+    regular = Ticker("NVRI", "Enviri Corporation", "CS", share_class_figi="BBG01YQ37BJ7")
+    _, history = build([wi, regular], [Rename("HSC", "NVRI", date(2023, 6, 20))])
+    rows = {row["symbol"]: row for row in history}
+    assert rows["NVRI"]["start_date"] == date(2023, 6, 20)
+    assert rows["NVRI"]["security_id"] == "BBG01YQ37BJ7"
+    assert rows["NVRIw"]["security_id"].startswith("US")
+
+
+def test_a_stated_start_stands_against_a_previous_end_days_later():
+    old = Ticker(
+        "OLDT",
+        "Same Co",
+        "CS",
+        active=False,
+        delisted=date(2020, 1, 10),
+        share_class_figi="BBG000000XYZ",
+    )
+    new = Ticker("NEWT", "Same Co", "CS", share_class_figi="BBG000000XYZ")
+    _, history = build([old, new], [Rename("OTHR", "NEWT", date(2020, 1, 6))])
+    rows = {row["symbol"]: row for row in history}
+    assert rows["NEWT"]["start_date"] == date(2020, 1, 6)
+    assert rows["OLDT"]["end_date"] == date(2020, 1, 5)
+    assert rows["OLDT"]["security_id"] == rows["NEWT"]["security_id"] == "BBG000000XYZ"
+
+
+def test_the_new_ticker_starts_on_its_first_day_when_the_old_one_is_delisted_on_it():
+    old = Ticker(
+        "TMK",
+        "Torchmark",
+        "CS",
+        active=False,
+        delisted=date(2019, 8, 9),
+        share_class_figi="BBG001S5WRX4",
+    )
+    new = Ticker("GL", "Globe Life", "CS", share_class_figi="BBG001S5WRX4")
+    first = date(2019, 8, 9)
+    _, history = build([old, new], [], traded=lambda symbol, a, b: symbol == "GL" and b >= first)
+    rows = {row["symbol"]: row for row in history}
+    assert rows["GL"]["start_date"] == first and rows["TMK"]["end_date"] == date(2019, 8, 8)
+
+
+def test_a_retired_holder_keeps_its_ticker_until_its_delisting():
+    gone = Ticker("ANSS", "Ansys Inc", "CS", active=False, delisted=date(2025, 7, 18))
+    now = Ticker("ANSS", "Leverage Shares 1X Short Anthropic Daily ETF", "ETF")
+    previous = [("ANSS", FLOOR, date(2025, 7, 18), "US0000042")]
+    securities, history = build([now], [], previous, retired=[gone])
+    spans = sorted((row["start_date"], row["end_date"], row["security_id"]) for row in history)
+    assert spans[0] == (FLOOR, date(2025, 7, 18), "US0000042")
+    assert spans[1][0] == date(2025, 7, 19) and spans[1][2] != "US0000042"
+    assert {row["name"] for row in securities} == {gone.name, now.name}
+
+
+def test_a_stored_security_the_list_dropped_is_retired_but_one_it_still_has_is_not():
+    known = pl.DataFrame(
+        {
+            "security_id": ["US0000001", "US0000002"],
+            "symbol": ["HZN", "TCBIP"],
+            "name": ["Horizon Global Corporation", "Texas Capital Bancshares, Inc. 6.5% Pfd"],
+            "type": ["CS", "PFD"],
+            "exchange": [None, None],
+            "cik": [None, "0001077428"],
+            "figi": [None, None],
+            "share_class_figi": [None, None],
+            "figi_source": [None, None],
+            "active": [False, False],
+            "delisted": [date(2023, 2, 9), date(2021, 6, 15)],
+        },
+        schema_overrides={
+            c: pl.String for c in ("exchange", "figi", "share_class_figi", "figi_source")
+        },
+    )
+    tickers = [
+        Ticker("HZN", "Bright Horizon Energy Corporation", "CS", cik="0000000099"),
+        Ticker("TCBIP", "Texas Capital Bancshares Inc", "PFD", cik="0001077428", active=False),
+    ]
+    (kept,) = retired_records(known, tickers)
+    assert (kept.symbol, kept.name, kept.delisted) == (
+        "HZN",
+        "Horizon Global Corporation",
+        date(2023, 2, 9),
+    )
+    moved = known.with_columns(
+        pl.when(pl.col("symbol") == "HZN").then(pl.lit("0001637655")).otherwise("cik").alias("cik")
+    )
+    elsewhere = Ticker("HZNGQ", "Horizon Global Corp", "CS", cik="0001637655", active=False)
+    assert retired_records(moved, [*tickers, elsewhere]) == []
+    assert (kept.symbol, kept.name, kept.delisted) == (
+        "HZN",
+        "Horizon Global Corporation",
+        date(2023, 2, 9),
+    )

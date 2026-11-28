@@ -21,7 +21,13 @@ def no_configured_sources(monkeypatch, tmp_path):
     """No test reads the developer's credentials or reaches a real source."""
     monkeypatch.setenv(CREDENTIALS_ENV, str(tmp_path / "no-credentials.toml"))
     monkeypatch.setattr(config, "LEGACY_SOURCES", tmp_path / "no-legacy-sources.toml")
-    for variable in ("APCA_API_KEY_ID", "APCA_API_SECRET_KEY", "MASSIVE_API_KEY", "SEC_USER_AGENT"):
+    for variable in (
+        "APCA_API_KEY_ID",
+        "APCA_API_SECRET_KEY",
+        "MASSIVE_API_KEY",
+        "SEC_USER_AGENT",
+        "OPENFIGI_API_KEY",
+    ):
         monkeypatch.delenv(variable, raising=False)
 
 

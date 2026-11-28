@@ -95,7 +95,8 @@ class Market:
         return Response(200, json.dumps(body).encode())
 
     def fetcher(self, root, *, with_massive=True):
-        policies = {"alpaca": Policy("alpaca")}
+        # OpenFIGI needs no key, so a real lake always has it.
+        policies = {"alpaca": Policy("alpaca"), "openfigi": Policy("openfigi")}
         if with_massive:
             policies["massive"] = Policy("massive")
         return Fetcher(

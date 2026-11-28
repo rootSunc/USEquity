@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
-from datetime import date
+from dataclasses import replace
+from datetime import date, timedelta
 
 import polars as pl
-from equitylake_core.source import Fetcher
+from equitylake_core.source import Fetcher, FetchError
 
-from usequity.datasets.securities.build import Rename, Ticker, build
-from usequity.sources import alpaca, massive
+from usequity.datasets.securities.build import FLOOR, Rename, Ticker, build
+from usequity.sources import alpaca, massive, openfigi
 
 #: Alpaca has no name change before this.
 FIRST_NAME_CHANGE = date(2010, 1, 1)
@@ -21,6 +23,7 @@ SECURITIES_SCHEMA = {
     "cik": pl.String,
     "figi": pl.String,
     "share_class_figi": pl.String,
+    "figi_source": pl.String,
     "active": pl.Boolean,
     "delisted": pl.Date,
     "source": pl.String,
@@ -47,7 +50,163 @@ def ticker(record: dict) -> Ticker:
         share_class_figi=record.get("share_class_figi"),
         active=bool(record.get("active")),
         delisted=date.fromisoformat(delisted[:10]) if delisted else None,
+        figi_source=massive.NAME if record.get("share_class_figi") else None,
     )
+
+
+#: Tickers OpenFIGI is asked about: the lake's plain spelling, not a vendor's suffix codes.
+_LOOKUP = re.compile(r"^[A-Z]+(\.[A-Z]+)?$")
+
+
+def fill_figis(
+    fetcher: Fetcher,
+    tickers: list[Ticker],
+    previous: pl.DataFrame | None = None,
+    progress: Callable[[str], None] = lambda _line: None,
+) -> tuple[list[Ticker], list[str]]:
+    """*tickers* with the share-class FIGIs their vendor left out, from OpenFIGI; and notes.
+
+    An earlier build's answer is kept while the ticker's name is the same, so
+    a weekly rebuild asks only about the rest: its FIGI, or for a delisted
+    ticker that it has none (``figi_source`` openfigi without a FIGI); an
+    active ticker without one is asked again. A batch that fails leaves its
+    tickers without a FIGI until the next build.
+    """
+    kept: dict[tuple[str, str | None], tuple[str, str | None]] = {}
+    if previous is not None and "figi_source" in previous.columns:
+        for row in previous.filter(pl.col("figi_source") == openfigi.NAME).iter_rows(named=True):
+            kept[(row["symbol"], row["name"])] = (row["share_class_figi"], row["figi"])
+    filled, ask = [], []
+    for record in tickers:
+        answer = kept.get((record.symbol, record.name))
+        if record.share_class_figi is None and answer is not None and answer[0] is None:
+            if record.active:
+                ask.append(record.symbol)
+            else:
+                record = replace(record, figi_source=openfigi.NAME)
+        elif record.share_class_figi is None and answer is not None:
+            share_class, composite = answer
+            record = replace(
+                record,
+                share_class_figi=share_class,
+                figi=record.figi or composite,
+                figi_source=openfigi.NAME,
+            )
+        elif record.share_class_figi is None and _LOOKUP.match(record.symbol):
+            ask.append(record.symbol)
+        filled.append(record)
+    if not ask:
+        return filled, []
+    keyed = openfigi.KEY_HEADER in fetcher.policies[openfigi.NAME].headers
+    requests = openfigi.mapping_requests(ask, keyed=keyed)
+    size = openfigi.KEYED_JOBS if keyed else openfigi.JOBS
+    progress(f"openfigi: {len(ask):,} tickers in {len(requests):,} requests")
+    found: dict[str, list[dict]] = {}
+    failed = 0
+    for number, (_request, body) in enumerate(
+        zip(requests, fetcher.fetch_all(requests), strict=True)
+    ):
+        batch = ask[number * size : (number + 1) * size]
+        if isinstance(body, FetchError):
+            failed += len(batch)
+            continue
+        found.update(openfigi.parse_mapping(batch, body))
+    chosen = 0
+    for at, record in enumerate(filled):
+        if record.symbol not in found or record.share_class_figi is not None:
+            continue
+        match = openfigi.choose(record.name, found[record.symbol])
+        if match is None:
+            filled[at] = replace(record, figi_source=openfigi.NAME)
+        else:
+            chosen += 1
+            filled[at] = replace(
+                record,
+                share_class_figi=match[0],
+                figi=record.figi or match[1],
+                figi_source=openfigi.NAME,
+            )
+    notes = [f"openfigi: a FIGI for {chosen:,} of {len(ask):,} tickers without one"]
+    if failed:
+        notes.append(f"openfigi: {failed:,} tickers not looked up (requests failed)")
+    return filled, notes
+
+
+#: Delisting dates this close apart are one record the list still has.
+_SAME_EVENT = timedelta(days=7)
+
+
+def retired_records(known: pl.DataFrame | None, tickers: list[Ticker]) -> list[Ticker]:
+    """Delisted securities of the stored table that the list no longer has.
+
+    The list keeps one record per ticker, so when a ticker is reused its
+    earlier holder drops out (Horizon Global as HZN, Ansys as ANSS). A stored
+    delisted security is kept while the list has nothing of it: no record of
+    its ticker that is the same (share-class FIGI or CIK where both have one,
+    else name) or delisted the same week, and none under another ticker with
+    its FIGI or CIK and its name (Audacy as AUDAQ).
+    """
+    if known is None or known.is_empty():
+        return []
+    listed: dict[str, list[Ticker]] = {}
+    for record in tickers:
+        listed.setdefault(record.symbol, []).append(record)
+
+    def same(row: dict, record: Ticker) -> bool:
+        if row["share_class_figi"] and record.share_class_figi:
+            return row["share_class_figi"] == record.share_class_figi
+        if row["cik"] and record.cik:
+            return row["cik"] == record.cik
+        return named_alike(row["name"], record.name)
+
+    def still_listed(row: dict, record: Ticker) -> bool:
+        return same(row, record) or (
+            record.delisted is not None and abs(record.delisted - row["delisted"]) <= _SAME_EVENT
+        )
+
+    by_id: dict[str, list[Ticker]] = {}
+    for record in tickers:
+        for key in {record.share_class_figi, record.cik} - {None}:
+            by_id.setdefault(key, []).append(record)
+
+    def named_alike(a: str | None, b: str | None) -> bool:
+        return openfigi.same_name(a, b) and openfigi.same_name(b, a)
+
+    def elsewhere(row: dict) -> bool:
+        """Listed under another ticker: same FIGI or CIK, and the same name."""
+        keys = {row["share_class_figi"], row["cik"]} - {None}
+        return any(
+            named_alike(row["name"], record.name) for key in keys for record in by_id.get(key, [])
+        )
+
+    kept = []
+    # A row without a name came from no record (an earlier holder, a chain of
+    # name changes): the build derives it again.
+    stored = known.filter(
+        ~pl.col("active") & pl.col("delisted").is_not_null() & pl.col("name").is_not_null()
+    )
+    for row in stored.iter_rows(named=True):
+        if (
+            row["delisted"] < FLOOR
+            or elsewhere(row)
+            or any(still_listed(row, record) for record in listed.get(row["symbol"], []))
+        ):
+            continue
+        kept.append(
+            Ticker(
+                row["symbol"],
+                row["name"],
+                row["type"],
+                exchange=row["exchange"],
+                cik=row["cik"],
+                figi=row["figi"],
+                share_class_figi=row["share_class_figi"],
+                active=False,
+                delisted=row["delisted"],
+                figi_source=row.get("figi_source"),
+            )
+        )
+    return kept
 
 
 def rename(record: dict) -> Rename:
@@ -64,15 +223,23 @@ def fetch(
     *,
     renames: bool | None = None,
     traded: Callable[[list[str]], Callable[[str, date, date], bool]] | None = None,
+    figis: bool | None = None,
+    known: pl.DataFrame | None = None,
+    progress: Callable[[str], None] = lambda _line: None,
+    notes: list[str] | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """``securities`` and ``symbol_history`` from the full reference list and every name change.
 
     About forty paced requests to Massive, a few minutes on the free plan.
-    *renames* says whether to ask Alpaca for name changes; left out, it is
-    asked when the fetcher may ask it.
+    *renames* says whether to ask Alpaca for name changes, *figis* whether to
+    ask OpenFIGI for the FIGIs Massive leaves out; left out, each is asked
+    when the fetcher may ask it. *known* is the stored ``securities``, whose
+    OpenFIGI answers are reused. Notes on what OpenFIGI did go to *notes*.
     """
     if renames is None:
         renames = alpaca.NAME in fetcher.policies
+    if figis is None:
+        figis = openfigi.NAME in fetcher.policies
     tickers = [
         ticker(record)
         for active in (True, False)
@@ -90,12 +257,18 @@ def fetch(
         if renames
         else []
     )
+    if figis:
+        tickers, said = fill_figis(fetcher, tickers, known, progress)
+        if notes is not None:
+            notes.extend(said)
     stored = [
         (row["symbol"], row["start_date"], row["end_date"], row["security_id"])
         for row in previous.iter_rows(named=True)
     ]
-    evidence = traded([change.old for change in changes]) if traded is not None else None
-    securities, history = build(tickers, changes, stored, evidence)
+    asked = [change.old for change in changes]
+    asked += [record.symbol for record in tickers if record.share_class_figi]
+    evidence = traded(asked) if traded is not None else None
+    securities, history = build(tickers, changes, stored, evidence, retired_records(known, tickers))
     return (
         pl.DataFrame(securities, schema=SECURITIES_SCHEMA),
         pl.DataFrame(history, schema=HISTORY_SCHEMA),
@@ -103,23 +276,31 @@ def fetch(
 
 
 def traded_in(lake, symbols) -> Callable[[str, date, date], bool]:
-    """Whether a ticker has stored bars between two days: evidence for :func:`settle_repeats`.
+    """Whether a ticker has stored bars between two days: evidence for :func:`build`.
 
-    The bars of *symbols* (the tickers changes start from) are read once.
+    The bars of *symbols* (the tickers changes start from, and those with a
+    share-class FIGI) are read once.
     """
+    import numpy as np
     from equitylake_core.lake import Lake
 
-    rows = Lake.load(
-        lake,
-        "daily_bars",
-        where=pl.col("symbol").is_in(sorted(set(symbols))),
-        columns=["symbol", "date"],
+    rows = (
+        Lake.load(
+            lake,
+            "daily_bars",
+            where=pl.col("symbol").is_in(sorted(set(symbols))),
+            columns=["symbol", "date"],
+        )
+        .group_by("symbol")
+        .agg(pl.col("date").unique().sort())
     )
-    days: dict[str, list[date]] = {}
-    for symbol, day in rows.select("symbol", "date").iter_rows():
-        days.setdefault(symbol, []).append(day)
+    days = {symbol: np.array(list_, dtype="datetime64[D]") for symbol, list_ in rows.iter_rows()}
 
     def traded(symbol: str, first: date, last: date) -> bool:
-        return any(first <= day <= last for day in days.get(symbol, ()))
+        found = days.get(symbol)
+        if found is None:
+            return False
+        at = np.searchsorted(found, np.datetime64(first, "D"))
+        return bool(at < len(found) and found[at] <= np.datetime64(last, "D"))
 
     return traded

@@ -15,8 +15,16 @@ at ``FLOOR`` ("since before anything says otherwise") unless a name change
 or an earlier holder bounds it, so a reused ticker whose earlier holder left
 no trace is attributed to its current holder for the whole past.
 
-Identifiers are kept across builds: an interval that overlaps one of the
-previous build under the same ticker takes that build's ``security_id``.
+* Records with one share-class FIGI are one class of shares, whatever their
+  tickers: they are one security.
+
+A security's ``security_id`` is its share-class FIGI. A FIGI is in the public
+domain, stays with the share class through ticker and exchange changes and is
+never given to another security, so two lakes built apart give a security the
+same identifier. A security no record gives a FIGI gets one of the lake's own,
+``US`` and seven digits, which means nothing outside this lake; it is kept
+across builds: an interval that overlaps one of the previous build under the
+same ticker takes that build's identifier.
 """
 
 from __future__ import annotations
@@ -50,6 +58,8 @@ class Ticker:
     share_class_figi: str | None = None
     active: bool = True
     delisted: date | None = None
+    #: Where the FIGIs came from: the reference list's vendor, or ``openfigi``.
+    figi_source: str | None = None
 
 
 @dataclass(frozen=True)
@@ -128,13 +138,17 @@ def build(
     renames: list[Rename],
     previous: list[tuple[str, date, date | None, str]] = (),
     traded: Callable[[str, date, date], bool] | None = None,
+    retired: list[Ticker] = (),
 ) -> tuple[list[dict], list[dict]]:
     """The rows of ``securities`` and of ``symbol_history``.
 
     *previous* is the stored ``symbol_history`` as (symbol, start, end,
     security_id): identifiers are taken from it where intervals still overlap.
     *traded* (whether a ticker has stored bars in a span) settles a change the
-    source reports twice (:func:`settle_repeats`).
+    source reports twice (:func:`settle_repeats`). *retired* are delisted
+    records the list no longer has, because their ticker went to another
+    security: each keeps its ticker up to its delisting, and the ticker's
+    holder now starts after it.
     """
     renames = settle_repeats(renames, traded)
     current = {
@@ -142,6 +156,20 @@ def build(
         for record in tickers
     }
     extra: dict[str, list[_Interval]] = {}
+    for record in sorted(retired, key=lambda item: (item.symbol, item.delisted)):
+        held = extra.setdefault(record.symbol, [])
+        start = held[-1].end + _ONE_DAY if held else FLOOR
+        holder = current.get(record.symbol)
+        if (
+            record.delisted is None
+            or record.delisted < start
+            or (holder is not None and holder.end is not None and holder.end <= record.delisted)
+        ):
+            continue
+        held.append(_Interval(record.symbol, start, record.delisted, "retired", record))
+        if holder is not None and holder.start <= record.delisted:
+            holder.start = record.delisted + _ONE_DAY
+            holder.basis = "name_change" if holder.basis == "directory" else holder.basis
 
     for change in renames:
         if change.old == change.new or not (
@@ -205,6 +233,68 @@ def build(
                 later.start, later.basis = following, "figi"
             _join(earlier, later)
 
+    # A share-class FIGI joins its tickers one after another. A ticker whose
+    # start nothing stated starts the day after the previous one ended, and
+    # the span it gives up, where it traded, belongs to whoever held it
+    # before, and it starts on its first day of trading in the previous
+    # ticker's last week; a stated start stands, and a previous end within a week of it
+    # gives way. Of two that traded side by side (a stock and its rights, two
+    # series of a note), one keeps the FIGI. When-issued and other suffixed
+    # lines (``AFIw``), whose dates the list gets wrong, keep their own.
+    by_class: dict[str, list[_Interval]] = {}
+    for item in current.values():
+        if (
+            item.record.share_class_figi
+            and _TICKER.match(item.symbol)
+            and item.symbol.upper() == item.symbol
+        ):
+            by_class.setdefault(item.record.share_class_figi, []).append(item)
+    unclassed: set[int] = set()
+
+    def preferred(item: _Interval) -> tuple:
+        return (item.record.figi_source == "openfigi", len(item.symbol), item.symbol)
+
+    def side_by_side(earlier: _Interval, later: _Interval) -> bool:
+        if earlier.root() is later.root():
+            return False
+        if earlier.end is None or (later.end is not None and later.end <= earlier.end):
+            return True
+        return later.start > FLOOR and later.start + _SAME_EVENT <= earlier.end
+
+    for group in by_class.values():
+        group.sort(key=lambda item: (item.end is None, item.end or FLOOR, *preferred(item)))
+        chain: list[_Interval] = []
+        for later in group:
+            if chain and side_by_side(chain[-1], later):
+                keep, drop = sorted((chain[-1], later), key=preferred)
+                unclassed.add(id(drop))
+                chain[-1] = keep
+                continue
+            chain.append(later)
+        for earlier, later in zip(chain, chain[1:], strict=False):
+            if earlier.root() is later.root():
+                continue
+            if later.start <= earlier.end:
+                if later.start > FLOOR:
+                    earlier.end = later.start - _ONE_DAY
+                else:
+                    cut = earlier.end - _SAME_EVENT
+                    if traded is not None and traded(later.symbol, FLOOR, cut):
+                        if not any(
+                            item.start <= earlier.end for item in extra.get(later.symbol, [])
+                        ):
+                            held = _Interval(later.symbol, FLOOR, earlier.end, "earlier_holder")
+                            extra.setdefault(later.symbol, []).append(held)
+                    elif traded is not None:
+                        # The list dates a delisting on the first day under the
+                        # new ticker (TMK on 2019-08-09, GL's first day).
+                        days = (cut + _ONE_DAY * n for n in range(1, _SAME_EVENT.days + 1))
+                        handover = next((d for d in days if traded(later.symbol, d, d)), None)
+                        if handover is not None:
+                            earlier.end = handover - _ONE_DAY
+                    later.start, later.basis = earlier.end + _ONE_DAY, "figi"
+            _join(earlier, later)
+
     intervals = sorted(
         [*current.values(), *(item for items in extra.values() for item in items)],
         key=lambda item: (item.symbol, item.start),
@@ -235,15 +325,34 @@ def build(
                 security_id
                 for item in items
                 for start, end, security_id in known.get(item.symbol, [])
-                if security_id and _overlap(item.start, item.end, start, end)
+                if _ID.match(security_id or "") and _overlap(item.start, item.end, start, end)
             }
         )
+
+    def figi_of(chain: list[_Interval]) -> str | None:
+        """The share-class FIGI of the chain's latest record that has one."""
+        listed = sorted(
+            (
+                item
+                for item in chain
+                if item.record is not None
+                and item.record.share_class_figi
+                and id(item) not in unclassed
+            ),
+            key=lambda item: (item.end is None, item.end or FLOOR, item.start),
+        )
+        return listed[-1].record.share_class_figi if listed else None
 
     # A security is first of all what its latest ticker was called before: when
     # new evidence splits a stored interval between two securities, the one
     # that still holds the ticker keeps the identifier.
     assigned: dict[int, str] = {}
     taken: set[str] = set()
+    for number, chain in enumerate(ordered):
+        figi = figi_of(chain)
+        if figi is not None and figi not in taken:
+            assigned[number] = figi
+            taken.add(figi)
     for scope in (lambda chain: [last(chain)], lambda chain: chain):
         for number, chain in enumerate(ordered):
             if number in assigned:
@@ -277,6 +386,7 @@ def build(
                 "cik": record.cik,
                 "figi": record.figi,
                 "share_class_figi": record.share_class_figi,
+                "figi_source": record.figi_source,
                 "active": active,
                 "delisted": None if active else latest.end,
                 "source": "massive",

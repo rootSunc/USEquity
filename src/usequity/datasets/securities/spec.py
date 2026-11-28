@@ -10,8 +10,9 @@ SECURITIES = DatasetSpec(
     name="securities",
     description=(
         "One row per security the lake knows of, listed or delisted, with the attributes "
-        "of its latest ticker. `security_id` is the lake's own and stays with the security "
-        "through ticker changes."
+        "of its latest ticker. `security_id` stays with the security through ticker "
+        "changes. It is the share-class FIGI (BBG...) when one is known, the same in every "
+        "lake; otherwise it is this lake's own (US and seven digits)."
     ),
     columns={
         "security_id": "VARCHAR",
@@ -24,6 +25,8 @@ SECURITIES = DatasetSpec(
         "cik": "VARCHAR",
         "figi": "VARCHAR",
         "share_class_figi": "VARCHAR",
+        # Who gave the FIGIs: the reference list's vendor, or openfigi.
+        "figi_source": "VARCHAR",
         "active": "BOOLEAN",
         "delisted": "DATE",
         "source": "VARCHAR",

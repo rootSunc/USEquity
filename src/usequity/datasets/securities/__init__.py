@@ -20,6 +20,14 @@ ROLES = (
         without="tickers are joined only where their FIGIs agree, so most renames are missed",
         with_primary=("massive",),
     ),
+    Use(
+        "supplement",
+        ("openfigi",),
+        gives="share-class FIGIs the reference list leaves out (mostly delisted securities), "
+        "so more securities get an identifier that is the same in every lake",
+        without="a security without a FIGI from the reference list keeps a lake-only identifier",
+        with_primary=("massive",),
+    ),
 )
 
 __all__ = [

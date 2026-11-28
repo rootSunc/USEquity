@@ -133,6 +133,11 @@ def source_states(root: str | Path | None = None) -> list[SourceState]:
             )
         elif not source.credentials:
             states.append(SourceState(source.name, True, f"turned on in {LAKE_FILE}"))
+        elif source.optional_credentials and not all(values.values()):
+            missing = ", ".join(v for f, v in source.credentials.items() if not values[f])
+            states.append(
+                SourceState(source.name, True, f"no key ({missing}): slower; a free key is faster")
+            )
         elif not all(values.values()):
             missing = ", ".join(v for f, v in source.credentials.items() if not values[f])
             states.append(SourceState(source.name, False, f"no credentials ({missing})"))
@@ -145,7 +150,12 @@ def policies(root: str | Path | None = None) -> dict[str, Policy]:
     """The sources that may be asked for the lake at *root*, by name."""
     stored = _read(credentials_path())
     used = {state.name for state in source_states(root) if state.used}
-    if not used and not credentials_path().is_file() and LEGACY_SOURCES.is_file():
+    keyed = {
+        name
+        for name in used
+        if VENDORS[name].credentials and not VENDORS[name].optional_credentials
+    }
+    if not keyed and not credentials_path().is_file() and LEGACY_SOURCES.is_file():
         raise ConfigError(
             f"credentials are no longer read from {LEGACY_SOURCES}: "
             f"move its [alpaca] and [massive] keys to {credentials_path()} "
@@ -154,7 +164,11 @@ def policies(root: str | Path | None = None) -> dict[str, Policy]:
     return {
         source.name: Policy(
             source.name,
-            min_interval=source.min_interval,
+            min_interval=(
+                source.keyed_interval
+                if source.keyed_interval is not None and all(_credentials(source, stored).values())
+                else source.min_interval
+            ),
             concurrency=source.concurrency,
             headers=source.headers(_credentials(source, stored)),
         )

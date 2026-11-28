@@ -38,3 +38,7 @@ class Info:
     concurrency: int = 1
     #: Used only when a lake's ``lake.toml`` turns it on (an unofficial source).
     opt_in: bool = False
+    #: Asked without credentials too; a key only makes it faster.
+    optional_credentials: bool = False
+    #: Seconds between requests when the optional key is present.
+    keyed_interval: float | None = None
