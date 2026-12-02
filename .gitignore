@@ -16,10 +16,5 @@ configs/*.local.toml
 # The lake and anything else generated locally
 data/
 
-# Raw responses and scratch lakes kept beside the legacy validation reports
-evidence/raw/
-evidence/**/raw/
-evidence/implementation-*/
-
 # Internal design notes, experiments and journals
 private/
