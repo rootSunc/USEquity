@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import date
 
-import polars as pl
 from equitylake_core.spec import Registry
 
 from usequity.datasets import (
@@ -38,12 +36,6 @@ REGISTRY = Registry(
         fundamentals.SPEC,
     ]
 )
-
-#: Datasets computed rather than fetched: name to a function of today's date
-#: that returns every row the dataset should hold.
-DERIVED: dict[str, Callable[[date], pl.DataFrame]] = {
-    trading_calendar.SPEC.name: trading_calendar.derive,
-}
 
 #: Every vendor this package can ask, by name.
 VENDORS: dict[str, Info] = {

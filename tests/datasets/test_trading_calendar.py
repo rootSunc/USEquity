@@ -11,7 +11,8 @@ from equitylake_core.lake import Lake
 
 from usequity import REGISTRY
 from usequity.datasets import trading_calendar
-from usequity.update import update
+from usequity.steps.calendar import derive
+from usequity.steps.run import update
 
 
 @pytest.fixture
@@ -23,7 +24,7 @@ def lake(tmp_path):
 
 
 def test_the_rows_reach_from_2016_to_the_end_of_next_year():
-    frame = trading_calendar.derive(date(2026, 11, 15))
+    frame = derive(date(2026, 11, 15))
     assert frame.columns == list(trading_calendar.SPEC.columns)
     assert frame["date"].min() == date(2016, 1, 4)
     assert frame["date"].max() == date(2027, 12, 31)
@@ -44,7 +45,7 @@ def _at(year, month, day):
 
 def test_an_update_publishes_the_calendar_once(lake):
     first = update(lake, now=_at(2026, 11, 15)).commits
-    expected = trading_calendar.derive(date(2026, 11, 15)).height
+    expected = derive(date(2026, 11, 15)).height
     assert [commit.rows for commit in first] == [{"trading_calendar": expected}]
     assert update(lake, now=_at(2026, 11, 16)).commits == []
     assert lake.snapshot() == first[0].snapshot

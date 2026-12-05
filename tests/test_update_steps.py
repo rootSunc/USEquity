@@ -14,7 +14,7 @@ from usequity import REGISTRY, USLake
 from usequity.datasets.corporate_actions.source import SCHEMA
 from usequity.market import ROLES
 from usequity.roles import resolve
-from usequity.update import update
+from usequity.steps.run import update
 
 NOW = datetime(2026, 11, 18, 12, tzinfo=UTC)
 MASSIVE_ONLY = resolve(ROLES, {"alpaca": "no", "massive": "", "sec": "no", "yahoo": "no"}, {})
@@ -97,9 +97,9 @@ def test_a_failing_step_is_reported_and_the_rest_still_run(lake, monkeypatch):
     def broken(*args, **kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("usequity.update._refresh_actions", broken)
+    monkeypatch.setattr("usequity.steps.run._refresh_actions", broken)
     ran = []
-    monkeypatch.setattr("usequity.update._refresh_sec", lambda *a, **k: ran.append("sec"))
+    monkeypatch.setattr("usequity.steps.run._refresh_sec", lambda *a, **k: ran.append("sec"))
     roles = resolve(ROLES, {"alpaca": "no", "massive": "", "sec": "", "yahoo": "no"}, {})
     report = update(lake, now=NOW, fetcher=massive([]), roles=roles, identity=False, actions=True)
     assert len(report.failures) == 1

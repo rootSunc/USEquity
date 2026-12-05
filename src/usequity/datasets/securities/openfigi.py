@@ -14,10 +14,19 @@ import hashlib
 import json
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 
+import polars as pl
 from equitylake_core.source import Request
 
 from usequity.sources.openfigi import JOBS, KEYED_JOBS, NAME
+
+CANDIDATES = {
+    "symbol": pl.String,
+    "name": pl.String,
+    "share_class_figi": pl.String,
+    "figi": pl.String,
+}
 
 MAPPING_URL = "https://api.openfigi.com/v3/mapping"
 
@@ -56,6 +65,48 @@ def mapping_requests(symbols: Sequence[str], *, keyed: bool) -> list[Request]:
             )
         )
     return requests
+
+
+class FigiLookup:
+    """One OpenFIGI mapping request per batch of tickers named in the gaps.
+
+    The answer is a list with one element per ticker, either ``data`` or a
+    ``warning``. ``parse`` keeps a row for every ticker in the batch, so a
+    warning is an answer and not a failed request.
+    """
+
+    def __init__(self, *, keyed: bool):
+        self.keyed = keyed
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        symbols = [entity for entity in gaps["entity"].to_list() if entity]
+        size = KEYED_JOBS if self.keyed else JOBS
+        planned = []
+        for number, request in enumerate(mapping_requests(symbols, keyed=self.keyed)):
+            batch = symbols[number * size : (number + 1) * size]
+            planned.append(replace(request, cells=tuple(("", symbol) for symbol in batch)))
+        return planned
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        symbols = [entity for _, entity in request.cells]
+        rows = []
+        for symbol, candidates in parse_mapping(symbols, body).items():
+            kept = [item for item in candidates if item.get("shareClassFIGI")]
+            if not kept:
+                rows.append(
+                    {"symbol": symbol, "name": None, "share_class_figi": None, "figi": None}
+                )
+                continue
+            rows.extend(
+                {
+                    "symbol": symbol,
+                    "name": item.get("name"),
+                    "share_class_figi": item.get("shareClassFIGI"),
+                    "figi": item.get("compositeFIGI"),
+                }
+                for item in kept
+            )
+        return pl.DataFrame(rows, schema=CANDIDATES) if rows else pl.DataFrame(schema=CANDIDATES)
 
 
 def parse_mapping(symbols: Sequence[str], body: bytes) -> dict[str, list[dict]]:

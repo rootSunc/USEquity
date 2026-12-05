@@ -1,5 +1,1 @@
 # importer -> imported pairs that point up the layer stack
-usequity.datasets.adj_factors.derive -> usequity.identity
-usequity.datasets.daily_bars.refresh -> usequity.health
-usequity.datasets.official_closes.refresh -> usequity.health
-usequity.datasets.trading_calendar.derive -> usequity.calendar

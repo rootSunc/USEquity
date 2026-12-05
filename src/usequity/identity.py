@@ -13,6 +13,8 @@ from datetime import date
 
 import polars as pl
 
+from usequity.intervals import attach as attach
+
 _NEVER = date(9999, 12, 31)
 
 #: Whose a row with ``security_id`` and ``symbol`` is: its security, or, when no
@@ -64,22 +66,6 @@ def within(frame: pl.DataFrame, spans: pl.DataFrame, time: str) -> pl.DataFrame:
         & (pl.col("end_date").is_null() | (pl.col(time) <= pl.col("end_date")))
     )
     return kept.select(frame.columns).unique(maintain_order=True)
-
-
-def attach(frame: pl.DataFrame, history: pl.DataFrame, time: str) -> pl.DataFrame:
-    """*frame* with a ``security_id`` column: NULL where no interval covers the row."""
-    indexed = frame.with_row_index("_row")
-    matched = (
-        indexed.select("_row", "symbol", time)
-        .join(history, on="symbol", how="inner")
-        .filter(
-            (pl.col(time) >= pl.col("start_date"))
-            & (pl.col("end_date").is_null() | (pl.col(time) <= pl.col("end_date")))
-        )
-        .unique("_row", keep="first", maintain_order=True)
-        .select("_row", "security_id")
-    )
-    return indexed.join(matched, on="_row", how="left").drop("_row")
 
 
 def ciks_for(

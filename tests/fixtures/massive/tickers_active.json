@@ -1,0 +1,22 @@
+{
+  "status": "OK",
+  "request_id": "fixture",
+  "count": 1,
+  "next_url": "https://api.massive.com/v3/reference/tickers?cursor=fixture",
+  "results": [
+    {
+      "ticker": "HOG",
+      "name": "Harley-Davidson",
+      "type": "CS",
+      "active": true,
+      "primary_exchange": "XNYS",
+      "cik": "0000000001",
+      "composite_figi": "BBG001S5N8V8",
+      "share_class_figi": "BBG001S5N8V8",
+      "currency_name": "usd",
+      "locale": "us",
+      "market": "stocks",
+      "last_updated_utc": "2026-11-15T00:00:00Z"
+    }
+  ]
+}

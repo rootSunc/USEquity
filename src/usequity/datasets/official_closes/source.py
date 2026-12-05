@@ -32,14 +32,9 @@ from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
 import polars as pl
-from equitylake_core.source import Fetcher
+from equitylake_core.source import Fetcher, gather
 
-from usequity.datasets.official_closes.alpaca import (
-    PRINTS_SCHEMA,
-    parse_closing_prints,
-    trades_requests,
-)
-from usequity.sources.alpaca import next_page
+from usequity.datasets.official_closes.alpaca import PRINTS_SCHEMA, ClosingPrints
 
 WINDOW = timedelta(minutes=5)
 #: The venue codes of a listing exchange (Nasdaq's moved from T to Q in the data).
@@ -112,6 +107,13 @@ def select(prints: pl.DataFrame, listing: dict[str, str | None], day: date) -> p
     return chosen.with_columns(date=pl.lit(day)).select(list(SCHEMA)).cast(SCHEMA).sort("symbol")
 
 
+def _gaps(period: str, entities: Sequence[str]) -> pl.DataFrame:
+    return pl.DataFrame(
+        {"period": [period] * len(entities), "entity": list(entities)},
+        schema={"period": pl.String, "entity": pl.String},
+    )
+
+
 def fetch_session(
     fetcher: Fetcher,
     day: date,
@@ -119,17 +121,22 @@ def fetch_session(
     symbols: Sequence[str],
     listing: dict[str, str | None],
 ) -> pl.DataFrame:
-    """The official closes of session *day* for *symbols*, from Alpaca's trades."""
+    """The official closes of session *day* for *symbols*, from Alpaca's trades.
 
-    def prints(wanted: Sequence[str], start: datetime, end: datetime) -> pl.DataFrame:
-        pages = [
-            parse_closing_prints(body)
-            for request in trades_requests(wanted, start, end)
-            for _, body in fetcher.pages(request, next_page)
-        ]
-        return pl.concat(pages) if pages else pl.DataFrame(schema=PRINTS_SCHEMA)
-
-    return select(prints(symbols, close_at, close_at + WINDOW), listing, day)
+    A failed page fails the session. Prints are read with :class:`ClosingPrints`;
+    which print is the official close is :func:`select`, after both pages are in.
+    """
+    gathered = gather(
+        fetcher,
+        ClosingPrints(close_at, close_at + WINDOW),
+        _gaps(day.isoformat(), list(symbols)),
+    )
+    if gathered.failed:
+        raise gathered.failed[0]
+    prints = gathered.rows
+    if prints.is_empty():
+        prints = pl.DataFrame(schema=PRINTS_SCHEMA)
+    return select(prints, listing, day)
 
 
 def listing_on(history: pl.DataFrame, securities: pl.DataFrame, day: date) -> dict[str, str | None]:

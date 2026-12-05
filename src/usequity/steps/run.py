@@ -14,26 +14,28 @@ from equitylake_core.coverage import attempted
 from equitylake_core.lake import Commit, Lake
 from equitylake_core.lock import lake_lock
 from equitylake_core.raw import RawArchive
-from equitylake_core.source import Fetcher, FetchError
+from equitylake_core.source import Fetcher, FetchError, gather
 
 from usequity import access, config, retention
-from usequity import sec as sec_lake
 from usequity.datasets import (
     adj_factors,
     corporate_actions,
-    securities,
 )
 from usequity.datasets.daily_bars import coverage as bar_coverage
-from usequity.datasets.daily_bars import refresh as bar_refresh
-from usequity.datasets.daily_bars.yahoo import GUESSED, chart_request, parse_chart
-from usequity.datasets.official_closes.refresh import closes, closing_prices, fetch_official_closes
-from usequity.health import Report, due, final_session, refreshed_label, refreshed_on
-from usequity.market import DERIVED, ROLES, VENDORS
-from usequity.roles import Assignment, lost, primary, resolve, sources_for
-from usequity.sources import alpaca, massive, openfigi, yahoo
-
-_FACTOR_INPUTS = {"corporate_actions", "daily_bars", "official_closes", "symbol_history"}
-_FACTORS_COMPUTED = "computed"
+from usequity.datasets.daily_bars.yahoo import GUESSED, YahooChart, split_chart
+from usequity.datasets.official_closes.prices import closes, closing_prices
+from usequity.health import Report, due, final_session, refreshed_label
+from usequity.market import ROLES, VENDORS
+from usequity.roles import Assignment, lost, primary, resolve
+from usequity.sources import alpaca, massive, yahoo
+from usequity.steps import bars as bar_refresh
+from usequity.steps import sec as sec_lake
+from usequity.steps.actions import FACTORS_COMPUTED as _FACTORS_COMPUTED
+from usequity.steps.actions import rederive as _rederive_factors
+from usequity.steps.actions import refresh as _refresh_actions
+from usequity.steps.bars import fetch_official_closes
+from usequity.steps.calendar import commit as _derive
+from usequity.steps.identity import refresh as _refresh_identity
 
 
 def fetcher_for(lake: Lake) -> Fetcher | None:
@@ -48,41 +50,6 @@ def roles_for(fetcher: Fetcher | None) -> list[Assignment]:
     """Fill every role from the vendors *fetcher* may ask, as a lake with no settings would."""
     names = set(fetcher.policies) if fetcher is not None else set()
     return resolve(ROLES, {name: "" if name in names else "not configured" for name in VENDORS}, {})
-
-
-def _refresh_identity(
-    lake: Lake,
-    fetcher: Fetcher,
-    moment: datetime,
-    roles: list[Assignment],
-    notes: list[str] | None = None,
-    progress: Callable[[str], None] = lambda _line: None,
-) -> Commit | None:
-    found, history = securities.fetch(
-        fetcher,
-        moment.date(),
-        Lake.load(lake, "symbol_history"),
-        renames=alpaca.NAME in sources_for(roles, "securities"),
-        traded=lambda symbols: securities.traded_in(lake, symbols),
-        figis=openfigi.NAME in sources_for(roles, "securities"),
-        known=Lake.load(lake, "securities"),
-        progress=progress,
-        notes=notes,
-    )
-    with lake.write(f"identity-{moment:%Y%m%d}") as write:
-        write.replace("securities", found)
-        write.replace("symbol_history", history)
-        # Recorded even when nothing changed: the weekly rebuild was done.
-        write.empty("securities", [refreshed_label(moment.date())])
-        write.empty("symbol_history", [refreshed_label(moment.date())])
-        return write.commit(message=f"identity {moment.date()}")
-
-
-def _derive(lake: Lake, day: date) -> Commit | None:
-    with lake.write(f"derive-{day:%Y%m%d}") as write:
-        for dataset, derive in DERIVED.items():
-            write.replace(dataset, derive(day))
-        return write.commit(message=f"derive {day}")
 
 
 def update(
@@ -335,24 +302,27 @@ def _fetch_watchlist(
     }
     if all(begin > final for begin in asks.values()):
         return
-    answers = fetcher.fetch_all(
-        [chart_request(symbol, begin, final) for symbol, begin in asks.items()]
+    due = {symbol: begin for symbol, begin in asks.items() if begin <= final}
+    gaps = pl.DataFrame(
+        {"period": [final.isoformat()] * len(due), "entity": list(due)},
+        schema={"period": pl.String, "entity": pl.String},
     )
-    bars, events = [], []
-    for (symbol, begin), answer in zip(asks.items(), answers, strict=True):
-        if isinstance(answer, FetchError):
-            reason = (
-                "not on Yahoo (delisted, or not its ticker)" if answer.status == 404 else answer
-            )
-            report.notes.append(f"{symbol}: {reason}")
-            if answer.status != 404:
-                report.failures.append(f"Yahoo {symbol}: {answer}")
+    gathered = gather(fetcher, YahooChart(due, final, actions=actions), gaps)
+    failed = {
+        exc.request.cells[0][1] if exc.request.cells else exc.request.key.split("/")[1]: exc
+        for exc in gathered.failed
+    }
+    for symbol in due:
+        answer = failed.get(symbol)
+        if answer is None:
             continue
-        found, happened = parse_chart(answer, symbol)
-        bars.append(found.filter(pl.col("date").is_between(begin, final)))
-        if actions and happened.height:
-            events.append(happened.filter(pl.col("ex_date") >= begin))
-    rows = pl.concat(bars) if bars else pl.DataFrame()
+        reason = "not on Yahoo (delisted, or not its ticker)" if answer.status == 404 else answer
+        report.notes.append(f"{symbol}: {reason}")
+        if answer.status != 404:
+            report.failures.append(f"Yahoo {symbol}: {answer}")
+    bars, happened = split_chart(gathered.rows)
+    rows = bars
+    events = [happened] if actions and happened.height else []
     with lake.write(f"watchlist-{moment:%Y%m%d}") as write:
         if rows.height:
             accepted = write.put("daily_bars", rows.with_columns(source=pl.lit(yahoo.NAME)))
@@ -374,87 +344,6 @@ def _fetch_watchlist(
         if "daily_bars" in commit.rows or "corporate_actions" in commit.rows:
             _rederive_factors(lake, report)
     progress(f"watchlist: {len(symbols)} tickers, {rows.height:,} bars")
-
-
-def _rederive_factors(lake: Lake, report: Report) -> None:
-    """Recompute when inputs changed, including after an interrupted update or backfill."""
-    with lake_lock(lake.root):
-        revisions = {row["dataset"]: row["committed_at"] for row in lake.revisions()}
-        if "corporate_actions" not in revisions:
-            return
-        latest_input = max(revisions[name] for name in _FACTOR_INPUTS & revisions.keys())
-        with lake.catalog() as catalog:
-            checks = attempted(catalog, "adj_factors")
-        checked = checks.filter(
-            (pl.col("period") == _FACTORS_COMPUTED) & (pl.col("outcome") == "complete")
-        )["at"].max()
-        if (
-            max(
-                filter(None, (checked, revisions.get("adj_factors"))),
-                default=datetime.min.replace(tzinfo=UTC),
-            )
-            >= latest_input
-        ):
-            return
-        actions = Lake.load(lake, "corporate_actions")
-        factors = adj_factors.derive(actions, closes(lake), Lake.load(lake, "symbol_history"))
-        with lake.write("adjustment-factors") as write:
-            write.replace("adj_factors", factors)
-            write.complete("adj_factors", [_FACTORS_COMPUTED])
-            commit = write.commit(message="adj_factors")
-    if commit is not None:
-        report.commits.append(commit)
-
-
-def _refresh_actions(
-    lake: Lake,
-    fetcher: Fetcher,
-    report: Report,
-    roles: list[Assignment],
-    progress: Callable[[str], None],
-) -> None:
-    """Replace corporate actions and recompute the adjustment factors.
-
-    The first run takes every split and dividends since 2016. A later run
-    asks again from two weeks before the last refresh, future ex-dates
-    included, and keeps the older rows, so a correction near the edge is
-    picked up without rereading the whole history. The window starts at the
-    last refresh, not at the latest stored ex-date: dividends are declared
-    years ahead (one for 2030 was stored), and counting from them asked for
-    nothing new.
-    """
-    history = Lake.load(lake, "symbol_history")
-    stored = Lake.load(lake, "corporate_actions")
-    since = None
-    last = refreshed_on(lake, "corporate_actions")
-    if stored.height and last is not None:
-        since = min(last, date.today()) - corporate_actions.OVERLAP
-    try:
-        fresh = corporate_actions.fetch(
-            fetcher,
-            history,
-            since=since,
-            spin_offs=alpaca.NAME in sources_for(roles, "corporate_actions"),
-            progress=progress,
-        )
-    except FetchError as exc:
-        report.failures.append(f"corporate actions: not refreshed ({exc})")
-        return
-    with lake_lock(lake.root):
-        if since is None:
-            actions = fresh
-        else:
-            actions = corporate_actions.merge(Lake.load(lake, "corporate_actions"), fresh, since)
-        factors = adj_factors.derive(actions, closes(lake), Lake.load(lake, "symbol_history"))
-        with lake.write(f"actions-{date.today():%Y%m%d}") as write:
-            write.replace("corporate_actions", actions)
-            write.empty("corporate_actions", [refreshed_label(date.today())])
-            write.replace("adj_factors", factors)
-            write.complete("adj_factors", [_FACTORS_COMPUTED])
-            commit = write.commit(message="corporate actions")
-    if commit is not None:
-        report.commits.append(commit)
-    progress(f"corporate actions: {actions.height:,} events, {factors.height:,} factor rows")
 
 
 def backfill(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import polars as pl
 from equitylake_core.source import Request
 
 from usequity.sources.sec import NAME, cik10
@@ -14,6 +15,21 @@ TICKERS_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
 def tickers_request() -> Request:
     """Every company with a listed ticker today, with its CIK and exchange."""
     return Request(NAME, "company_tickers_exchange", TICKERS_URL)
+
+
+class CompanyTickers:
+    """SEC's list of companies that have a ticker today. One request, not paged."""
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        del gaps
+        return [tickers_request()]
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        rows = parse_tickers(body)
+        schema = {"cik": pl.String, "ticker": pl.String, "exchange": pl.String}
+        if not rows:
+            return pl.DataFrame(schema=schema)
+        return pl.DataFrame(rows, schema=schema, orient="row")
 
 
 def parse_tickers(body: bytes) -> list[tuple[str, str, str | None]]:

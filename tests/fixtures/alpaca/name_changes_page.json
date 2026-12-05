@@ -1,0 +1,15 @@
+{
+  "corporate_actions": {
+    "name_changes": [
+      {
+        "old_symbol": "HDI",
+        "new_symbol": "HOG",
+        "process_date": "2020-01-01",
+        "id": "nc1",
+        "old_cusip": "000000000",
+        "new_cusip": "000000001"
+      }
+    ]
+  },
+  "next_page_token": null
+}

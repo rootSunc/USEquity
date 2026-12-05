@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date
 
 import polars as pl
@@ -29,6 +30,22 @@ def grouped_request(day: date) -> Request:
         GROUPED_URL.format(day=day.isoformat()),
         (("adjusted", "false"), ("include_otc", "false")),
     )
+
+
+class GroupedDaily:
+    """Massive's grouped bars: one request per session named in the gaps.
+
+    The answer is the whole session, so the cell's entity is empty. A row
+    with no volume is not a bar; see :func:`parse_grouped`.
+    """
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        days = sorted({date.fromisoformat(period) for period in gaps["period"].to_list()})
+        return [replace(grouped_request(day), cells=((day.isoformat(), ""),)) for day in days]
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        """The session's bars. ``request`` names the day; the symbols are in the body."""
+        return parse_grouped(body)
 
 
 def parse_grouped(body: bytes) -> pl.DataFrame:

@@ -1,0 +1,17 @@
+{
+  "status": "OK",
+  "request_id": "fixture",
+  "count": 1,
+  "results": [
+    {
+      "ticker": "ZZZ",
+      "name": "No Figi Inc",
+      "type": "CS",
+      "active": true,
+      "market": "stocks",
+      "locale": "us",
+      "currency_name": "usd",
+      "last_updated_utc": "2026-11-15T00:00:00Z"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "status": "OK",
+  "request_id": "fixture",
+  "results": [
+    {
+      "ticker": "AAA",
+      "ex_dividend_date": "2020-11-06",
+      "cash_amount": 0.205,
+      "currency": "USD",
+      "dividend_type": "CD",
+      "frequency": 4,
+      "id": "d1",
+      "declaration_date": "2020-10-28",
+      "pay_date": "2020-11-12",
+      "record_date": "2020-11-09"
+    },
+    {
+      "ticker": "AAA",
+      "ex_dividend_date": "2020-02-01",
+      "cash_amount": 0,
+      "currency": "USD",
+      "dividend_type": "CD",
+      "frequency": 4,
+      "id": "d0"
+    }
+  ]
+}

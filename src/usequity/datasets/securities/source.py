@@ -6,12 +6,12 @@ from dataclasses import replace
 from datetime import date, timedelta
 
 import polars as pl
-from equitylake_core.source import Fetcher, FetchError
+from equitylake_core.source import Fetcher, gather
 
-from usequity.datasets.securities.alpaca import name_changes_request, parse_name_changes
+from usequity.datasets.securities.alpaca import NameChanges
 from usequity.datasets.securities.build import FLOOR, Rename, Ticker, build
-from usequity.datasets.securities.massive import parse_tickers, tickers_request
-from usequity.datasets.securities.openfigi import choose, mapping_requests, parse_mapping, same_name
+from usequity.datasets.securities.massive import ReferenceList
+from usequity.datasets.securities.openfigi import FigiLookup, choose, same_name
 from usequity.sources import alpaca, massive, openfigi
 
 #: Alpaca has no name change before this.
@@ -100,20 +100,25 @@ def fill_figis(
         filled.append(record)
     if not ask:
         return filled, []
-    keyed = openfigi.KEY_HEADER in fetcher.policies[openfigi.NAME].headers
-    requests = mapping_requests(ask, keyed=keyed)
+    policy = fetcher.policies.get(openfigi.NAME)
+    keyed = policy is not None and openfigi.KEY_HEADER in policy.headers
     size = openfigi.KEYED_JOBS if keyed else openfigi.JOBS
-    progress(f"openfigi: {len(ask):,} tickers in {len(requests):,} requests")
+    progress(f"openfigi: {len(ask):,} tickers in {(len(ask) + size - 1) // size:,} requests")
+    gaps = pl.DataFrame({"period": [""] * len(ask), "entity": ask})
+    gathered = gather(fetcher, FigiLookup(keyed=keyed), gaps)
+    failed = sum(len(exc.request.cells) for exc in gathered.failed)
     found: dict[str, list[dict]] = {}
-    failed = 0
-    for number, (_request, body) in enumerate(
-        zip(requests, fetcher.fetch_all(requests), strict=True)
-    ):
-        batch = ask[number * size : (number + 1) * size]
-        if isinstance(body, FetchError):
-            failed += len(batch)
-            continue
-        found.update(parse_mapping(batch, body))
+    if not gathered.rows.is_empty():
+        for row in gathered.rows.iter_rows(named=True):
+            candidates = found.setdefault(row["symbol"], [])
+            if row["share_class_figi"]:
+                candidates.append(
+                    {
+                        "name": row["name"],
+                        "shareClassFIGI": row["share_class_figi"],
+                        "compositeFIGI": row["figi"],
+                    }
+                )
     chosen = 0
     for at, record in enumerate(filled):
         if record.symbol not in found or record.share_class_figi is not None:
@@ -219,6 +224,15 @@ def rename(record: dict) -> Rename:
     )
 
 
+def _records(fetcher: Fetcher, source) -> list[dict]:
+    """The rows of one gathered source. A failed page fails the build."""
+    gaps = pl.DataFrame({"period": ["write"], "entity": [""]})
+    gathered = gather(fetcher, source, gaps)
+    if gathered.failed:
+        raise gathered.failed[0]
+    return gathered.rows.to_dicts() if not gathered.rows.is_empty() else []
+
+
 def fetch(
     fetcher: Fetcher,
     today: date,
@@ -243,20 +257,9 @@ def fetch(
         renames = alpaca.NAME in fetcher.policies
     if figis is None:
         figis = openfigi.NAME in fetcher.policies
-    tickers = [
-        ticker(record)
-        for active in (True, False)
-        for _, body in fetcher.pages(tickers_request(active), massive.next_page)
-        for record in parse_tickers(body)
-    ]
+    tickers = [ticker(record) for record in _records(fetcher, ReferenceList())]
     changes = (
-        [
-            rename(record)
-            for _, body in fetcher.pages(
-                name_changes_request(FIRST_NAME_CHANGE, today), alpaca.next_page
-            )
-            for record in parse_name_changes(body)
-        ]
+        [rename(record) for record in _records(fetcher, NameChanges(FIRST_NAME_CHANGE, today))]
         if renames
         else []
     )

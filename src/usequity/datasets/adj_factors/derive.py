@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from usequity.identity import attach
+from usequity.intervals import attach
 
 SCHEMA = {
     "ex_date": pl.Date,

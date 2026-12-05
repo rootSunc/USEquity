@@ -1,0 +1,13 @@
+{
+  "status": "OK",
+  "request_id": "fixture",
+  "results": [
+    {
+      "ticker": "BAD",
+      "execution_date": "2020-01-01",
+      "split_from": null,
+      "split_to": 2,
+      "id": "s2"
+    }
+  ]
+}

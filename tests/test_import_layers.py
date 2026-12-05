@@ -30,6 +30,8 @@ RANKS: dict[str, int] = {
     # Helpers with no lake knowledge.
     "usequity.symbols": 0,
     "usequity.config": 0,
+    # Pure frame joins. Not a market interface: it does not read a lake.
+    "usequity.intervals": 0,
     # Market-free; moves into the core (design §9.2, K3).
     "usequity.roles": 5,
     # One file per vendor: host, credentials, limits, paging.
@@ -47,9 +49,7 @@ RANKS: dict[str, int] = {
     "usequity.access": 35,
     # When to fetch, which range, how to write; and what reports on it.
     "usequity.steps": 40,
-    "usequity.update": 40,
     "usequity.repair": 40,
-    "usequity.sec": 40,
     "usequity.health": 40,
     "usequity.retention": 40,
     "usequity.schedule": 40,

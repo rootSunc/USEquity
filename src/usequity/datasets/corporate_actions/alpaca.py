@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date
 
 import polars as pl
 from equitylake_core.source import Request
 
-from usequity.sources.alpaca import NAME
+from usequity.sources.alpaca import NAME, next_page
 
 ACTIONS_URL = "https://data.alpaca.markets/v1/corporate-actions"
 
@@ -35,6 +36,27 @@ SPIN_OFF_PAGE = {
     "new_shares": pl.Float64,
     "action_id": pl.String,
 }
+
+
+class SpinOffs:
+    """Alpaca spin-offs whose ex-date falls in [*start*, *end*].
+
+    Few enough that the step reports once, after ``gather`` returns. Pages
+    follow the line's ``next_page``.
+    """
+
+    def __init__(self, start: date, end: date):
+        self.start, self.end = start, end
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        del gaps
+        return [replace(spin_offs_request(self.start, self.end), cells=(("write", ""),))]
+
+    def following(self, request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
+        return next_page(request, body)
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        return parse_spin_offs(body)
 
 
 def parse_spin_offs(body: bytes) -> pl.DataFrame:

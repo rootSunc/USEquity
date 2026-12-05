@@ -26,6 +26,7 @@ the lake's Alpaca bars: highs and lows agree on 98.9% of rows, closes 98.3%
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import polars as pl
@@ -56,6 +57,83 @@ BARS_SCHEMA = {
 def vendor_symbol(symbol: str) -> str:
     """Yahoo spells a share class with a dash: BRK.B is BRK-B."""
     return symbol.replace(".", "-")
+
+
+def _window(request: Request) -> tuple[str, date, date]:
+    """The ticker and the inclusive dates a chart request asked for.
+
+    The ticker is the cell's entity, so a share class (``BRK.B``) is not read
+    out of the key by splitting on slashes. The dates are the key's last two
+    parts.
+    """
+    start_text, end_text = request.key.split("/")[-2:]
+    symbol = request.cells[0][1] if request.cells else request.key.split("/")[1]
+    return symbol, date.fromisoformat(start_text), date.fromisoformat(end_text)
+
+
+class YahooChart:
+    """One chart request per ticker: its bars, and its corporate actions too.
+
+    ``asks`` maps a ticker to the first day wanted. ``gather`` returns one
+    frame per source, and this answer is the source of two datasets, so
+    ``parse`` puts both kinds of row in that frame when ``actions`` is set.
+    A row with ``date`` is a bar; a row with ``ex_date`` is a corporate
+    action. The step splits them (:func:`split_chart`) and writes each
+    dataset. One request, whether or not the answer was archived.
+    """
+
+    def __init__(self, asks: dict[str, date], end: date, *, actions: bool = False):
+        self.asks, self.end, self.actions = dict(asks), end, actions
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        if gaps.height and "entity" in gaps.columns:
+            symbols = [entity for entity in gaps["entity"].to_list() if entity in self.asks]
+        else:
+            symbols = list(self.asks)
+        planned = []
+        for symbol in symbols:
+            begin = self.asks[symbol]
+            if begin > self.end:
+                continue
+            planned.append(
+                replace(
+                    chart_request(symbol, begin, self.end),
+                    cells=((self.end.isoformat(), symbol),),
+                )
+            )
+        return planned
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        symbol, start, end = _window(request)
+        bars, actions = parse_chart(body, symbol)
+        if bars.height:
+            bars = bars.filter(pl.col("date").is_between(start, end))
+        if not self.actions:
+            return bars
+        if actions.height:
+            actions = actions.filter(pl.col("ex_date") >= start)
+        if actions.is_empty():
+            return bars
+        if bars.is_empty():
+            return actions
+        return pl.concat([bars, actions], how="diagonal_relaxed")
+
+
+def split_chart(frame: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The bars and the corporate actions in a :class:`YahooChart` answer."""
+    empty_bars = pl.DataFrame(schema=BARS_SCHEMA)
+    if frame.is_empty() or "date" not in frame.columns:
+        bars = empty_bars
+    else:
+        bars = frame.filter(pl.col("date").is_not_null()).select(list(BARS_SCHEMA))
+    if frame.is_empty() or "ex_date" not in frame.columns:
+        actions = pl.DataFrame()
+    else:
+        keep = [
+            column for column in frame.columns if column == "symbol" or column not in BARS_SCHEMA
+        ]
+        actions = frame.filter(pl.col("ex_date").is_not_null()).select(keep)
+    return bars, actions
 
 
 def chart_request(symbol: str, start: date, end: date) -> Request:

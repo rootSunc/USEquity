@@ -32,13 +32,13 @@ import polars as pl
 from equitylake_core.coverage import attempted, label
 from equitylake_core.lake import Commit, Lake
 from equitylake_core.lock import lake_lock
-from equitylake_core.source import Fetcher, FetchError
+from equitylake_core.source import Fetcher, FetchError, Request, gather
 
 from usequity.calendar import edgar_open
 from usequity.datasets import fundamentals
 from usequity.datasets.filings import sec as filings_sec
 from usequity.datasets.financial_facts import sec as facts_sec
-from usequity.datasets.issuers import sec as issuers_sec
+from usequity.datasets.issuers.sec import CompanyTickers
 from usequity.sources import sec
 
 #: When EDGAR has surely published a day's index, counted from that day's start (UTC).
@@ -127,12 +127,50 @@ def _sourced(frames: list[pl.DataFrame], schema: dict) -> pl.DataFrame:
     return frame.with_columns(source=pl.lit(sec.NAME))
 
 
+def _gaps() -> pl.DataFrame:
+    return pl.DataFrame({"period": ["write"], "entity": [""]})
+
+
+def _gathered(fetcher: Fetcher, source) -> tuple[pl.DataFrame, list[FetchError]]:
+    gathered = gather(fetcher, source, _gaps())
+    return gathered.rows, gathered.failed
+
+
+class _DayDocuments:
+    """Submissions of the filers and company facts of the periodic ones.
+
+    One gather, so both share SEC's eight requests in flight. A missing facts
+    document (HTTP 404) is an issuer that filed without XBRL; the step decides
+    that, this only parses.
+    """
+
+    def __init__(self, filers: list[str], periodic: list[str]):
+        self.filers, self.periodic = list(filers), list(periodic)
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        del gaps
+        return [filings_sec.submissions_request(cik) for cik in self.filers] + [
+            facts_sec.companyfacts_request(cik) for cik in self.periodic
+        ]
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        if request.key.startswith("companyfacts/"):
+            facts = facts_sec.parse_companyfacts(body)
+            if facts.is_empty():
+                return facts
+            return facts.with_columns(pl.lit("fact").alias("row_kind"))
+        return filings_sec.submissions_frame(body)
+
+
 def followed(lake: Lake, fetcher: Fetcher, watchlist: list[str] | None = None) -> set[str]:
     """The CIKs the lake follows: those of known securities, and those SEC lists with a ticker.
 
     With *watchlist*, only the issuers of those tickers.
     """
-    listed = issuers_sec.parse_tickers(fetcher.fetch(issuers_sec.tickers_request()))
+    rows, failed = _gathered(fetcher, CompanyTickers())
+    if failed:
+        raise failed[0]
+    listed = [(row["cik"], row["ticker"], row["exchange"]) for row in rows.iter_rows(named=True)]
     if watchlist is not None:
         wanted = {symbol.replace(".", "-") for symbol in watchlist} | set(watchlist)
         return {cik for cik, ticker, _ in listed if ticker in wanted}
@@ -192,32 +230,25 @@ def fill_issuers(
     """Fill the SEC datasets for a few issuers by asking for each, instead of the bulk files."""
     report = Report()
     wanted = sorted(ciks)
-    answers = fetcher.fetch_all([filings_sec.submissions_request(cik) for cik in wanted])
-    issuer_rows: list[dict] = []
-    filings: list[pl.DataFrame] = []
-    older: list[str] = []
-    for answer in answers:
-        if isinstance(answer, FetchError):
-            raise answer
-        issuer, rows, pages = filings_sec.parse_submissions(answer)
-        issuer_rows.append(issuer)
-        filings.append(rows)
-        older.extend(pages)
-    for name, answer in zip(
-        older,
-        fetcher.fetch_all([filings_sec.submissions_page_request(n) for n in older]),
-        strict=True,
-    ):
-        if isinstance(answer, FetchError):
-            raise answer
-        filings.append(filings_sec.parse_filings(name[3:13], json.loads(answer)))
+    rows, failed = _gathered(fetcher, filings_sec.Submissions(wanted))
+    if failed:
+        raise failed[0]
+    issuer_rows, filed, older = filings_sec.split_submissions(rows)
+    filings = [] if filed.is_empty() else [filed]
+    if older:
+        older_rows, older_failed = _gathered(fetcher, filings_sec.OlderFilings(older))
+        if older_failed:
+            raise older_failed[0]
+        if not older_rows.is_empty():
+            filings.append(older_rows)
     facts = []
-    requests = [facts_sec.companyfacts_request(cik) for cik in wanted] if include_facts else []
-    for answer in fetcher.fetch_all(requests):
-        if isinstance(answer, bytes):
-            facts.append(facts_sec.parse_companyfacts(answer))
-        elif answer.status != 404:
-            raise answer
+    if include_facts:
+        fact_rows, fact_failed = _gathered(fetcher, facts_sec.CompanyFacts(wanted))
+        hard = [exc for exc in fact_failed if exc.status != 404]
+        if hard:
+            raise hard[0]
+        if not fact_rows.is_empty():
+            facts.append(fact_rows)
     found = _sourced(facts, facts_sec.FACT_SCHEMA)
     derived = fundamentals.derive(found.filter(pl.col("concept").is_in(fundamentals.concepts())))
     puts = {
@@ -439,10 +470,9 @@ def refresh(
     report = Report()
     for day in days:
         began = time.monotonic()
-        request = filings_sec.daily_index_request(day)
-        try:
-            body = fetcher.fetch(request)
-        except FetchError as exc:
+        index_rows, index_failed = _gathered(fetcher, filings_sec.DailyIndex(day))
+        if index_failed:
+            exc = index_failed[0]
             published = datetime.combine(day, datetime.min.time(), UTC) + INDEX_READY
             if exc.status in (403, 404) and moment >= published and not edgar_open(day):
                 # No filings disseminated that day (a weekend or a holiday).
@@ -456,7 +486,11 @@ def refresh(
                 report.blocked = f"sec {day}: no daily index ({exc}); the date remains open"
                 report.notes.append(report.blocked)
             break
-        lines = [line for line in filings_sec.parse_daily_index(body) if line[1] in ciks]
+        lines = [
+            (row["form"], row["cik"], row["accession"])
+            for row in index_rows.iter_rows(named=True)
+            if row["cik"] in ciks
+        ]
         filers = sorted({cik for _, cik, _ in lines})
         periodic = (
             sorted({cik for form, cik, _ in lines if form in PERIODIC}) if include_facts else []
@@ -464,32 +498,31 @@ def refresh(
         issuer_rows: list[dict] = []
         filing_frames: list[pl.DataFrame] = []
         fact_frames: list[pl.DataFrame] = []
-        answers = fetcher.fetch_all(
-            [filings_sec.submissions_request(cik) for cik in filers]
-            + [facts_sec.companyfacts_request(cik) for cik in periodic]
-        )
-        # A periodic report filed without XBRL has no facts to answer with.
-        failed = [
-            answer
-            for i, answer in enumerate(answers)
-            if isinstance(answer, FetchError) and not (i >= len(filers) and answer.status == 404)
-        ]
-        if failed:
-            report.blocked = (
-                f"sec {day}: stopped ({len(failed)} request(s) failed, first: {failed[0]}); "
-                "the day is asked for again next time"
-            )
-            report.notes.append(report.blocked)
-            break
-        for answer in answers[: len(filers)]:
-            issuer, rows, _older = filings_sec.parse_submissions(answer)
-            issuer_rows.append(issuer)
-            filing_frames.append(rows.filter(pl.col("filed") >= day))
-        for answer in answers[len(filers) :]:
-            if isinstance(answer, bytes):
-                fact_frames.append(
-                    facts_sec.parse_companyfacts(answer).filter(pl.col("filed") >= day)
+        if filers:
+            documents, doc_failed = _gathered(fetcher, _DayDocuments(filers, periodic))
+            # A periodic report filed without XBRL has no facts to answer with.
+            failed = [
+                exc
+                for exc in doc_failed
+                if not (exc.request.key.startswith("companyfacts/") and exc.status == 404)
+            ]
+            if failed:
+                report.blocked = (
+                    f"sec {day}: stopped ({len(failed)} request(s) failed, first: {failed[0]}); "
+                    "the day is asked for again next time"
                 )
+                report.notes.append(report.blocked)
+                break
+            issuers, filed, _older = filings_sec.split_submissions(documents)
+            issuer_rows.extend(issuers)
+            if not filed.is_empty():
+                filing_frames.append(filed.filter(pl.col("filed") >= day))
+            if "row_kind" in documents.columns:
+                facts = documents.filter(pl.col("row_kind") == "fact")
+                if not facts.is_empty():
+                    fact_frames.append(
+                        facts.select(list(facts_sec.FACT_SCHEMA)).filter(pl.col("filed") >= day)
+                    )
         fetched = time.monotonic()
         facts = _sourced(fact_frames, facts_sec.FACT_SCHEMA)
         filed = _sourced(filing_frames, filings_sec.FILING_SCHEMA)

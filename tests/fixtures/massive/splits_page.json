@@ -1,0 +1,14 @@
+{
+  "status": "OK",
+  "request_id": "fixture",
+  "next_url": "https://api.massive.com/v3/reference/splits?cursor=fixture",
+  "results": [
+    {
+      "ticker": "AAA",
+      "execution_date": "2020-08-31",
+      "split_from": 1,
+      "split_to": 4,
+      "id": "s1"
+    }
+  ]
+}

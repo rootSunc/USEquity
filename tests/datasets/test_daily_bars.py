@@ -19,8 +19,8 @@ from usequity.datasets.daily_bars.alpaca import BARS_SCHEMA, bars_requests, pars
 from usequity.datasets.daily_bars.massive import grouped_request, parse_grouped
 from usequity.market import ROLES
 from usequity.roles import resolve
+from usequity.steps.run import backfill, replace_sources, roles_for, update
 from usequity.symbols import plain
-from usequity.update import backfill, replace_sources, roles_for, update
 
 FRIDAY, MONDAY = date(2026, 11, 13), date(2026, 11, 16)
 
@@ -131,6 +131,54 @@ def test_only_symbols_every_source_spells_alike_are_plain():
         False,
         False,
     ]
+
+
+def test_alpaca_bars_plan_the_window_and_name_each_symbol():
+    from usequity.datasets.daily_bars.alpaca import AlpacaBars
+
+    gaps = pl.DataFrame({"period": ["2026-11-13"] * 3, "entity": ["B", "A", "C"]})
+    planned = AlpacaBars(FRIDAY, FRIDAY, chunk=2).plan(gaps)
+    assert [request.key for request in planned] == [
+        "bars/2026-11-13/2026-11-13/0",
+        "bars/2026-11-13/2026-11-13/1",
+    ]
+    assert planned[0].cells == (("2026-11-13", "A"), ("2026-11-13", "B"))
+    assert planned[1].cells == (("2026-11-13", "C"),)
+    assert dict(planned[0].params)["symbols"] == "A,B"
+
+
+def test_grouped_daily_plans_one_request_per_session():
+    from usequity.datasets.daily_bars.massive import GroupedDaily
+
+    gaps = pl.DataFrame({"period": ["2026-11-16", "2026-11-13"], "entity": ["", ""]})
+    planned = GroupedDaily().plan(gaps)
+    assert [request.key for request in planned] == [
+        "grouped/2026-11-13",
+        "grouped/2026-11-16",
+    ]
+    assert planned[0].cells == (("2026-11-13", ""),)
+
+
+def test_daily_bars_are_gathered_rather_than_fetched():
+    """Planning and parsing stay in the dataset; the core sends the requests."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "src" / "usequity"
+    paths = [
+        *(root / "datasets" / "daily_bars").glob("*.py"),
+        root / "steps" / "bars.py",
+        root / "steps" / "run.py",
+    ]
+    banned = {"fetch", "pages", "fetch_all", "walk"}
+    for path in paths:
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree):
+            func = getattr(node, "func", None)
+            if not isinstance(func, ast.Attribute) or func.attr not in banned:
+                continue
+            if isinstance(func.value, ast.Name) and func.value.id == "fetcher":
+                raise AssertionError(f"{path.name}:{node.lineno} calls fetcher.{func.attr}")
 
 
 def test_bars_are_asked_for_under_the_ticker_of_the_day():

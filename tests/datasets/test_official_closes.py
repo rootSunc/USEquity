@@ -96,3 +96,37 @@ def test_without_an_auction_the_listing_venues_official_close_and_no_other():
         DAY,
     )
     assert picked(found) == {"RSPS": (32.59, "official_close", "P")}
+
+
+def test_a_session_replays_from_saved_pages_and_keeps_prints_unarchived():
+    """Two pages, in the multi-symbol trades shape from Alpaca's API description.
+
+    The numbers are invented. Trades are not kept in the raw archive, so this
+    is not a copy of one. A trade whose conditions are only tape and a blank
+    is not a closing print.
+    """
+    from pathlib import Path
+
+    from equitylake_core.source import ReplayFetcher
+
+    from usequity.datasets.official_closes import fetch_session
+    from usequity.datasets.official_closes.alpaca import ClosingPrints
+    from usequity.datasets.official_closes.source import WINDOW
+
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "alpaca"
+    gaps = pl.DataFrame({"period": [DAY.isoformat()] * 2, "entity": ["BBB", "AAA"]})
+    source = ClosingPrints(CLOSE, CLOSE + WINDOW)
+    planned = source.plan(gaps)
+    assert len(planned) == 1 and planned[0].archive is False
+    replay = ReplayFetcher(
+        {
+            planned[0].key: [(fixtures / "trades_page.json").read_bytes()],
+            f"{planned[0].key}#2": [(fixtures / "trades_page_2.json").read_bytes()],
+        }
+    )
+    found = fetch_session(replay, DAY, CLOSE, ["BBB", "AAA"], {"AAA": "XNYS", "BBB": "XNAS"})
+    assert picked(found) == {
+        "AAA": (10.75, "closing_auction", "N"),
+        "BBB": (20.0, "official_close", "Q"),
+    }
+    assert replay.requests == {"alpaca": 2}

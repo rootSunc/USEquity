@@ -39,7 +39,7 @@ def no_failed_steps(monkeypatch, request):
     """
     import sys
 
-    import usequity.update as module
+    import usequity.steps.run as module
 
     real = module.update
     allowed = request.node.get_closest_marker("failing_step") is not None

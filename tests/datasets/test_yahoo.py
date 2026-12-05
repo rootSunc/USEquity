@@ -15,7 +15,7 @@ from usequity import REGISTRY, USLake
 from usequity.datasets.daily_bars.yahoo import GUESSED, parse_chart
 from usequity.market import ROLES
 from usequity.roles import resolve
-from usequity.update import backfill, replace_sources, update
+from usequity.steps.run import backfill, replace_sources, update
 
 
 def _stamp(day: date) -> int:
@@ -90,6 +90,33 @@ def test_split_adjusted_prices_and_dividends_are_restored():
     split = actions.filter(pl.col("action") == "split").row(0, named=True)
     assert (split["split_from"], split["split_to"], split["kind"]) == (1.0, 4.0, "split")
     assert actions.filter(pl.col("action") == "dividend")["cash"].to_list() == [0.96]
+
+
+def test_one_chart_request_carries_bars_and_actions():
+    from equitylake_core.source import gather
+
+    from usequity.datasets.daily_bars.yahoo import YahooChart, split_chart
+
+    body = chart(
+        [(D1, 400.0), (D2, 404.0), (D3, 101.0)], splits=[(D3, 4, 1)], dividends=[(D2, 0.96)]
+    )
+    market = Chart({"BRK-B": body, "GONE": Response(404, b"{}")})
+    gaps = pl.DataFrame({"period": ["2026-06-03", "2026-06-03"], "entity": ["BRK.B", "GONE"]})
+    gathered = gather(
+        market.fetcher(),
+        YahooChart({"BRK.B": D1, "GONE": D1}, D3, actions=True),
+        gaps,
+    )
+    assert [symbol for symbol, _period in market.asked] == ["BRK-B", "GONE"]
+    assert [exc.status for exc in gathered.failed] == [404]
+    bars, actions = split_chart(gathered.rows)
+    direct_bars, direct_actions = parse_chart(body, "BRK.B")
+    assert bars.select("date", "symbol", "close", "volume", "flags").rows() == (
+        direct_bars.select("date", "symbol", "close", "volume", "flags").rows()
+    )
+    assert actions.select("ex_date", "symbol", "action", "kind", "cash").rows() == (
+        direct_actions.select("ex_date", "symbol", "action", "kind", "cash").rows()
+    )
 
 
 def test_rows_before_a_recent_odd_ratio_event_are_flagged():

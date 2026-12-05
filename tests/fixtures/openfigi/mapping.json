@@ -1,0 +1,21 @@
+[
+  {
+    "data": [
+      {
+        "name": "GLOBAL EAGLE ENTMT",
+        "shareClassFIGI": "BBG9",
+        "compositeFIGI": "C9",
+        "figi": "BBG9FIGI00001",
+        "ticker": "ENT",
+        "exchCode": "US",
+        "marketSector": "Equity",
+        "securityType": "Common Stock",
+        "securityType2": "Common Stock",
+        "securityDescription": "ENT"
+      }
+    ]
+  },
+  {
+    "warning": "No identifier found."
+  }
+]

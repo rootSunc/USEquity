@@ -17,7 +17,7 @@ from usequity.datasets import fundamentals
 from usequity.datasets.filings import sec as filings_sec
 from usequity.datasets.financial_facts import sec as facts_sec
 from usequity.sources import sec
-from usequity.update import update
+from usequity.steps.run import update
 
 CIK = "0000320193"
 OTHER = "0000789019"
@@ -302,7 +302,7 @@ def lake(tmp_path):
 def test_a_fill_then_a_day_brings_everything_up_to_date(lake, monkeypatch):
     edgar = Edgar()
     monkeypatch.setattr(sec, "download", edgar.download)
-    monkeypatch.setattr("usequity.sec.BY_ISSUER", 0)  # one issuer, read from the bulk files
+    monkeypatch.setattr("usequity.steps.sec.BY_ISSUER", 0)  # one issuer, read from the bulk files
     fetcher = edgar.fetcher(lake.root)
     update(lake, now=datetime(2025, 11, 4, 12, tzinfo=UTC), fetcher=fetcher, identity=False)
     # Only followed issuers: Apple is on SEC's ticker list, the other CIK is not.
@@ -343,9 +343,9 @@ def test_without_a_contact_sec_is_not_asked(lake):
 
 
 def test_filings_fill_without_the_facts_role_and_facts_catch_up_when_enabled(lake):
-    from usequity import sec as sec_lake
     from usequity.market import ROLES
     from usequity.roles import resolve
+    from usequity.steps import sec as sec_lake
 
     edgar = Edgar()
     moment = datetime(2025, 11, 4, 12, tzinfo=UTC)
@@ -414,7 +414,7 @@ class Days(Edgar):
 
 
 def test_a_day_that_cannot_be_finished_is_where_the_next_run_starts(lake):
-    from usequity import sec as sec_lake
+    from usequity.steps import sec as sec_lake
 
     _indexed_lake(lake, date(2025, 10, 30))
     edgar = Days(
@@ -433,7 +433,7 @@ def test_a_day_that_cannot_be_finished_is_where_the_next_run_starts(lake):
 
 
 def test_a_derivation_failure_keeps_the_facts_and_index_day_unpublished(lake, monkeypatch):
-    from usequity import sec as sec_lake
+    from usequity.steps import sec as sec_lake
 
     day = date(2025, 11, 3)
     previous = date(2025, 11, 2)
@@ -457,7 +457,7 @@ def test_a_derivation_failure_keeps_the_facts_and_index_day_unpublished(lake, mo
 
 
 def test_an_index_not_out_yet_is_not_taken_for_a_holiday(lake):
-    from usequity import sec as sec_lake
+    from usequity.steps import sec as sec_lake
 
     _indexed_lake(lake, date(2025, 11, 2))
     edgar = Days({date(2025, 11, 3): Response(403, b"")})
@@ -472,7 +472,7 @@ def test_an_index_not_out_yet_is_not_taken_for_a_holiday(lake):
 
 
 def test_a_missing_index_on_a_federal_holiday_can_be_closed(lake):
-    from usequity import sec as sec_lake
+    from usequity.steps import sec as sec_lake
 
     holiday = date(2025, 11, 11)
     edgar = Days({holiday: Response(403, b"")})

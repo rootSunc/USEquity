@@ -1,0 +1,24 @@
+{
+  "cik": "0000320193",
+  "name": "Example Inc.",
+  "entityType": "operating",
+  "sic": "3571",
+  "fiscalYearEnd": "0927",
+  "tickers": ["EX"],
+  "exchanges": ["Nasdaq"],
+  "filings": {
+    "recent": {
+      "accessionNumber": ["A-K"],
+      "form": ["10-K"],
+      "filingDate": ["2025-10-31"],
+      "acceptanceDateTime": ["2025-10-31T13:05:15.000Z"],
+      "reportDate": [""],
+      "items": [""],
+      "primaryDocument": ["doc.htm"],
+      "isXBRL": [1],
+      "isInlineXBRL": [0],
+      "size": [1000]
+    },
+    "files": [{"name": "CIK0000320193-submissions-001.json"}]
+  }
+}

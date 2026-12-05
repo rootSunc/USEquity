@@ -34,6 +34,20 @@ FACT_SCHEMA = {
 }
 
 
+class CompanyFacts:
+    """Company facts for each CIK. A 404 is an issuer with no XBRL, not a failed build."""
+
+    def __init__(self, ciks: list[str]):
+        self.ciks = list(ciks)
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        del gaps
+        return [companyfacts_request(cik) for cik in self.ciks]
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        return parse_companyfacts(body)
+
+
 def parse_companyfacts(body: bytes) -> pl.DataFrame:
     """One row per fact per filing that reported it.
 

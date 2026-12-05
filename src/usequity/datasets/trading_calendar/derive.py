@@ -1,25 +1,25 @@
+"""Rows of the trading calendar. The step chooses which sessions; this only tables them."""
+
 from __future__ import annotations
 
-from datetime import date
+from collections.abc import Sequence
 
 import polars as pl
 
-from usequity.calendar import FIRST_DAY, sessions
 
+def rows(sessions: Sequence[object]) -> pl.DataFrame:
+    """One row per session: ``date``, ``open_at``, ``close_at``, ``early_close``.
 
-def derive(today: date) -> pl.DataFrame:
-    """Every session from 2016 through the end of the year after *today*.
-
-    Holidays are computed, so the far end is known a year ahead; a closure
-    declared at short notice reaches the lake with the release that lists it.
+    Each session has ``day``, ``open_at``, ``close_at`` and ``early_close``,
+    as :class:`usequity.calendar.Session` does. This module does not ask the
+    calendar which days those are.
     """
-    found = sessions(FIRST_DAY, date(today.year + 1, 12, 31))
     return pl.DataFrame(
         {
-            "date": [session.day for session in found],
-            "open_at": [session.open_at for session in found],
-            "close_at": [session.close_at for session in found],
-            "early_close": [session.early_close for session in found],
+            "date": [session.day for session in sessions],
+            "open_at": [session.open_at for session in sessions],
+            "close_at": [session.close_at for session in sessions],
+            "early_close": [session.early_close for session in sessions],
         },
         schema={
             "date": pl.Date,

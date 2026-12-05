@@ -1,0 +1,7 @@
+Description: Daily Index of EDGAR Dissemination Feed by Form Type
+
+Form Type   Company Name                                                  CIK         Date Filed  File Name
+---------------------------------------------------------------------------------------------------------------------------------------------
+10-Q             Example Inc.                                                  320193      20251103    edgar/data/320193/A-Q4.txt
+SCHEDULE 13G/A   Example Inc.                                                  320193      20251103    edgar/data/320193/A-13G.txt
+4                Someone Else                                                  1234567     20251103    edgar/data/1234567/X-4.txt

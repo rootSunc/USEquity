@@ -1,0 +1,12 @@
+{
+  "accessionNumber": ["A-OLD"],
+  "form": ["10-K"],
+  "filingDate": ["2010-10-27"],
+  "acceptanceDateTime": ["2010-10-27T13:05:15.000Z"],
+  "reportDate": [""],
+  "items": [""],
+  "primaryDocument": ["old.htm"],
+  "isXBRL": [1],
+  "isInlineXBRL": [0],
+  "size": [500]
+}

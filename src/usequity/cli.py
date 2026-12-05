@@ -27,7 +27,7 @@ from usequity import (
 from usequity.datasets.daily_bars import coverage as bar_coverage
 from usequity.market import VENDORS
 from usequity.roles import primary
-from usequity.update import (
+from usequity.steps.run import (
     Report,
     backfill,
     fetch_official_closes,

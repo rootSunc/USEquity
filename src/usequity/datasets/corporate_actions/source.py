@@ -19,14 +19,14 @@ from collections.abc import Callable
 from datetime import date, timedelta
 
 import polars as pl
-from equitylake_core.source import Fetcher
+from equitylake_core.source import Fetcher, gather
 
-from usequity.datasets.corporate_actions.alpaca import parse_spin_offs, spin_offs_request
+from usequity.datasets.corporate_actions.alpaca import SpinOffs, parse_spin_offs
 from usequity.datasets.corporate_actions.massive import (
-    dividends_request,
+    Dividends,
+    Splits,
     parse_dividends,
     parse_splits,
-    splits_request,
 )
 from usequity.sources import alpaca, massive
 
@@ -92,14 +92,17 @@ def tickers_on(history: pl.DataFrame, events: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _pages(fetcher: Fetcher, request, parse, progress: Callable[[str], None], label: str):
-    frames = []
-    for number, (_, body) in enumerate(fetcher.pages(request, massive.next_page), 1):
-        page = parse(body)
-        frames.append(page)
-        last = page["ex_date"].max() if page.height else None
-        progress(f"{label} page {number}: {page.height} rows, through {last}")
-    return pl.concat(frames) if frames else parse(b"{}")
+def _gathered(fetcher: Fetcher, source) -> pl.DataFrame:
+    """The rows ``gather`` parsed. A failed page fails the whole window."""
+    gaps = pl.DataFrame({"period": ["write"], "entity": [""]})
+    gathered = gather(fetcher, source, gaps)
+    if gathered.failed:
+        raise gathered.failed[0]
+    return gathered.rows
+
+
+def _or_empty(rows: pl.DataFrame, parse) -> pl.DataFrame:
+    return parse(b"{}") if rows.is_empty() else rows
 
 
 def _splits(page: pl.DataFrame) -> pl.DataFrame:
@@ -210,23 +213,14 @@ def fetch(
     if spin_offs:
         start = max(since or SPIN_OFF_FLOOR, SPIN_OFF_FLOOR)
         end = date.today() + timedelta(days=90)
-        spins = [
-            parse_spin_offs(body)
-            for _, body in fetcher.pages(spin_offs_request(start, end), alpaca.next_page)
-        ]
-        frames.append(_spin_offs(pl.concat(spins)))
+        spun = _or_empty(_gathered(fetcher, SpinOffs(start, end)), parse_spin_offs)
+        frames.append(_spin_offs(spun))
         progress(f"spin-offs: {frames[-1].height} from Alpaca")
     massive_events = pl.concat(
         [
-            _splits(_pages(fetcher, splits_request(since), parse_splits, progress, "splits")),
+            _splits(_or_empty(_gathered(fetcher, Splits(since, progress)), parse_splits)),
             _dividends(
-                _pages(
-                    fetcher,
-                    dividends_request(dividend_since),
-                    parse_dividends,
-                    progress,
-                    "dividends",
-                )
+                _or_empty(_gathered(fetcher, Dividends(dividend_since, progress)), parse_dividends)
             ),
         ]
     )

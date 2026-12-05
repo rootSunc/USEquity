@@ -6,10 +6,10 @@ from datetime import date
 
 import polars as pl
 from equitylake_core.raw import RawArchive
-from equitylake_core.source import Fetcher, FetchError
+from equitylake_core.source import Fetcher, FetchError, gather
 
-from usequity.datasets.daily_bars.alpaca import BARS_SCHEMA, bars_requests, parse_bars
-from usequity.datasets.daily_bars.massive import grouped_request, parse_grouped
+from usequity.datasets.daily_bars.alpaca import BARS_SCHEMA, AlpacaBars
+from usequity.datasets.daily_bars.massive import GroupedDaily, grouped_request
 from usequity.sources import alpaca, massive
 from usequity.symbols import plain
 
@@ -56,6 +56,13 @@ class SessionBars:
     notes: list[str]
 
 
+def _gaps(period: str, entities: Sequence[str]) -> pl.DataFrame:
+    return pl.DataFrame(
+        {"period": [period] * len(entities), "entity": list(entities)},
+        schema={"period": pl.String, "entity": pl.String},
+    )
+
+
 def fetch_day(
     fetcher: Fetcher,
     day: date,
@@ -65,7 +72,12 @@ def fetch_day(
     verify: bool,
     retry: set[str] | None,
 ) -> SessionBars:
-    """Fetch a session from Alpaca, using Massive as evidence of which symbols traded."""
+    """One session from Alpaca, with Massive as evidence of which symbols traded.
+
+    Massive is a :class:`GroupedDaily` gather, or the archived answer when this
+    session is already a symbol gap. Alpaca is an :class:`AlpacaBars` gather of
+    the symbols still owed. A price the two disagree on is flagged, not changed.
+    """
     notes: list[str] = []
     reference = None
     expected = retry
@@ -74,19 +86,18 @@ def fetch_day(
         if isinstance(fetcher.archive, RawArchive):
             found = fetcher.archive.latest(massive.NAME, request.key)
             if found is not None:
-                reference = parse_grouped(found)
+                reference = GroupedDaily().parse(request, found)
                 # A gap is owed only while the evidence still says the symbol traded.
                 expected = retry & set(reference["symbol"])
     elif verify:
-        try:
-            reference = parse_grouped(fetcher.fetch(request))
-        except FetchError as exc:
-            notes.append(f"no second source for {day} ({exc})")
+        gathered = gather(fetcher, GroupedDaily(), _gaps(day.isoformat(), [""]))
+        if gathered.failed:
+            notes.append(f"no second source for {day} ({gathered.failed[0]})")
+        elif gathered.rows.is_empty():
+            notes.append(f"no second source for {day} (empty response)")
         else:
-            if not reference.is_empty():
-                expected = {symbol for symbol in reference["symbol"] if plain(symbol)}
-            else:
-                notes.append(f"no second source for {day} (empty response)")
+            reference = gathered.rows
+            expected = {symbol for symbol in reference["symbol"] if plain(symbol)}
     if reference is not None:
         reference = reference.unique("symbol", keep="last")
     if expected is None:
@@ -122,9 +133,12 @@ def fetch_range(fetcher: Fetcher, symbols: Sequence[str], start: date, end: date
 
 
 def _fetch(fetcher: Fetcher, symbols: Sequence[str], start: date, end: date) -> pl.DataFrame:
-    pages = [
-        parse_bars(body)
-        for request in bars_requests(symbols, start, end)
-        for _, body in fetcher.pages(request, alpaca.next_page)
-    ]
-    return pl.concat(pages) if pages else pl.DataFrame(schema=BARS_SCHEMA)
+    """Bars of *symbols* over *start*..*end*. A failed page fails the whole ask."""
+    gathered = gather(
+        fetcher, AlpacaBars(start, end), _gaps(start.isoformat(), sorted(set(symbols)))
+    )
+    if gathered.failed:
+        raise gathered.failed[0]
+    if gathered.rows.is_empty():
+        return pl.DataFrame(schema=BARS_SCHEMA)
+    return gathered.rows

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date
 
 import polars as pl
 from equitylake_core.source import Request
 
-from usequity.datasets.issuers.sec import parse_issuer
+from usequity.datasets.issuers.sec import ISSUER_FIELDS, parse_issuer
 from usequity.sources.sec import ARCHIVES, DATA, NAME, cik10
 
 
@@ -95,6 +96,99 @@ def parse_filings(cik: str, block: dict) -> pl.DataFrame:
         (pl.col("is_inline_xbrl") == 1).alias("is_inline_xbrl"),
         "size",
     ).cast(FILING_SCHEMA)
+
+
+class DailyIndex:
+    """One day's EDGAR form index."""
+
+    def __init__(self, day: date):
+        self.day = day
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        del gaps
+        return [daily_index_request(self.day)]
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        rows = parse_daily_index(body)
+        schema = {"form": pl.String, "cik": pl.String, "accession": pl.String}
+        if not rows:
+            return pl.DataFrame(schema=schema)
+        return pl.DataFrame(rows, schema=schema, orient="row")
+
+
+class Submissions:
+    """The current submissions file of each CIK. Older files are named, not fetched."""
+
+    def __init__(self, ciks: list[str]):
+        self.ciks = list(ciks)
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        del gaps
+        return [replace(submissions_request(cik), cells=(("write", cik),)) for cik in self.ciks]
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        return submissions_frame(body)
+
+
+class OlderFilings:
+    """A further submissions file named by a current answer."""
+
+    def __init__(self, names: list[str]):
+        self.names = list(names)
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        del gaps
+        return [submissions_page_request(name) for name in self.names]
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        name = request.key.split("/", 1)[1]
+        return parse_filings(name[3:13], json.loads(body))
+
+
+def submissions_frame(body: bytes) -> pl.DataFrame:
+    """Filings and one issuer row from a submissions answer.
+
+    The issuer row carries ``older_files``, the further files this answer names.
+    Those are fetched separately: this body is not archived, so nothing else
+    can read them back out of it.
+    """
+    issuer, filings, older = parse_submissions(body)
+    header = {
+        "row_kind": ["issuer"],
+        "cik": [issuer["cik"]],
+        "older_files": [older],
+        "tickers": [issuer["tickers"]],
+        "exchanges": [issuer["exchanges"]],
+    }
+    for column in ISSUER_FIELDS:
+        header[column] = [issuer[column]]
+    issuer_row = pl.DataFrame(header)
+    if filings.is_empty():
+        return issuer_row
+    return pl.concat(
+        [filings.with_columns(pl.lit("filing").alias("row_kind")), issuer_row],
+        how="diagonal_relaxed",
+    )
+
+
+def split_submissions(frame: pl.DataFrame) -> tuple[list[dict], pl.DataFrame, list[str]]:
+    """Issuer rows, filing rows, and the names of older filing files."""
+    empty = pl.DataFrame(schema=FILING_SCHEMA)
+    if frame.is_empty() or "row_kind" not in frame.columns:
+        return [], empty, []
+    filings = frame.filter(pl.col("row_kind") == "filing")
+    filed = empty if filings.is_empty() else filings.select(list(FILING_SCHEMA))
+    issuers: list[dict] = []
+    older: list[str] = []
+    keys = ("cik", *ISSUER_FIELDS, "tickers", "exchanges")
+    for row in frame.filter(pl.col("row_kind") == "issuer").iter_rows(named=True):
+        issuers.append({key: row.get(key) for key in keys})
+        for name in row.get("older_files") or []:
+            older.append(name)
+        # A null list column arrives as None; an empty one as [].
+        issuers[-1]["tickers"] = issuers[-1]["tickers"] or []
+        issuers[-1]["exchanges"] = issuers[-1]["exchanges"] or []
+    return issuers, filed, older
 
 
 def parse_submissions(body: bytes) -> tuple[dict, pl.DataFrame, list[str]]:

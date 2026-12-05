@@ -1,0 +1,24 @@
+{
+  "cik": 320193,
+  "entityName": "Example Inc.",
+  "facts": {
+    "us-gaap": {
+      "Revenues": {
+        "units": {
+          "USD": [
+            {
+              "start": "2024-09-29",
+              "end": "2024-12-28",
+              "val": 100,
+              "accn": "A-Q1",
+              "fy": 2025,
+              "fp": "Q1",
+              "form": "10-Q",
+              "filed": "2025-01-31"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
