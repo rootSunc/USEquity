@@ -9,11 +9,13 @@ from datetime import UTC, date, datetime, time
 from pathlib import Path
 
 from equitylake_core.catalog import CatalogError
+from equitylake_core.lock import LockTimeout, lake_lock
 
 from usequity import (
     REGISTRY,
     USLake,
     __version__,
+    access,
     config,
     health,
     lake_root,
@@ -22,6 +24,7 @@ from usequity import (
     retention,
     schedule,
 )
+from usequity.datasets.daily_bars import coverage as bar_coverage
 from usequity.market import VENDORS
 from usequity.roles import primary
 from usequity.update import (
@@ -76,7 +79,7 @@ def _config(args: argparse.Namespace) -> int:
     print(f"lake         {root}" + ("" if root.is_dir() else "  (not made yet)"))
     print(f"settings     {lake_file}" + ("" if lake_file.is_file() else "  (none)"))
     print(f"credentials  {credentials}" + ("" if credentials.is_file() else "  (none)"))
-    for state in config.source_states(root):
+    for state in access.source_states(root):
         print(f"source       {state.name}: {'used' if state.used else 'not used'}, {state.reason}")
     if config.LEGACY_SOURCES.is_file():
         print(
@@ -88,7 +91,7 @@ def _config(args: argparse.Namespace) -> int:
 def _sources(args: argparse.Namespace) -> int:
     root = lake_root(args.root)
     print("vendors")
-    for state in config.source_states(root):
+    for state in access.source_states(root):
         info = VENDORS[state.name]
         terms = ("official" if info.official else "unofficial") + (
             ", may be passed on" if info.redistributable else ", not to be passed on"
@@ -97,7 +100,7 @@ def _sources(args: argparse.Namespace) -> int:
         print(f"  {'':<9} {info.title}; {terms}; free plan: {info.limits}")
     print()
     print("roles")
-    for item in config.assignments(root):
+    for item in access.assignments(root):
         filled = item.source or "-"
         print(f"  {item.dataset:<18} {item.use.role:<11} {filled:<9} {item.use.gives}")
         if item.source is None and item.reason.startswith("no use without"):
@@ -135,7 +138,7 @@ def _update(args: argparse.Namespace) -> int:
 def _run_update(lake, args: argparse.Namespace):
     since = date.fromisoformat(args.since) if args.since else None
     fetcher = fetcher_for(lake)
-    roles = config.assignments(lake.root)
+    roles = access.assignments(lake.root)
     if args.actions and primary(roles, "corporate_actions") is None:
         raise ValueError("no source can fill corporate_actions: see `usequity sources`")
     return update(
@@ -179,46 +182,63 @@ def _print_report(report) -> int:
 def _backfill(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
     fetcher = fetcher_for(lake)
-    roles = config.assignments(lake.root)
+    roles = access.assignments(lake.root)
     if fetcher is None or primary(roles, "daily_bars") is None:
         raise ValueError("no source can fill daily_bars: see `usequity sources`")
+    start = date.fromisoformat(args.start)
+    end = date.fromisoformat(args.end) if args.end else None
+    if end is not None and end < start:
+        raise ValueError("--end must be on or after --start")
     if args.replace:
         report = replace_sources(
             lake,
             fetcher,
             roles,
-            date.fromisoformat(args.start),
+            start,
+            end,
             progress=lambda line: print(line, flush=True),
         )
+        if report.failures or report.missing:
+            print("source replacement was not published", file=sys.stderr)
         return _print_report(report)
     if primary(roles, "daily_bars") != "alpaca":
         raise ValueError("backfill by month needs Alpaca; a watchlist lake fills with `update`")
     if args.official_closes:
+        if primary(roles, "official_closes") != "alpaca":
+            raise ValueError("official close backfill needs its Alpaca source enabled")
         report = Report()
-        sessions = fetch_official_closes(
-            lake,
-            fetcher,
-            report,
-            date.fromisoformat(args.start),
-            date.fromisoformat(args.end) if args.end else None,
-            progress=lambda line: print(line, flush=True),
-        )
+        with lake_lock(lake.root):
+            stored = stored_sources(lake, "daily_bars")
+            if stored and stored != {"alpaca"}:
+                raise ValueError("official close backfill needs daily bars sourced from Alpaca")
+            sessions = fetch_official_closes(
+                lake,
+                fetcher,
+                report,
+                start,
+                end,
+                progress=lambda line: print(line, flush=True),
+            )
         print(f"{sessions:,} session(s) of official closes fetched")
         return _print_report(report)
     report = backfill(
         lake,
         fetcher,
-        date.fromisoformat(args.start),
-        date.fromisoformat(args.end) if args.end else None,
+        start,
+        end,
         uncovered=args.uncovered,
+        roles=roles,
         progress=lambda line: print(line, flush=True),
     )
+    if report.failures:
+        return _print_report(report)
     for note in report.notes:
         print(note)
     rows = sum(commit.rows.get("daily_bars", 0) for commit in report.commits)
-    print(f"{len(report.commits)} month(s) written, {rows:,} rows in them")
+    writes = sum("daily_bars" in commit.rows for commit in report.commits)
+    print(f"{writes} daily bar write(s), {rows:,} rows in their partitions")
     if report.missing:
-        print(f"{len(report.missing)} session(s) still without bars")
+        print(f"{len(report.missing)} session(s) still owe bars")
         return 2
     return 0
 
@@ -236,13 +256,22 @@ def _clean(args: argparse.Namespace) -> int:
 
 def _repair(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
-    done = repair.daily_bars(lake)
+    done = repair.daily_bars(lake, coverage_only=args.coverage_only)
     for symbol, rows in sorted(done.removed.items()):
         print(f"daily_bars: removed {rows:,} row(s) of {symbol} (not a security)")
-    print(
-        f"daily_bars: divergence replayed over {done.reflagged_sessions} session(s) of archived "
-        f"answers; flagged rows {done.flags_before:,} -> {done.flags_after:,}"
-    )
+    if args.coverage_only:
+        print(f"daily_bars: checked coverage against {done.checked_sessions} archived session(s)")
+    else:
+        print(
+            f"daily_bars: divergence replayed over {done.reflagged_sessions} session(s) of archived "
+            f"answers; flagged rows {done.flags_before:,} -> {done.flags_after:,}"
+        )
+    if done.missing:
+        print(
+            f"daily_bars: {sum(done.missing.values()):,} symbol-day gap(s) "
+            f"in {len(done.missing):,} session(s), "
+            f"{min(done.missing)} to {max(done.missing)}"
+        )
     print(f"snapshot {done.commit.snapshot}" if done.commit else "nothing changed")
     return 0
 
@@ -282,6 +311,8 @@ def _coverage_note(spec, cells) -> str:
         return f"current ({cells.cells['period'].max()})" if counts["covered"] else "-"
     owed = sum(counts[state] for state in ("covered", "empty", "gap"))
     note = f"{counts['covered']:,}/{owed:,} {spec.coverage.grain}s"
+    if counts["empty"]:
+        note += f"; {counts['empty']:,} checked empty"
     if counts["gap"]:
         gaps = [cell.period for cell in cells.gaps()]
         shown = ", ".join(gaps[-3:])
@@ -292,9 +323,10 @@ def _coverage_note(spec, cells) -> str:
 def _status(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
     found = health.coverage(lake)
-    roles = config.assignments(lake.root)
+    roles = access.assignments(lake.root)
     filled = {item.dataset for item in roles if item.use.role == "primary" and item.source}
     fed = {"symbol_history": "securities", "issuers": "filings"}
+    pending = bar_coverage.pending(lake)
     print(f"{lake.root}  snapshot {lake.snapshot()}")
     print(f"{'dataset':<20}{'rows':>13}{'files':>7}  {'first':<12}{'last':<12}coverage")
     for item in lake.summary():
@@ -306,6 +338,13 @@ def _status(args: argparse.Namespace) -> int:
             note = "no source (see `usequity sources`)"
         if item.dataset == "daily_bars" and "yahoo" in stored_sources(lake, "daily_bars"):
             note += "; Yahoo watchlist, under today's tickers"
+        if item.dataset == "daily_bars" and pending:
+            missing = sum(map(len, pending.values()))
+            unverified = sum(not symbols for symbols in pending.values())
+            if missing:
+                note += f"; {missing:,} evidenced symbol-day gap(s)"
+            if unverified:
+                note += f"; {unverified:,} awaiting market discovery"
         print(
             f"{item.dataset:<20}{item.rows:>13,}{item.files:>7}  "
             f"{item.first or '-':<12}{item.last or '-':<12}{note}"
@@ -332,8 +371,9 @@ def _load(args: argparse.Namespace) -> int:
         end=args.end,
         columns=args.columns.split(",") if args.columns else None,
         snapshot=args.snapshot,
-        **({"symbols": args.symbols.split(","), "as_of": args.as_of} if args.symbols else {}),
-        **({"adjust": args.adjust} if args.adjust else {}),
+        symbols=args.symbols.split(",") if args.symbols else None,
+        as_of=args.as_of,
+        adjust=args.adjust,
     )
     if args.out is None:
         print(frame)
@@ -390,22 +430,22 @@ def parser() -> argparse.ArgumentParser:
         "--start", required=True, help="first date, YYYY-MM-DD (bars exist from 2016)"
     )
     fill.add_argument("--end", help="last date, YYYY-MM-DD (default: today)")
-    fill.add_argument(
+    mode = fill.add_mutually_exclusive_group()
+    mode.add_argument(
         "--uncovered",
         action="store_true",
         help="on sessions that already have bars, fetch tickers no identity interval covers",
     )
-    fill.add_argument(
+    mode.add_argument(
         "--official-closes",
         action="store_true",
         help="fetch the official close of every session from --start that has bars and none yet "
         "(a month per snapshot; can stop and run again)",
     )
-    fill.add_argument(
+    mode.add_argument(
         "--replace",
         action="store_true",
-        help="empty bars and corporate actions that came from another source, and fill them "
-        "again from the one this lake now uses",
+        help="stage the new source for the requested dates, then publish the replacement together",
     )
     fill.set_defaults(run=_backfill)
     commands.add_parser("status", help="what each dataset holds").set_defaults(run=_status)
@@ -415,9 +455,13 @@ def parser() -> argparse.ArgumentParser:
     cleaning.add_argument("--keep-days", type=int, default=retention.KEEP_DAYS)
     cleaning.add_argument("--dry-run", action="store_true")
     cleaning.set_defaults(run=_clean)
-    commands.add_parser(
+    repairing = commands.add_parser(
         "repair", help="apply today's rules to stored rows (test issues, divergence flags)"
-    ).set_defaults(run=_repair)
+    )
+    repairing.add_argument(
+        "--coverage-only", action="store_true", help="record gaps from archived market responses"
+    )
+    repairing.set_defaults(run=_repair)
     planned = commands.add_parser("schedule", help="run `update` every day (macOS, Linux)")
     planned.add_argument("action", choices=["install", "status", "remove"])
     planned.add_argument(
@@ -439,7 +483,9 @@ def parser() -> argparse.ArgumentParser:
     load.add_argument(
         "--symbols", help="comma-separated tickers; each names a security through all its tickers"
     )
-    load.add_argument("--as-of", help="the day the --symbols tickers are meant on (default: now)")
+    load.add_argument(
+        "--as-of", help="a YYYY-MM-DD date or a timestamp with offset for exact SEC availability"
+    )
     load.add_argument(
         "--adjust", choices=["split", "total_return"], help="restate daily bar prices"
     )
@@ -453,7 +499,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         return args.run(args)
-    except (CatalogError, ValueError, schedule.ScheduleError) as exc:
+    except (CatalogError, LockTimeout, ValueError, schedule.ScheduleError) as exc:
         print(f"usequity: {exc}", file=sys.stderr)
         return 1
 

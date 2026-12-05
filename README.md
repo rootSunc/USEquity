@@ -2,7 +2,7 @@
 
 开源、自托管的美股数据湖，面向个人投资研究。它是 [EquityLake Core](https://github.com/rootSunc/CNEquity/tree/main/src/equitylake_core) 上的美股市场包，与 [CNEquity](https://github.com/rootSunc/CNEquity) 共用同一个引擎。
 
-> 0.2 基于 EquityLake Core，目前有交易日历和全市场日线的日更。
+0.2 基于 EquityLake Core。
 
 ## 原则
 
@@ -20,7 +20,7 @@
 |---|---|---|
 | `trading_calendar` | 交易日、开收盘时间、半日市 | 可用 |
 | `securities`、`symbol_history` | 证券身份，代码在哪段时间指向哪只证券 | 可用；2020 年以前的更名只有部分能接上 |
-| `daily_bars` | 未复权日线 | 日更可用；2016-01-04 起已回补（2,692 万行） |
+| `daily_bars` | 未复权日线 | 日更可用；2016-01-04 起已回补 |
 | `official_closes` | 官方收盘价：上市交易所发布的收盘价，没有时取其收盘集合竞价成交价 | 日更可用；历史回补见下 |
 | `corporate_actions`、`adj_factors` | 拆股、分红、拆分（spin-off）及复权因子 | 可用；读取时 `adjust="split"` 或 `"total_return"` |
 | `issuers`、`filings`、`financial_facts`、`fundamentals` | SEC 发行人、申报（含受理时刻）、XBRL 财务事实、标准化财务科目 | 可用；只需 SEC 联系信息，不需要密钥 |
@@ -29,10 +29,10 @@
 
 ## 安装
 
-需要 Python 3.11 及以上和 [uv](https://docs.astral.sh/uv/)。内核目前随 CNEquity 仓库一起开发，按路径依赖：把 CNEquity 检出到本仓库的相邻目录（`../CNEquity`），然后在本仓库里
+需要 Python 3.11 及以上和 [uv](https://docs.astral.sh/uv/)。在项目根目录安装，uv 会按锁文件从 CNEquity 获取固定提交的 EquityLake Core。
 
 ```sh
-uv sync
+uv sync --locked
 ```
 
 ## 使用
@@ -55,7 +55,7 @@ uv run usequity init --profile demo   # 建在 ~/usequity-demo，约 10 秒；�
 
 演示湖不需要任何密钥：10 只股票 2016 年起的日线、拆股和分红来自 Yahoo（非官方，只用于自选清单），设了 `SEC_USER_AGENT` 的话再加上这几家公司的 SEC 申报和财务。`status` 会注明这样的日线按今天的代码存储：Yahoo 把一只证券的历史都挂在它现在的代码上（`META` 包含它叫 FB 时的行情），也不给已退市的代码，所以它只是演示和自选清单的来源，不是全市场、无幸存者偏差的数据。自选清单在湖的 `lake.toml` 的 `[watchlist] symbols` 下，Yahoo 要在 `[sources.yahoo]` 下写 `enabled = true` 才会使用。
 
-一张表只来自一个来源。填了 Alpaca 密钥后，原来来自 Yahoo 的日线不会和 Alpaca 的混在一起：`update` 会提示，`usequity backfill --start 2016-01-01 --replace` 清空后用新来源重新填。
+一张表只来自一个来源。填了 Alpaca 密钥后，`update` 会提示切换来源。`usequity backfill --start 2016-01-01 --replace` 先在临时湖回补指定日期范围的日线和已启用的官方收盘价，再用一次提交替换整张表及相关派生结果。`--end` 可指定日线和收盘价的最后一天。回补失败或覆盖校验不通过时，现有湖仍可读取原来的数据，同一命令可以重跑。
 
 ### 数据源凭证
 
@@ -66,10 +66,13 @@ SEC 的数据不需要密钥，但 SEC 要求每个客户端报上名字和联�
 ```python
 lake.load("fundamentals", symbols=["AAPL"])                      # 每个科目每个期间取最新申报的值
 lake.load("fundamentals", symbols=["AAPL"], as_of="2024-03-01")  # 只用当天已经申报的
+lake.load("fundamentals", symbols=["AAPL"], as_of="2024-05-02T16:00:00-04:00")
 lake.load("financial_facts", symbols=["AAPL"])                   # 原始事实，每份申报各一行
 ```
 
-财务事实只含不带维度的（没有分部、股类拆分），季度值缺失时由累计值相减得到（`derived` 为真）；按 IFRS 申报的外国公司暂不进标准化科目。
+`as_of` 传日期时包含整个申报日。传带时区的时间戳时，`filings`、`financial_facts` 和 `fundamentals` 只使用 EDGAR 在该时刻或之前受理的申报；没有受理时间的事实无法进入精确时点查询。季度差分按受理时间选择较早的累计值。CLI 的 `load --as-of` 同样接受日期和时间戳。
+
+财务事实只含不带维度的（没有分部、股类拆分）。标准化科目只使用报告期在申报日或之前结束的事实。季度值缺失时由累计值相减得到（`derived` 为真）。按 IFRS 申报的外国公司暂不进标准化科目。
 
 每个数据集有一个主源，另有可选的核对源或补充源。`usequity sources` 列出每个角色由谁来填、空着的角色意味着少了什么，例如没有 Massive 密钥时日线照常日更，但每天只问上一个交易日的代码、不做双源核对，身份表和公司行动不再刷新。湖的 `lake.toml` 可以指定或空出某个角色（`[datasets.daily_bars]` 下写 `verify = false`）。
 
@@ -78,6 +81,8 @@ lake.load("financial_facts", symbols=["AAPL"])                   # 原始事实�
 `update` 会补上最近 10 天里缺日线的交易日（`--since 2026-10-01` 可以看得更远，Massive 免费层只有近两年）。一个交易日约 10 个请求；每个来源的原始响应都保存在湖目录的 `raw/` 下。两个来源的开高低收不一致的行带 `cross_source_divergence` 标记，存的是 Alpaca 的值。
 
 `usequity backfill --start 2016-01-01` 按月补没有日线的交易日，每个月问身份表里的全部代码。`--uncovered` 则只补已经有日线的交易日里、身份区间覆盖不到的代码（代码被后来的证券复用时，前任的行情在这里）。
+
+`update` 和 `backfill` 都会重试已登记的日线缺口。Massive 有成交记录、Alpaca 缺少对应日线时，已有行情照常保存，`status` 会显示缺口，重试时只向 Alpaca 请求缺失代码。可用 `usequity repair --coverage-only` 从既有 Massive 归档登记历史缺口。缺少归档对照的历史日期仍按是否有日线记录统计。
 
 ```python
 from usequity import open_lake
@@ -121,8 +126,9 @@ OpenFIGI 不要密钥也能用，但每分钟只答 25 个请求、每个 10 个
 ## 开发
 
 ```sh
-uv run ruff check src tests && uv run ruff format --check src tests
-uv run pytest
+sh scripts/check.sh
 ```
 
-一个数据集一个目录（`src/usequity/datasets/<名>/`）：`spec.py` 声明列、主键、分区和硬性检查，其余文件说明数据从哪来。新增数据集不需要改引擎。
+本地与 CI 共用同一检查脚本，覆盖锁文件、Ruff、临时湖的 CLI 流程和 pytest。首次准备环境时先运行 `uv sync --locked`，并在临时湖执行一次 `usequity init` 以缓存 DuckDB 扩展。检查流程使用本地缓存和测试数据，无需供应商凭证。
+
+`src/usequity/datasets/` 定义表结构、覆盖要求和派生规则，`sources/` 负责供应商接口和原始响应解析。`market.py` 集中注册数据集和来源角色，`update.py` 编排日更与回补，`open_lake()` 是 Python 读取入口。新增数据集时在 `market.py` 注册，并将需要自动刷新的任务接入更新流程。

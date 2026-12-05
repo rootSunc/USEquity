@@ -45,17 +45,13 @@ def plan(
 ) -> tuple[list[int], set[int]]:
     """Every snapshot, and the ones to keep."""
     moment = now or datetime.now(UTC)
+    if keep_days < 0:
+        raise ValueError("keep_days must be nonnegative")
     with lake.catalog() as catalog:
         rows = catalog.execute(
             "SELECT snapshot_id, epoch_us(snapshot_time) FROM ducklake_snapshots('lake')"
         ).fetchall()
-        latest = (
-            catalog.execute(
-                "SELECT dataset, max(snapshot_id) FROM _revisions GROUP BY dataset"
-            ).fetchall()
-            if catalog.has_table("_revisions")
-            else []
-        )
+    latest = {entry["dataset"]: entry["snapshot"] for entry in lake.revisions()}
     every = sorted(int(snapshot) for snapshot, _ in rows)
     since = moment - timedelta(days=keep_days)
     recent = {
@@ -63,7 +59,7 @@ def plan(
         for snapshot, micros in rows
         if datetime.fromtimestamp(micros / 1e6, UTC) >= since
     }
-    keep = recent | {int(snapshot) for _, snapshot in latest} | ({every[-1]} if every else set())
+    keep = recent | set(latest.values()) | ({every[-1]} if every else set())
     return every, keep
 
 
@@ -75,20 +71,21 @@ def apply(
     dry_run: bool = False,
     now: datetime | None = None,
 ) -> Retention:
-    every, keep = plan(lake, keep_days=keep_days, now=now)
-    expire = [snapshot for snapshot in every if snapshot not in keep]
     if dry_run:
-        return Retention(len(every), len(keep), len(expire), 0, 0, "dry run")
+        every, keep = plan(lake, keep_days=keep_days, now=now)
+        return Retention(len(every), len(keep), len(set(every) - keep), 0, 0, "dry run")
     try:
         # No commit while snapshots expire, and no reader while files go.
         # lake_lock, not a plain file lock: the writable catalog takes it again
         # in this thread, and only lake_lock lets the same thread hold it twice.
         with lake_lock(lake.root, timeout=0), lake_files(lake.root, shared=False, timeout=0):
+            every, keep = plan(lake, keep_days=keep_days, now=now)
             with lake.catalog(read_only=False) as catalog:
-                expired, locked = catalog.expire_snapshots(expire)
+                expired, locked = catalog.expire_snapshots(sorted(set(every) - keep))
                 files = catalog.cleanup_old_files(grace_hours=grace_hours)
                 orphans = catalog.delete_orphaned_files(grace_hours=grace_hours)
     except LockTimeout:
+        every, _ = plan(lake, keep_days=keep_days, now=now)
         return Retention(len(every), len(every), 0, 0, 0, "the lake is being written or read")
     skipped = "a reader pinned some snapshots" if locked else None
     return Retention(len(every), len(every) - expired, expired, files, orphans, skipped)

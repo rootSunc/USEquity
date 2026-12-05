@@ -162,11 +162,9 @@ def derive(
     # to restate (mutual funds, OTC lines and preferreds pay most of the dividends).
     held = set(bars["symbol"].unique().to_list())
     if history is not None and not history.is_empty():
-        ids = history.filter(pl.col("symbol").is_in(list(held)))["security_id"].unique()
+        ids = history.filter(pl.col("symbol").is_in(list(held)))["security_id"].unique().to_list()
         held |= set(history.filter(pl.col("security_id").is_in(ids))["symbol"].to_list())
     actions = actions.filter(pl.col("symbol").is_in(sorted(held)))
-    if actions.is_empty():
-        return empty
     if actions.is_empty():
         return empty
     if history is None:

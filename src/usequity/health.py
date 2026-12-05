@@ -17,8 +17,8 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
-from equitylake_core.coverage import label
-from equitylake_core.lake import Lake
+from equitylake_core.coverage import attempted, label
+from equitylake_core.lake import Commit, Lake
 from equitylake_core.plan import Plan, Scope, plan
 
 from usequity.market import LakeCalendar
@@ -28,6 +28,19 @@ RUNS = Path("logs") / "runs.jsonl"
 SETTLE = timedelta(minutes=30)
 #: How far back a due check looks; a refreshed dataset owes only its latest cell anyway.
 RECENT = timedelta(days=21)
+
+
+@dataclass
+class Report:
+    """What an update did."""
+
+    commits: list[Commit] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    #: Sessions that still owe bars or official closes after the update.
+    missing: list[date] = field(default_factory=list)
+    #: Steps that failed, each with its traceback; the other steps still ran.
+    failures: list[str] = field(default_factory=list)
+    requests: dict[str, int] = field(default_factory=dict)
 
 
 def final_session(lake: Lake, now: datetime) -> date | None:
@@ -64,15 +77,14 @@ def due(lake: Lake, dataset: str, now: datetime) -> bool:
 
 def refreshed_on(lake: Lake, dataset: str) -> date | None:
     """The last day *dataset* was refreshed: written, or asked for and found unchanged."""
-    from equitylake_core import coverage as cov
-
+    revisions = lake.revisions(dataset)
+    moments = [revisions[-1]["committed_at"]] if revisions else []
     with lake.catalog() as catalog:
-        moments = [cov.refreshed(catalog, dataset, revisions="_revisions")]
-        attempts = cov.attempted(catalog, dataset)
-    if not attempts.is_empty():
-        moments.append(attempts["at"].max())
-    found = [moment for moment in moments if moment is not None]
-    return max(found).date() if found else None
+        tried = attempted(catalog, dataset)
+    confirmed = tried.filter(pl.col("outcome") != "partial")["at"].max()
+    if confirmed is not None:
+        moments.append(confirmed)
+    return max(moments).date() if moments else None
 
 
 def refreshed_label(day: date) -> str:

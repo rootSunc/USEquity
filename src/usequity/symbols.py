@@ -21,11 +21,11 @@ import re
 
 _PLAIN = re.compile(r"^[A-Z]+(\.[A-Z])?$")
 
-#: Every symbol Nasdaq Trader's traded-symbol directory flagged as a test issue on 2026-11-17.
+#: Test issues from the Nasdaq Trader directory and CTA's dedicated test symbols.
 TEST_ISSUES = frozenset(
     "ATEST ATEST.A ATEST.B ATEST.C CBO CBX CTEST CTEST.E CTEST.G CTEST.L CTEST.O CTEST.S "
     "CTEST.V IGZ MTEST NTEST NTEST.A NTEST.B NTEST.C PTEST ZAZZT ZBZX ZBZZT ZCZZT ZEXIT "
-    "ZIEXT ZJZZT ZTEST ZVV ZVZZT ZWZZT ZXIET ZXYZ.A ZXZZT ZZZTA ZZZTE ZZZTT ZZZTX".split()
+    "ZIEXT ZJZZT ZTEST ZTST ZVV ZVZZT ZWZZT ZXIET ZXYZ.A ZXZZT ZZZTA ZZZTE ZZZTT ZZZTX".split()
 )
 #: The exchanges' test naming: NYSE's ATEST/CTEST/MTEST/NTEST/PTEST families with any
 #: class, Nasdaq's Z?ZZT and ZZZT? series.

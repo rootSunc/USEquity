@@ -16,11 +16,15 @@ snapshot, and only if something changed.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 
 import polars as pl
 from equitylake_core.lake import Commit, Lake
+from equitylake_core.lock import lake_lock
 from equitylake_core.raw import RawArchive
 
+from usequity.datasets.daily_bars import coverage
+from usequity.datasets.daily_bars.massive import parse_grouped
 from usequity.datasets.daily_bars.source import DIVERGENCE, flags_against
 from usequity.sources import alpaca, massive
 from usequity.symbols import plain
@@ -33,40 +37,86 @@ class Repair:
     reflagged_sessions: int = 0
     flags_before: int = 0
     flags_after: int = 0
+    missing: dict[date, int] = field(default_factory=dict)
+    checked_sessions: int = 0
 
 
-def daily_bars(lake: Lake) -> Repair:
+def daily_bars(lake: Lake, *, coverage_only: bool = False) -> Repair:
+    with lake_lock(lake.root):
+        return _repair(lake, coverage_only)
+
+
+def _repair(lake: Lake, coverage_only: bool) -> Repair:
     found = Repair()
-    bars = Lake.load(lake, "daily_bars")
-    if bars.is_empty():
-        return found
-    kept = bars.filter(pl.col("symbol").map_elements(plain, return_dtype=pl.Boolean))
-    gone = bars.filter(~pl.col("symbol").map_elements(plain, return_dtype=pl.Boolean))
-    found.removed = dict(gone.group_by("symbol").len().iter_rows())
-    found.flags_before = kept.filter(pl.col("flags").list.contains(DIVERGENCE)).height
     archive = RawArchive(lake.root / "raw")
-    answers: dict[str, dict] = {}
+    answers: dict[date, dict] = {}
     for entry in archive.entries(massive.NAME):
         if entry["key"].startswith("grouped/") and entry["status"] == 200:
-            answers[entry["key"].split("/", 1)[1]] = entry  # the latest answer for the day wins
+            answers[date.fromisoformat(entry["key"].split("/", 1)[1])] = entry
+    if coverage_only:
+        if not answers:
+            return found
+        bars = Lake.load(
+            lake,
+            "daily_bars",
+            start=min(answers),
+            end=max(answers),
+            columns=["date", "symbol", "source"],
+        )
+    else:
+        bars = Lake.load(lake, "daily_bars")
+    if bars.is_empty():
+        return found
+    allowed = pl.col("symbol").map_elements(plain, return_dtype=pl.Boolean)
+    kept = bars.filter(allowed)
+    if not coverage_only:
+        found.removed = dict(bars.filter(~allowed).group_by("symbol").len().iter_rows())
+        found.flags_before = kept.filter(pl.col("flags").list.contains(DIVERGENCE)).height
     references = []
     for day, entry in answers.items():
-        rows = massive.parse_grouped(archive.body(massive.NAME, entry))
-        references.append(rows.with_columns(date=pl.lit(day).str.to_date()))
+        rows = parse_grouped(archive.body(massive.NAME, entry))
+        references.append(rows.with_columns(date=pl.lit(day)))
+    changes: dict[date, set[str] | None] = {}
+    prior = coverage.pending(lake)
     if references:
         reference = pl.concat(references).unique(["date", "symbol"], keep="last")
-        replay = (pl.col("source") == alpaca.NAME) & pl.col("date").is_in(
-            reference["date"].unique()
+        dates = reference["date"].unique().to_list()
+        replay = (pl.col("source") == alpaca.NAME) & pl.col("date").is_in(dates)
+        stored = coverage.symbols_by_day(kept.filter(replay).select("date", "symbol"))
+        expected = coverage.symbols_by_day(
+            reference.filter(pl.col("symbol").map_elements(plain, return_dtype=pl.Boolean))
         )
-        joined = kept.join(reference, on=["date", "symbol"], how="left", suffix="_reference")
-        recomputed = flags_against(joined, reference)
-        others = pl.col("flags").list.set_difference(pl.lit([DIVERGENCE]))
-        kept = joined.with_columns(
-            flags=pl.when(replay).then(others.list.concat(recomputed)).otherwise(pl.col("flags"))
-        ).select(bars.columns)
-        found.reflagged_sessions = reference["date"].n_unique()
-    found.flags_after = kept.filter(pl.col("flags").list.contains(DIVERGENCE)).height
+        days = expected.keys() & stored.keys()
+        found.checked_sessions = len(days)
+        for day in sorted(days):
+            missing = (expected[day] | {s for s in prior.get(day, ()) if plain(s)}) - stored[day]
+            changes[day] = missing or None
+            if missing:
+                found.missing[day] = len(missing)
+        if not coverage_only:
+            joined = kept.join(
+                reference,
+                on=["date", "symbol"],
+                how="left",
+                suffix="_reference",
+                maintain_order="left",
+            )
+            recomputed = flags_against()
+            others = pl.col("flags").list.set_difference(pl.lit([DIVERGENCE]))
+            kept = joined.with_columns(
+                flags=pl.when(replay)
+                .then(others.list.concat(recomputed))
+                .otherwise(pl.col("flags"))
+            ).select(bars.columns)
+            found.reflagged_sessions = reference["date"].n_unique()
+    if not coverage_only:
+        found.flags_after = kept.filter(pl.col("flags").list.contains(DIVERGENCE)).height
     with lake.write("repair-daily-bars") as write:
-        write.replace("daily_bars", kept)
+        if not coverage_only and (
+            found.removed or not kept["flags"].equals(bars["flags"], null_equal=True)
+        ):
+            write.replace("daily_bars", kept)
+        for day, missing in changes.items():
+            coverage.record(write, day, prior.get(day), missing)
         found.commit = write.commit(message="daily_bars: today's rules on stored rows")
     return found

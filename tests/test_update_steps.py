@@ -141,3 +141,22 @@ def test_a_dividend_declared_years_ahead_does_not_move_the_refresh_window(lake):
     since = url.split("ex_dividend_date.gte=")[1][:10]
     # Two weeks before the last refresh (the seed, just now), not before 2030.
     assert since < "2030"
+
+
+def test_an_update_rebuilds_factors_after_a_previous_bar_write(lake):
+    with lake.write("backfilled-prices") as write:
+        write.put(
+            "daily_bars",
+            pl.DataFrame(
+                {
+                    "symbol": ["AAA", "AAA"],
+                    "date": [date(2026, 10, 30), date(2026, 11, 2)],
+                    "close": [10.0, 9.5],
+                }
+            ),
+        )
+        write.commit()
+    first = update(lake, now=NOW)
+    assert not first.failures
+    assert lake.load("adj_factors")["dividend_factor"].to_list() == pytest.approx([0.95])
+    assert not update(lake, now=NOW).commits

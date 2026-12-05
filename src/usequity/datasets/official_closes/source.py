@@ -34,7 +34,12 @@ from datetime import date, datetime, timedelta
 import polars as pl
 from equitylake_core.source import Fetcher
 
-from usequity.sources import alpaca
+from usequity.datasets.official_closes.alpaca import (
+    PRINTS_SCHEMA,
+    parse_closing_prints,
+    trades_requests,
+)
+from usequity.sources.alpaca import next_page
 
 WINDOW = timedelta(minutes=5)
 #: The venue codes of a listing exchange (Nasdaq's moved from T to Q in the data).
@@ -118,11 +123,11 @@ def fetch_session(
 
     def prints(wanted: Sequence[str], start: datetime, end: datetime) -> pl.DataFrame:
         pages = [
-            alpaca.parse_closing_prints(body)
-            for request in alpaca.trades_requests(wanted, start, end)
-            for _, body in fetcher.pages(request, alpaca.next_page)
+            parse_closing_prints(body)
+            for request in trades_requests(wanted, start, end)
+            for _, body in fetcher.pages(request, next_page)
         ]
-        return pl.concat(pages) if pages else pl.DataFrame(schema=alpaca.PRINTS_SCHEMA)
+        return pl.concat(pages) if pages else pl.DataFrame(schema=PRINTS_SCHEMA)
 
     return select(prints(symbols, close_at, close_at + WINDOW), listing, day)
 

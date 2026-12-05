@@ -21,19 +21,24 @@ still follows today's listed companies.
 from __future__ import annotations
 
 import json
-import shutil
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import polars as pl
-from equitylake_core.coverage import label
+from equitylake_core.coverage import attempted, label
 from equitylake_core.lake import Commit, Lake
+from equitylake_core.lock import lake_lock
 from equitylake_core.source import Fetcher, FetchError
 
+from usequity.calendar import edgar_open
 from usequity.datasets import fundamentals
+from usequity.datasets.filings import sec as filings_sec
+from usequity.datasets.financial_facts import sec as facts_sec
+from usequity.datasets.issuers import sec as issuers_sec
 from usequity.sources import sec
 
 #: When EDGAR has surely published a day's index, counted from that day's start (UTC).
@@ -49,6 +54,7 @@ FACTS_BATCH = 400
 PERIODIC = frozenset(
     {"10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-KT", "10-QT"}
 )
+_BULK_FILL = "bulk-fill"
 
 ISSUER_SCHEMA = {
     "cik": pl.String,
@@ -69,6 +75,47 @@ ISSUER_SCHEMA = {
 class Report:
     commits: list[Commit] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    blocked: str | None = None
+
+
+def sync(
+    lake: Lake,
+    fetcher: Fetcher,
+    ciks: set[str],
+    *,
+    include_facts: bool,
+    force_fill: bool | None,
+    now: datetime,
+    progress: Callable[[str], None],
+) -> Report:
+    """Fill a new or far-behind SEC scope, then process the remaining daily indexes."""
+    last = last_indexed(lake, include_facts=include_facts)
+    today = now.date()
+    behind = last is None or today - last > CATCH_UP
+    report = Report()
+    if force_fill or (force_fill is None and behind):
+        if len(ciks) <= BY_ISSUER:
+            report = fill_issuers(
+                lake, fetcher, ciks, include_facts=include_facts, now=now, progress=progress
+            )
+        else:
+            progress(f"sec: filling from bulk files for {len(ciks):,} issuers")
+            report = fill(lake, fetcher, ciks, include_facts=include_facts, progress=progress)
+        last = last_indexed(lake, include_facts=include_facts)
+    if last is not None:
+        more = refresh(
+            lake,
+            fetcher,
+            ciks,
+            days_to_refresh(last, today),
+            include_facts=include_facts,
+            now=now,
+            progress=progress,
+        )
+        report.commits.extend(more.commits)
+        report.notes.extend(more.notes)
+        report.blocked = more.blocked
+    return report
 
 
 def _issuers(rows: list[dict]) -> pl.DataFrame:
@@ -85,7 +132,7 @@ def followed(lake: Lake, fetcher: Fetcher, watchlist: list[str] | None = None) -
 
     With *watchlist*, only the issuers of those tickers.
     """
-    listed = sec.parse_tickers(fetcher.fetch(sec.tickers_request()))
+    listed = issuers_sec.parse_tickers(fetcher.fetch(issuers_sec.tickers_request()))
     if watchlist is not None:
         wanted = {symbol.replace(".", "-") for symbol in watchlist} | set(watchlist)
         return {cik for cik, ticker, _ in listed if ticker in wanted}
@@ -94,7 +141,7 @@ def followed(lake: Lake, fetcher: Fetcher, watchlist: list[str] | None = None) -
     return ciks | {cik for cik, _, _ in listed}
 
 
-def last_indexed(lake: Lake) -> date | None:
+def last_indexed(lake: Lake, *, include_facts: bool = False) -> date | None:
     """The last disseminated day whose filings are all in the lake.
 
     Each day the daily refresh has gone through (and each day a fill
@@ -102,22 +149,34 @@ def last_indexed(lake: Lake) -> date | None:
     date. A lake filled before days were recorded falls back to the day
     before its last stored filing.
     """
-    from equitylake_core import coverage
-
     with lake.catalog() as catalog:
-        attempts = coverage.attempted(catalog, "filings")
+        attempts = attempted(catalog, "filings")
+        facts = attempted(catalog, "financial_facts") if include_facts else None
+    if attempts.filter((pl.col("period") == _BULK_FILL) & (pl.col("outcome") == "partial")).height:
+        return None
+    filed_through = _last_indexed(lake, "filings", attempts)
+    if facts is None:
+        return filed_through
+    facts_through = _last_indexed(lake, "financial_facts", facts)
+    return min(filed_through, facts_through) if filed_through and facts_through else None
+
+
+def _last_indexed(lake: Lake, dataset: str, attempts: pl.DataFrame) -> date | None:
     days = attempts.filter(
         (pl.col("outcome") == "complete") & pl.col("period").str.contains(r"^\d{4}-\d{2}-\d{2}$")
     )["period"]
     if days.len():
         return date.fromisoformat(days.max())
-    last = last_filed(lake)
+    last = last_filed(lake, dataset)
     return None if last is None else last - timedelta(days=1)
 
 
-def _done(write, day: date) -> None:
+def _done(write, day: date, include_facts: bool) -> None:
     """Record that every filing disseminated on *day* is in the lake."""
-    for dataset in ("issuers", "filings", "financial_facts"):
+    datasets = (
+        ("issuers", "filings", "financial_facts") if include_facts else ("issuers", "filings")
+    )
+    for dataset in datasets:
         write.complete(dataset, [label("day", day)])
 
 
@@ -126,39 +185,46 @@ def fill_issuers(
     fetcher: Fetcher,
     ciks: set[str],
     *,
+    include_facts: bool = True,
     now: datetime | None = None,
     progress: Callable[[str], None] = lambda _line: None,
 ) -> Report:
     """Fill the SEC datasets for a few issuers by asking for each, instead of the bulk files."""
     report = Report()
     wanted = sorted(ciks)
-    answers = fetcher.fetch_all([sec.submissions_request(cik) for cik in wanted])
+    answers = fetcher.fetch_all([filings_sec.submissions_request(cik) for cik in wanted])
     issuer_rows: list[dict] = []
     filings: list[pl.DataFrame] = []
     older: list[str] = []
-    for cik, answer in zip(wanted, answers, strict=True):
+    for answer in answers:
         if isinstance(answer, FetchError):
-            report.notes.append(f"sec {cik}: no submissions ({answer})")
-            continue
-        issuer, rows, pages = sec.parse_submissions(answer)
+            raise answer
+        issuer, rows, pages = filings_sec.parse_submissions(answer)
         issuer_rows.append(issuer)
         filings.append(rows)
         older.extend(pages)
     for name, answer in zip(
-        older, fetcher.fetch_all([sec.submissions_page_request(n) for n in older]), strict=True
+        older,
+        fetcher.fetch_all([filings_sec.submissions_page_request(n) for n in older]),
+        strict=True,
     ):
-        if isinstance(answer, bytes):
-            filings.append(sec.parse_filings(name[3:13], json.loads(answer)))
+        if isinstance(answer, FetchError):
+            raise answer
+        filings.append(filings_sec.parse_filings(name[3:13], json.loads(answer)))
     facts = []
-    for answer in fetcher.fetch_all([sec.companyfacts_request(cik) for cik in wanted]):
+    requests = [facts_sec.companyfacts_request(cik) for cik in wanted] if include_facts else []
+    for answer in fetcher.fetch_all(requests):
         if isinstance(answer, bytes):
-            facts.append(sec.parse_companyfacts(answer))
-    found = _sourced(facts, sec.FACT_SCHEMA)
+            facts.append(facts_sec.parse_companyfacts(answer))
+        elif answer.status != 404:
+            raise answer
+    found = _sourced(facts, facts_sec.FACT_SCHEMA)
     derived = fundamentals.derive(found.filter(pl.col("concept").is_in(fundamentals.concepts())))
     puts = {
         "issuers": _issuers(issuer_rows),
-        "filings": _sourced(filings, sec.FILING_SCHEMA),
+        "filings": _sourced(filings, filings_sec.FILING_SCHEMA),
         "financial_facts": found,
+        "fundamentals": derived,
     }
     today = (now or datetime.now(UTC)).date()
     # Each issuer's answer is current, so every day before today is in.
@@ -168,11 +234,7 @@ def fill_issuers(
         puts,
         "sec (by issuer)",
         indexed=today - timedelta(days=1),
-    )
-    if commit is not None:
-        report.commits.append(commit)
-    commit = _write(
-        lake, f"sec-fundamentals-{today:%Y%m%d}", {"fundamentals": derived}, "fundamentals"
+        include_facts=include_facts,
     )
     if commit is not None:
         report.commits.append(commit)
@@ -180,9 +242,9 @@ def fill_issuers(
     return report
 
 
-def last_filed(lake: Lake) -> date | None:
+def last_filed(lake: Lake, dataset: str = "filings") -> date | None:
     """The latest day a stored filing was filed on, or ``None``."""
-    frame = Lake.load(lake, "filings", columns=["filed"])
+    frame = Lake.load(lake, dataset, columns=["filed"])
     return frame["filed"].max() if frame.height else None
 
 
@@ -193,27 +255,34 @@ def _write(
     message: str,
     *,
     indexed: date | None = None,
+    include_facts: bool = True,
 ) -> Commit | None:
     """Write *puts*; with *indexed*, record that day's filings as all in, even if nothing changed."""
     with lake.write(run) as write:
         for dataset, frame in puts.items():
             if frame.height:
-                write.put(dataset, frame)
+                accepted = write.put(dataset, frame)
+                if accepted != frame.height and accepted != frame.unique().height:
+                    raise ValueError(
+                        f"SEC {dataset} contains rejected rows; {run} was not committed"
+                    )
         if indexed is not None:
-            _done(write, indexed)
+            _done(write, indexed, include_facts)
         return write.commit(message=message)
 
 
-def _derive_for(lake: Lake, ciks: Iterable[str]) -> pl.DataFrame:
-    wanted = sorted(set(ciks))
-    if not wanted:
-        return pl.DataFrame(schema=fundamentals.derive(pl.DataFrame()).schema)
-    facts = Lake.load(
+def _derive_for(lake: Lake, fresh: pl.DataFrame) -> pl.DataFrame:
+    concepts = fundamentals.concepts()
+    history = Lake.load(
         lake,
         "financial_facts",
-        where=pl.col("cik").is_in(wanted) & pl.col("concept").is_in(fundamentals.concepts()),
+        where=pl.col("cik").is_in(fresh["cik"].unique().to_list())
+        & pl.col("concept").is_in(concepts),
     )
-    return fundamentals.derive(facts)
+    key = list(lake.registry["financial_facts"].key)
+    relevant = fresh.filter(pl.col("concept").is_in(concepts))
+    combined = pl.concat([history.join(relevant.select(key), on=key, how="anti"), relevant])
+    return fundamentals.derive(combined)
 
 
 def fill(
@@ -221,6 +290,7 @@ def fill(
     fetcher: Fetcher,
     ciks: set[str],
     *,
+    include_facts: bool = True,
     progress: Callable[[str], None] = lambda _line: None,
     download: Callable[..., int] | None = None,
 ) -> Report:
@@ -234,19 +304,26 @@ def fill(
     download = download or sec.download
     report = Report()
     policy = fetcher.policies[sec.NAME]
-    staging = lake.root / "staging" / "sec"
-    if staging.exists():
-        shutil.rmtree(staging)
-    for name, url in (
-        ("submissions.zip", sec.BULK_SUBMISSIONS_URL),
-        ("companyfacts.zip", sec.BULK_FACTS_URL),
-    ):
-        progress(f"sec: downloading {name}")
-        size = download(policy, url, staging / name)
-        progress(f"sec: {name} {size / 1e9:.2f} GB")
-    try:
+    parent = lake.root / "staging"
+    parent.mkdir(exist_ok=True)
+    with TemporaryDirectory(prefix="sec-", dir=parent) as temp:
+        staging = Path(temp)
+        with lake.write("sec-fill-start") as write:
+            write.partial("filings", [_BULK_FILL])
+            commit = write.commit(message="sec bulk fill in progress")
+        if commit is not None:
+            report.commits.append(commit)
+        downloads = [("submissions.zip", sec.BULK_SUBMISSIONS_URL)]
+        if include_facts:
+            downloads.append(("companyfacts.zip", sec.BULK_FACTS_URL))
+        for name, url in downloads:
+            progress(f"sec: downloading {name}")
+            size = download(policy, url, staging / name)
+            progress(f"sec: {name} {size / 1e9:.2f} GB")
+
         issuer_rows = _stage_submissions(staging, ciks, progress)
-        _stage_facts(staging, ciks, progress)
+        if include_facts:
+            _stage_facts(staging, ciks, progress)
         with lake.write("sec-issuers-fill") as write:
             write.replace("issuers", _issuers(issuer_rows))
             commit = write.commit(message="issuers (fill)")
@@ -262,12 +339,11 @@ def fill(
         last = last_filed(lake)
         if last is not None:
             with lake.write("sec-fill-indexed") as write:
-                _done(write, last - timedelta(days=1))
+                _done(write, last - timedelta(days=1), include_facts)
+                write.complete("filings", [_BULK_FILL])
                 commit = write.commit(message="sec fill: days covered")
             if commit is not None:
                 report.commits.append(commit)
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
     return report
 
 
@@ -278,18 +354,20 @@ def _stage_submissions(staging: Path, ciks, progress) -> list[dict]:
     for cik, body in sec.bulk_members(staging / "submissions.zip", ciks, pages=True):
         if cik not in seen:
             if seen and len(seen) % BATCH == 0:
-                _stage(pending, sec.FILING_SCHEMA, staging / f"filings-{len(seen):06d}.parquet")
+                _stage(
+                    pending, filings_sec.FILING_SCHEMA, staging / f"filings-{len(seen):06d}.parquet"
+                )
                 pending = []
                 progress(f"sec: parsed the filings of {len(seen):,} issuers")
             seen.add(cik)
         document = json.loads(body)
         if "filings" in document:
-            issuer, rows, _older = sec.parse_submissions(body)
+            issuer, rows, _older = filings_sec.parse_submissions(body)
             issuer_rows.append(issuer)
         else:
-            rows = sec.parse_filings(cik, document)
+            rows = filings_sec.parse_filings(cik, document)
         pending.append(rows)
-    _stage(pending, sec.FILING_SCHEMA, staging / f"filings-{len(seen):06d}.parquet")
+    _stage(pending, filings_sec.FILING_SCHEMA, staging / f"filings-{len(seen):06d}.parquet")
     return issuer_rows
 
 
@@ -299,7 +377,7 @@ def _stage_facts(staging: Path, ciks, progress) -> None:
 
     def flush() -> None:
         nonlocal pending
-        facts = _stage(pending, sec.FACT_SCHEMA, staging / f"facts-{count:06d}.parquet")
+        facts = _stage(pending, facts_sec.FACT_SCHEMA, staging / f"facts-{count:06d}.parquet")
         # Every fact of an issuer is in one batch, so its fundamentals can be derived here.
         derived = fundamentals.derive(
             facts.filter(pl.col("concept").is_in(fundamentals.concepts()))
@@ -309,7 +387,7 @@ def _stage_facts(staging: Path, ciks, progress) -> None:
         pending = []
 
     for _cik, body in sec.bulk_members(staging / "companyfacts.zip", ciks):
-        pending.append(sec.parse_companyfacts(body))
+        pending.append(facts_sec.parse_companyfacts(body))
         count += 1
         if count % FACTS_BATCH == 0:
             flush()
@@ -346,6 +424,7 @@ def refresh(
     ciks: set[str],
     days: Iterable[date],
     *,
+    include_facts: bool = True,
     now: datetime | None = None,
     progress: Callable[[str], None] = lambda _line: None,
 ) -> Report:
@@ -353,39 +432,41 @@ def refresh(
 
     A day is recorded as done only when everything it needs was fetched and
     written; the first day that cannot be finished stops the run, so the next
-    one starts there. EDGAR publishes a day's index at about 03:00 UTC the
-    next day: a missing index is a weekend or holiday only once that is
-    ``INDEX_READY`` behind; before, it is not out yet.
+    one starts there. A missing index counts as empty only after the
+    publication window and only on a known EDGAR closure.
     """
     moment = now or datetime.now(UTC)
     report = Report()
     for day in days:
         began = time.monotonic()
-        request = sec.daily_index_request(day)
+        request = filings_sec.daily_index_request(day)
         try:
             body = fetcher.fetch(request)
         except FetchError as exc:
             published = datetime.combine(day, datetime.min.time(), UTC) + INDEX_READY
-            if exc.status in (403, 404) and moment >= published:
+            if exc.status in (403, 404) and moment >= published and not edgar_open(day):
                 # No filings disseminated that day (a weekend or a holiday).
                 with lake.write(f"sec-{day:%Y%m%d}") as write:
-                    _done(write, day)
+                    _done(write, day, include_facts)
                     write.commit(message=f"sec {day}: no index")
                 continue
-            if exc.status in (403, 404):
+            if exc.status in (403, 404) and moment < published:
                 report.notes.append(f"sec {day}: index not published yet")
             else:
-                report.notes.append(f"sec {day}: no daily index ({exc})")
+                report.blocked = f"sec {day}: no daily index ({exc}); the date remains open"
+                report.notes.append(report.blocked)
             break
-        lines = [line for line in sec.parse_daily_index(body) if line[1] in ciks]
+        lines = [line for line in filings_sec.parse_daily_index(body) if line[1] in ciks]
         filers = sorted({cik for _, cik, _ in lines})
-        periodic = sorted({cik for form, cik, _ in lines if form in PERIODIC})
+        periodic = (
+            sorted({cik for form, cik, _ in lines if form in PERIODIC}) if include_facts else []
+        )
         issuer_rows: list[dict] = []
         filing_frames: list[pl.DataFrame] = []
         fact_frames: list[pl.DataFrame] = []
         answers = fetcher.fetch_all(
-            [sec.submissions_request(cik) for cik in filers]
-            + [sec.companyfacts_request(cik) for cik in periodic]
+            [filings_sec.submissions_request(cik) for cik in filers]
+            + [facts_sec.companyfacts_request(cik) for cik in periodic]
         )
         # A periodic report filed without XBRL has no facts to answer with.
         failed = [
@@ -394,35 +475,38 @@ def refresh(
             if isinstance(answer, FetchError) and not (i >= len(filers) and answer.status == 404)
         ]
         if failed:
-            report.notes.append(
+            report.blocked = (
                 f"sec {day}: stopped ({len(failed)} request(s) failed, first: {failed[0]}); "
                 "the day is asked for again next time"
             )
+            report.notes.append(report.blocked)
             break
         for answer in answers[: len(filers)]:
-            issuer, rows, _older = sec.parse_submissions(answer)
+            issuer, rows, _older = filings_sec.parse_submissions(answer)
             issuer_rows.append(issuer)
             filing_frames.append(rows.filter(pl.col("filed") >= day))
         for answer in answers[len(filers) :]:
             if isinstance(answer, bytes):
-                fact_frames.append(sec.parse_companyfacts(answer).filter(pl.col("filed") >= day))
+                fact_frames.append(
+                    facts_sec.parse_companyfacts(answer).filter(pl.col("filed") >= day)
+                )
         fetched = time.monotonic()
-        facts = _sourced(fact_frames, sec.FACT_SCHEMA)
-        filed = _sourced(filing_frames, sec.FILING_SCHEMA)
+        facts = _sourced(fact_frames, facts_sec.FACT_SCHEMA)
+        filed = _sourced(filing_frames, filings_sec.FILING_SCHEMA)
         puts = {"issuers": _issuers(issuer_rows), "filings": filed, "financial_facts": facts}
-        commit = _write(lake, f"sec-{day:%Y%m%d}", puts, f"sec {day}", indexed=day)
-        if commit is not None:
-            report.commits.append(commit)
-        if facts.height:
-            changed = set(facts["cik"].unique().to_list())
+        with lake_lock(lake.root):
+            if facts.height:
+                puts["fundamentals"] = _derive_for(lake, facts)
             commit = _write(
                 lake,
-                f"sec-fundamentals-{day:%Y%m%d}",
-                {"fundamentals": _derive_for(lake, changed)},
-                f"fundamentals {day}",
+                f"sec-{day:%Y%m%d}",
+                puts,
+                f"sec {day}",
+                indexed=day,
+                include_facts=include_facts,
             )
-            if commit is not None:
-                report.commits.append(commit)
+        if commit is not None:
+            report.commits.append(commit)
         progress(
             f"sec {day}: {len(filers):,} issuers filed, {filed.height:,} filings, "
             f"{facts.height:,} facts; asking {fetched - began:.0f} s, "

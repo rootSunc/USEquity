@@ -34,6 +34,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from usequity.symbols import test_issue
+
 FLOOR = date(1970, 1, 1)
 #: A delisting this close to a name change is the name change.
 _SAME_EVENT = timedelta(days=7)
@@ -150,13 +152,19 @@ def build(
     security: each keeps its ticker up to its delisting, and the ticker's
     holder now starts after it.
     """
-    renames = settle_repeats(renames, traded)
+    renames = settle_repeats(
+        [change for change in renames if not (test_issue(change.old) or test_issue(change.new))],
+        traded,
+    )
     current = {
         record.symbol: _Interval(record.symbol, FLOOR, record.delisted, "directory", record)
         for record in tickers
+        if not test_issue(record.symbol)
     }
     extra: dict[str, list[_Interval]] = {}
     for record in sorted(retired, key=lambda item: (item.symbol, item.delisted)):
+        if test_issue(record.symbol):
+            continue
         held = extra.setdefault(record.symbol, [])
         start = held[-1].end + _ONE_DAY if held else FLOOR
         holder = current.get(record.symbol)

@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 import polars as pl
 
 from usequity.datasets.official_closes import select
-from usequity.sources.alpaca import PRINTS_SCHEMA
+from usequity.datasets.official_closes.alpaca import PRINTS_SCHEMA
 
 DAY = date(2026, 11, 13)
 CLOSE = datetime(2026, 11, 13, 21, 0, tzinfo=UTC)

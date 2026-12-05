@@ -1,0 +1,126 @@
+"""SEC submissions and the daily form index: what was filed, and when EDGAR accepted it."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import polars as pl
+from equitylake_core.source import Request
+
+from usequity.datasets.issuers.sec import parse_issuer
+from usequity.sources.sec import ARCHIVES, DATA, NAME, cik10
+
+
+def submissions_request(cik: str) -> Request:
+    # Ten thousand issuers' current view, reproducible from EDGAR: not archived.
+    return Request(NAME, f"submissions/{cik}", f"{DATA}/submissions/CIK{cik}.json", archive=False)
+
+
+def submissions_page_request(name: str) -> Request:
+    """A further file of older filings that a submissions answer names."""
+    return Request(NAME, f"submissions/{name}", f"{DATA}/submissions/{name}", archive=False)
+
+
+def daily_index_request(day: date) -> Request:
+    quarter = (day.month - 1) // 3 + 1
+    return Request(
+        NAME,
+        f"form-index/{day:%Y%m%d}",
+        f"{ARCHIVES}/daily-index/{day.year}/QTR{quarter}/form.{day:%Y%m%d}.idx",
+    )
+
+
+FILING_SCHEMA = {
+    "cik": pl.String,
+    "accession": pl.String,
+    "form": pl.String,
+    "filed": pl.Date,
+    "accepted_at": pl.Datetime("us", "UTC"),
+    "report_date": pl.Date,
+    "items": pl.String,
+    "primary_document": pl.String,
+    "is_xbrl": pl.Boolean,
+    "is_inline_xbrl": pl.Boolean,
+    "size": pl.Int64,
+}
+
+_FILING_FIELDS = {
+    "accession": "accessionNumber",
+    "form": "form",
+    "filed": "filingDate",
+    "accepted_at": "acceptanceDateTime",
+    "report_date": "reportDate",
+    "items": "items",
+    "primary_document": "primaryDocument",
+    "is_xbrl": "isXBRL",
+    "is_inline_xbrl": "isInlineXBRL",
+    "size": "size",
+}
+
+
+def parse_filings(cik: str, block: dict) -> pl.DataFrame:
+    """The filing rows of a submissions ``recent`` block, or of a further file of older ones.
+
+    ``acceptanceDateTime`` is UTC: a 10-K at 13:05:15Z shows as 08:05:15 on
+    the filing's (Eastern) index page.
+    """
+    count = len(block.get("accessionNumber") or [])
+    columns = {
+        column: block.get(field) or [None] * count for column, field in _FILING_FIELDS.items()
+    }
+    frame = pl.DataFrame(
+        {
+            name: pl.Series(
+                values,
+                dtype=pl.Int64 if name in ("is_xbrl", "is_inline_xbrl", "size") else pl.String,
+                strict=False,
+            )
+            for name, values in columns.items()
+        }
+    )
+    empty = lambda column: pl.when(pl.col(column) == "").then(None).otherwise(pl.col(column))  # noqa: E731
+    return frame.select(
+        pl.lit(cik).alias("cik"),
+        "accession",
+        "form",
+        pl.col("filed").str.to_date(),
+        empty("accepted_at")
+        .str.to_datetime("%Y-%m-%dT%H:%M:%S%.fZ", time_unit="us", time_zone="UTC")
+        .alias("accepted_at"),
+        empty("report_date").str.to_date().alias("report_date"),
+        empty("items").alias("items"),
+        empty("primary_document").alias("primary_document"),
+        (pl.col("is_xbrl") == 1).alias("is_xbrl"),
+        (pl.col("is_inline_xbrl") == 1).alias("is_inline_xbrl"),
+        "size",
+    ).cast(FILING_SCHEMA)
+
+
+def parse_submissions(body: bytes) -> tuple[dict, pl.DataFrame, list[str]]:
+    """The issuer, its latest filings, and the names of the files holding older ones."""
+    document = json.loads(body)
+    issuer = parse_issuer(document)
+    filings = document.get("filings") or {}
+    older = [entry["name"] for entry in filings.get("files") or []]
+    return issuer, parse_filings(issuer["cik"], filings.get("recent") or {}), older
+
+
+def parse_daily_index(body: bytes) -> list[tuple[str, str, str]]:
+    """``(form, cik, accession)`` for every line of a daily form index."""
+    lines = body.decode("latin-1").splitlines()
+    try:
+        start = next(i for i, line in enumerate(lines) if line.startswith("-----")) + 1
+    except StopIteration:
+        raise ValueError("EDGAR daily index is missing its header separator") from None
+    found = []
+    for line in lines[start:]:
+        parts = line.split()
+        if len(parts) < 5 or not parts[-1].endswith(".txt"):
+            continue
+        # Form types have spaces in them ("SCHEDULE 13G/A"); the last four
+        # fields are fixed: company name ends before the CIK.
+        form = line[:17].strip()
+        accession = parts[-1].rsplit("/", 1)[-1].removesuffix(".txt")
+        found.append((form, cik10(parts[-3]), accession))
+    return found

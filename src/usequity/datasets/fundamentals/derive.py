@@ -164,12 +164,17 @@ def _between(column: str, bounds: tuple[int, int]) -> pl.Expr:
 
 
 def derive(facts: pl.DataFrame) -> pl.DataFrame:
-    """The ``fundamentals`` rows *facts* (``financial_facts`` rows) support."""
+    """Derive fundamentals, using EDGAR acceptance order when the facts carry it."""
+    available = "accepted_at" if "accepted_at" in facts.columns else "filed"
+    schema = (
+        {**COLUMNS, "accepted_at": facts.schema[available]} if available != "filed" else COLUMNS
+    )
     if facts.is_empty():
-        return pl.DataFrame(schema=COLUMNS)
+        return pl.DataFrame(schema=schema)
+    # XBRL can use the same concepts for projections and future schedules.
     mapped = (
         facts.lazy()
-        .filter(pl.col("taxonomy") == "us-gaap")
+        .filter((pl.col("taxonomy") == "us-gaap") & (pl.col("period_end") <= pl.col("filed")))
         .join(_mapping().lazy(), on=["concept", "unit"], how="inner")
         .filter(
             pl.when(pl.col("kind") == "balance")
@@ -195,14 +200,15 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
         "period_start",
         pl.col("period_end").alias("cut"),
         pl.col("value").alias("before"),
-        pl.col("filed").alias("before_filed"),
+        pl.col(available).alias("before_available"),
+        pl.col("accession").alias("before_accession"),
     )
     pairs = (
         later.join(earlier, on=["cik", "item", "concept", "period_start"], how="inner")
         .with_columns(gap=(pl.col("period_end") - pl.col("cut")).dt.total_days())
-        .filter(_between("gap", QUARTER) & (pl.col("before_filed") <= pl.col("filed")))
-        # The earlier period as known when the later one was filed.
-        .sort("before_filed")
+        .filter(_between("gap", QUARTER) & (pl.col("before_available") <= pl.col(available)))
+        .with_columns(same_filing=pl.col("before_accession") == pl.col("accession"))
+        .sort("before_available", "same_filing", "before_accession", "cut")
         .unique(["cik", "item", "accession", "period_end", "days"], keep="last")
     )
     quarters = pairs.select(
@@ -222,6 +228,7 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
         "fiscal_year",
         "fiscal_period",
         pl.lit(True).alias("derived"),
+        *(("accepted_at",) if available != "filed" else ()),
     )
     # A quarter the same filing reported directly wins over the difference.
     reported = direct.filter(pl.col("period_type") == "quarter").select(
@@ -232,10 +239,10 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
     # cumulative period's difference (a filer whose fiscal year moved can give two).
     return (
         pl.concat(
-            [direct.select(list(COLUMNS)), quarters.sort("days").select(list(COLUMNS))],
+            [direct.select(list(schema)), quarters.sort("days").select(list(schema))],
             how="vertical_relaxed",
         )
-        .cast(COLUMNS)
+        .cast(schema)
         .unique(
             ["cik", "item", "period", "period_type", "accession"],
             keep="first",
@@ -254,8 +261,9 @@ def latest(rows: pl.DataFrame, as_of=None) -> pl.DataFrame:
     """
     if as_of is not None:
         rows = rows.filter(pl.col("filed") <= pl.lit(as_of).cast(pl.Date))
+    available = "accepted_at" if "accepted_at" in rows.columns else "filed"
     return (
-        rows.sort("filed", "accession")
+        rows.sort(available, "accession")
         .unique(["cik", "item", "period", "period_type"], keep="last", maintain_order=False)
         .sort("cik", "item", "period_end", "period_type")
     )

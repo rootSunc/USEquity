@@ -12,10 +12,10 @@ from equitylake_core.extensions import ExtensionUnavailableError
 from equitylake_core.source import Fetcher, Policy, Response
 
 from usequity import REGISTRY, USLake
+from usequity.datasets.daily_bars.yahoo import GUESSED, parse_chart
 from usequity.market import ROLES
 from usequity.roles import resolve
-from usequity.sources import yahoo
-from usequity.update import replace_sources, update
+from usequity.update import backfill, replace_sources, update
 
 
 def _stamp(day: date) -> int:
@@ -80,7 +80,7 @@ def test_split_adjusted_prices_and_dividends_are_restored():
     body = chart(
         [(D1, 400.0), (D2, 404.0), (D3, 101.0)], splits=[(D3, 4, 1)], dividends=[(D2, 0.96)]
     )
-    bars, actions = yahoo.parse_chart(body, "BRK.B")
+    bars, actions = parse_chart(body, "BRK.B")
     assert bars.select("date", "close", "volume").rows() == [
         (D1, 400.0, 1000.0),
         (D2, 404.0, 1000.0),
@@ -99,9 +99,9 @@ def test_rows_before_a_recent_odd_ratio_event_are_flagged():
         long_ago + recent,
         splits=[(D1 - timedelta(days=199), 1250, 1000), (D4, 1081, 1000)],
     )
-    bars, actions = yahoo.parse_chart(body, "GE")
+    bars, actions = parse_chart(body, "GE")
     assert bars["close"].to_list() == [50.0, 40.0, 40.0, 37.0]
-    assert bars["flags"].to_list() == [[yahoo.GUESSED]] * 3 + [[]]
+    assert bars["flags"].to_list() == [[GUESSED]] * 3 + [[]]
     assert set(actions["kind"]) == {"odd_ratio"}
 
 
@@ -115,7 +115,8 @@ class Chart:
         self.asked.append((symbol, parse_qs(path.query)["period1"][0]))
         if symbol not in self.answers:
             return Response(404, b"{}")
-        return Response(200, self.answers[symbol])
+        answer = self.answers[symbol]
+        return answer if isinstance(answer, Response) else Response(200, answer)
 
     def fetcher(self):
         return Fetcher({"yahoo": Policy("yahoo")}, transport=self.transport, sleep=lambda s: None)
@@ -165,9 +166,76 @@ def test_sources_are_not_mixed_until_replaced(lake):
     )
     assert any("not mixed" in note and "daily_bars" in note for note in report.notes)
     assert set(lake.load("daily_bars")["source"]) == {"yahoo"}
-    # Replacing empties the table first; Alpaca then fills it by month (not served here).
+    before = lake.snapshot()
+    ordinary_backfill = backfill(lake, market.fetcher(), D1, now=NOW)
+    assert ordinary_backfill.failures and lake.snapshot() == before
+    # A source that cannot fill the replacement must leave the serving data intact.
     replaced = replace_sources(
         lake, market.fetcher(), alpaca, date(2026, 6, 1), now=NOW, progress=lambda line: None
     )
-    assert lake.load("daily_bars").is_empty()
-    assert replaced.commits
+    assert set(lake.load("daily_bars")["source"]) == {"yahoo"}
+    assert lake.snapshot() == before
+    assert replaced.failures and not replaced.commits
+
+
+def test_a_source_switch_publishes_replacement_rows_together(lake):
+    from equitylake_core.lake import Lake
+
+    market = Chart({"BRK-B": chart([(D1, 400.0), (D2, 404.0)])})
+    update(lake, now=NOW)
+    with lake.write("alpaca") as write:
+        write.put(
+            "daily_bars",
+            pl.DataFrame({"date": [D1], "symbol": ["AAA"], "close": [100.0], "source": ["alpaca"]}),
+        )
+        before = write.commit().snapshot
+    replaced = replace_sources(lake, market.fetcher(), YAHOO, D1, now=NOW)
+    assert not replaced.failures and not replaced.missing and len(replaced.commits) == 1
+    assert Lake.load(lake, "daily_bars", snapshot=before)["symbol"].to_list() == ["AAA"]
+    assert lake.load("daily_bars").select("symbol", "source").rows() == [
+        ("BRK.B", "yahoo"),
+        ("BRK.B", "yahoo"),
+    ]
+
+
+def test_yahoo_switch_rejects_provider_errors_and_incomplete_history_before_retry(lake):
+    update(lake, now=NOW)
+    rows = pl.DataFrame({"date": [D1, D2], "symbol": ["BRK.B", "BRK.B"], "close": [100.0, 101.0]})
+    with lake.write("alpaca") as write:
+        write.put("daily_bars", rows.with_columns(source=pl.lit("alpaca")))
+        before = write.commit().snapshot
+
+    market = Chart({"BRK-B": Response(503, b"{}")})
+    failed = replace_sources(lake, market.fetcher(), YAHOO, D1, D2, now=NOW)
+    assert any("503" in failure for failure in failed.failures)
+    assert not failed.commits and lake.snapshot() == before
+
+    market.answers["BRK-B"] = chart([(D1, 400.0)])
+    partial = replace_sources(lake, market.fetcher(), YAHOO, D1, D2, now=NOW)
+    assert partial.failures == ["Yahoo replacement is missing 1 stored bars: BRK.B"]
+    assert not partial.commits and lake.snapshot() == before
+
+    market.answers["BRK-B"] = chart([(D1, 400.0), (D2, 404.0), (D3, 411.0)])
+    retry = replace_sources(lake, market.fetcher(), YAHOO, D1, D2, now=NOW)
+    assert not retry.failures and len(retry.commits) == 1
+    assert lake.load("daily_bars").select("date", "close").rows() == [(D1, 400.0), (D2, 404.0)]
+
+
+def test_source_switch_checks_that_the_serving_snapshot_has_not_changed(lake):
+    update(lake, now=NOW)
+    bars = pl.DataFrame({"date": [D1], "symbol": ["BRK.B"], "close": [100.0], "source": ["alpaca"]})
+    with lake.write("alpaca") as write:
+        write.put("daily_bars", bars)
+        write.commit()
+
+    def publish_during_staging(_line):
+        with lake.write("another-update") as write:
+            write.put("daily_bars", bars.with_columns(close=pl.lit(102.0)))
+            write.commit()
+
+    market = Chart({"BRK-B": chart([(D1, 400.0)])})
+    with pytest.raises(ValueError, match="lake changed during source replacement"):
+        replace_sources(
+            lake, market.fetcher(), YAHOO, D1, D1, now=NOW, progress=publish_during_staging
+        )
+    assert lake.load("daily_bars").select("source", "close").rows() == [("alpaca", 102.0)]

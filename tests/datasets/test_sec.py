@@ -14,6 +14,8 @@ from equitylake_core.source import Fetcher, Policy, Response
 
 from usequity import REGISTRY, USLake
 from usequity.datasets import fundamentals
+from usequity.datasets.filings import sec as filings_sec
+from usequity.datasets.financial_facts import sec as facts_sec
 from usequity.sources import sec
 from usequity.update import update
 
@@ -109,7 +111,7 @@ SCHEDULE 13G/A   Apple Inc.                                                    3
 
 
 def test_companyfacts_are_one_row_per_fact_per_filing():
-    facts = sec.parse_companyfacts(companyfacts())
+    facts = facts_sec.parse_companyfacts(companyfacts())
     assert facts.height == 9
     balance = facts.filter(pl.col("concept") == "Assets").row(0, named=True)
     assert balance["period_start"] is None and balance["days"] == 0
@@ -120,7 +122,7 @@ def test_companyfacts_are_one_row_per_fact_per_filing():
 
 
 def test_submissions_give_the_issuer_and_utc_acceptance():
-    issuer, filings, older = sec.parse_submissions(submissions(older=("CIK-001.json",)))
+    issuer, filings, older = filings_sec.parse_submissions(submissions(older=("CIK-001.json",)))
     assert issuer["cik"] == CIK and issuer["fiscal_year_end"] == "0927"
     assert older == ["CIK-001.json"]
     row = filings.row(0, named=True)
@@ -129,7 +131,7 @@ def test_submissions_give_the_issuer_and_utc_acceptance():
 
 
 def test_the_daily_index_keeps_forms_with_spaces():
-    assert sec.parse_daily_index(INDEX) == [
+    assert filings_sec.parse_daily_index(INDEX) == [
         ("10-Q", CIK, "A-Q4"),
         ("SCHEDULE 13G/A", CIK, "A-13G"),
         ("4", "0001234567", "X-4"),
@@ -137,7 +139,7 @@ def test_the_daily_index_keeps_forms_with_spaces():
 
 
 def test_quarters_reported_only_cumulatively_are_differenced():
-    rows = fundamentals.derive(sec.parse_companyfacts(companyfacts()))
+    rows = fundamentals.derive(facts_sec.parse_companyfacts(companyfacts()))
     revenue = rows.filter(pl.col("item") == "revenue").sort("period_end", "days")
     quarters = revenue.filter(pl.col("days") < 100)
     assert quarters.select("period_end", "value", "derived").rows() == [
@@ -155,10 +157,77 @@ def test_quarters_reported_only_cumulatively_are_differenced():
 
 def test_a_restated_period_is_known_only_from_its_filing():
     restated = _fact("2024-09-29", "2024-12-28", 105, "A-Q1-2026", "2026-01-30", fy=2026)
-    rows = fundamentals.derive(sec.parse_companyfacts(companyfacts(extra=(restated,))))
+    rows = fundamentals.derive(facts_sec.parse_companyfacts(companyfacts(extra=(restated,))))
     q1 = rows.filter((pl.col("item") == "revenue") & (pl.col("period_end") == date(2024, 12, 28)))
     assert fundamentals.latest(q1, date(2025, 6, 1))["value"].to_list() == [100.0]
     assert fundamentals.latest(q1)["value"].to_list() == [105.0]
+
+
+def test_timestamp_queries_use_acceptance_and_do_not_borrow_a_later_restatement(lake, tmp_path):
+    from usequity.cli import main
+
+    restated = _fact("2024-09-29", "2024-12-28", 110, "A-RESTATED", "2025-05-02")
+    unknown_time = _fact("2024-09-29", "2025-03-29", 250, "A-UNKNOWN", "2025-05-02")
+    _, filings, _ = filings_sec.parse_submissions(
+        submissions(
+            accessions=(
+                ("A-Q1", "10-Q", "2025-01-31"),
+                ("A-Q2", "10-Q", "2025-05-02"),
+                ("A-RESTATED", "10-Q/A", "2025-05-02"),
+            )
+        )
+    )
+    filings = filings.with_columns(
+        pl.when(pl.col("accession") == "A-RESTATED")
+        .then(datetime(2025, 5, 2, 21, tzinfo=UTC))
+        .otherwise(pl.col("accepted_at"))
+        .alias("accepted_at")
+    )
+    facts = facts_sec.parse_companyfacts(companyfacts(extra=(restated, unknown_time)))
+    with lake.write("same-day-vintages") as write:
+        write.put("filings", filings)
+        write.put("financial_facts", facts)
+        write.put("fundamentals", fundamentals.derive(facts))
+        version = write.commit().snapshot
+
+    during = "2025-05-02T16:00:00-04:00"
+    evening = datetime(2025, 5, 2, 21, tzinfo=UTC)
+    assert set(lake.load("filings", as_of=during)["accession"]) == {"A-Q1", "A-Q2"}
+    assert set(lake.load("financial_facts", as_of=during)["accession"]) == {"A-Q1", "A-Q2"}
+    assert "A-RESTATED" in lake.load("financial_facts", as_of=evening)["accession"]
+
+    for cutoff in (during, evening):
+        rows = lake.load(
+            "fundamentals",
+            as_of=cutoff,
+            snapshot=version,
+            start="2025-03-01",
+            end="2025-03-31",
+            columns=["accession", "value"],
+            where=pl.col("item") == "revenue",
+        )
+        assert rows.rows() == [("A-Q2", 90.0)]
+    assert "A-UNKNOWN" in lake.load("financial_facts", as_of="2025-05-02")["accession"]
+    assert lake.load("fundamentals", as_of="2024-01-01T00:00:00Z").is_empty()
+    with pytest.raises(ValueError, match="time zone"):
+        lake.load("filings", as_of="2025-05-02T16:00:00")
+
+    path = tmp_path / "filings.parquet"
+    assert (
+        main(["--root", str(lake.root), "load", "filings", "--as-of", during, "--out", str(path)])
+        == 0
+    )
+    assert set(pl.read_parquet(path)["accession"]) == {"A-Q1", "A-Q2"}
+
+
+def test_reported_future_period_is_not_a_historical_fundamental():
+    future = _fact("2025-09-28", "2025-12-27", 777, "A-FUTURE", "2025-10-31")
+    same_day = _fact("2025-09-28", "2025-12-27", 105, "A-DEC", "2025-12-27")
+    facts = facts_sec.parse_companyfacts(companyfacts(extra=(future, same_day)))
+    assert "A-FUTURE" in facts["accession"]
+    rows = fundamentals.derive(facts)
+    reported = rows.filter(pl.col("period_end") == date(2025, 12, 27))
+    assert reported.select("accession", "value").rows() == [("A-DEC", 105.0)]
 
 
 class Edgar:
@@ -178,6 +247,9 @@ class Edgar:
             return Response(200, json.dumps(body).encode())
         if "form.20251103.idx" in url:
             return Response(200, INDEX)
+        if "form.20251031.idx" in url:
+            row = f"{'10-K':17}Apple Inc.    320193    20251031    edgar/data/320193/A-K.txt\n"
+            return Response(200, INDEX.split(b"10-Q ")[0] + row.encode())
         if "/daily-index/" in url:
             return Response(404, b"")
         if url.endswith(f"submissions/CIK{CIK}.json"):
@@ -188,7 +260,7 @@ class Edgar:
                 ),
             )
         if url.endswith(f"companyfacts/CIK{CIK}.json"):
-            later = _fact("2025-09-28", "2025-12-27", 130, "A-Q4", "2025-11-03", fy=2026)
+            later = _fact("2025-06-29", "2025-09-27", 130, "A-Q4", "2025-11-03", fp="Q4")
             return Response(200, companyfacts(extra=(later,)))
         return Response(404, b"")
 
@@ -247,7 +319,7 @@ def test_a_fill_then_a_day_brings_everything_up_to_date(lake, monkeypatch):
     q = lake.load("fundamentals", symbols=["AAPL"]).filter(
         (pl.col("item") == "revenue") & (pl.col("days") < 100)
     )
-    assert q.sort("period_end")["value"].to_list() == [100.0, 90.0, 110.0, 120.0, 130.0]
+    assert q.sort("period_end")["value"].to_list() == [100.0, 90.0, 110.0, 130.0]
     earlier = lake.load("fundamentals", symbols=["AAPL"], as_of="2025-09-01")
     assert earlier.filter(pl.col("item") == "revenue")["period_end"].max() == date(2025, 6, 28)
     assert lake.load("filings", symbols=["AAPL"], as_of="2025-10-31")[
@@ -268,6 +340,30 @@ def test_without_a_contact_sec_is_not_asked(lake):
         identity=False,
     )
     assert any(note.startswith("filings: no primary source") for note in report.notes)
+
+
+def test_filings_fill_without_the_facts_role_and_facts_catch_up_when_enabled(lake):
+    from usequity import sec as sec_lake
+    from usequity.market import ROLES
+    from usequity.roles import resolve
+
+    edgar = Edgar()
+    moment = datetime(2025, 11, 4, 12, tzinfo=UTC)
+    disabled = {name: "no" for name in ("alpaca", "massive", "yahoo", "openfigi")}
+    roles = resolve(
+        ROLES, {**disabled, "sec": ""}, {"datasets": {"financial_facts": {"primary": False}}}
+    )
+    report = update(lake, now=moment, roles=roles, fetcher=edgar.fetcher(lake.root), identity=False)
+    assert not report.failures
+    assert lake.load("filings").height == 2
+    assert not any("companyfacts/" in url for url in edgar.asked)
+    assert sec_lake.last_indexed(lake) == date(2025, 11, 3)
+    assert sec_lake.last_indexed(lake, include_facts=True) is None
+
+    report = update(lake, now=moment, fetcher=edgar.fetcher(lake.root), identity=False)
+    assert not report.failures
+    assert lake.load("financial_facts").height > 0
+    assert sec_lake.last_indexed(lake, include_facts=True) == date(2025, 11, 3)
 
 
 def test_a_few_issuers_are_filled_by_asking_for_each(lake):
@@ -336,6 +432,30 @@ def test_a_day_that_cannot_be_finished_is_where_the_next_run_starts(lake):
     assert any("2025-11-03" in note for note in report.notes)
 
 
+def test_a_derivation_failure_keeps_the_facts_and_index_day_unpublished(lake, monkeypatch):
+    from usequity import sec as sec_lake
+
+    day = date(2025, 11, 3)
+    previous = date(2025, 11, 2)
+    _indexed_lake(lake, previous)
+    edgar = Edgar()
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("derive failed")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(sec_lake, "_derive_for", fail)
+        with pytest.raises(RuntimeError, match="derive failed"):
+            sec_lake.refresh(lake, edgar.fetcher(lake.root), {CIK}, [day])
+    assert sec_lake.last_indexed(lake) == previous
+    assert lake.load("financial_facts").is_empty()
+
+    report = sec_lake.refresh(lake, edgar.fetcher(lake.root), {CIK}, [day])
+    assert sec_lake.last_indexed(lake) == day
+    assert len(report.commits) == 1
+    assert {"filings", "financial_facts", "fundamentals"} <= report.commits[0].rows.keys()
+
+
 def test_an_index_not_out_yet_is_not_taken_for_a_holiday(lake):
     from usequity import sec as sec_lake
 
@@ -346,12 +466,25 @@ def test_an_index_not_out_yet_is_not_taken_for_a_holiday(lake):
     assert sec_lake.last_indexed(lake) == date(2025, 11, 2)
     assert report.notes == ["sec 2025-11-03: index not published yet"]
     later = datetime(2025, 11, 4, 7, 0, tzinfo=UTC)
-    sec_lake.refresh(lake, edgar.fetcher(lake.root), {CIK}, [date(2025, 11, 3)], now=later)
-    assert sec_lake.last_indexed(lake) == date(2025, 11, 3)
+    report = sec_lake.refresh(lake, edgar.fetcher(lake.root), {CIK}, [date(2025, 11, 3)], now=later)
+    assert "date remains open" in report.blocked
+    assert sec_lake.last_indexed(lake) == date(2025, 11, 2)
+
+
+def test_a_missing_index_on_a_federal_holiday_can_be_closed(lake):
+    from usequity import sec as sec_lake
+
+    holiday = date(2025, 11, 11)
+    edgar = Days({holiday: Response(403, b"")})
+    report = sec_lake.refresh(
+        lake, edgar.fetcher(lake.root), {CIK}, [holiday], now=datetime(2025, 11, 12, 7, tzinfo=UTC)
+    )
+    assert report.blocked is None
+    assert sec_lake.last_indexed(lake) == holiday
 
 
 def test_one_quarter_given_two_ways_is_one_period_and_definitions_never_mix():
-    rows = sec.parse_companyfacts(
+    rows = facts_sec.parse_companyfacts(
         companyfacts(
             extra=(
                 # The same first quarter, its end a day off in a later filing.

@@ -47,18 +47,11 @@ wheels = [
 [[package]]
 name = "equitylake-core"
 version = "0.0.1"
-source = { editable = "../CNEquity/src/equitylake_core" }
+source = { git = "https://github.com/rootSunc/CNEquity.git?subdirectory=src%2Fequitylake_core&rev=55c8d2d416001023932fb369708614e421853806#55c8d2d416001023932fb369708614e421853806" }
 dependencies = [
     { name = "duckdb" },
     { name = "polars" },
     { name = "pyarrow" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "duckdb", specifier = ">=2.0" },
-    { name = "polars", specifier = ">=1.32" },
-    { name = "pyarrow", specifier = ">=15.0" },
 ]
 
 [[package]]
@@ -530,6 +523,7 @@ name = "usequity"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [
+    { name = "duckdb" },
     { name = "equitylake-core" },
     { name = "polars" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
@@ -544,7 +538,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "equitylake-core", editable = "../CNEquity/src/equitylake_core" },
+    { name = "duckdb", specifier = ">=2.0" },
+    { name = "equitylake-core", git = "https://github.com/rootSunc/CNEquity.git?subdirectory=src%2Fequitylake_core&rev=55c8d2d416001023932fb369708614e421853806" },
     { name = "polars", specifier = ">=1.32" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]

@@ -8,7 +8,10 @@ from datetime import date, timedelta
 import polars as pl
 from equitylake_core.source import Fetcher, FetchError
 
+from usequity.datasets.securities.alpaca import name_changes_request, parse_name_changes
 from usequity.datasets.securities.build import FLOOR, Rename, Ticker, build
+from usequity.datasets.securities.massive import parse_tickers, tickers_request
+from usequity.datasets.securities.openfigi import choose, mapping_requests, parse_mapping, same_name
 from usequity.sources import alpaca, massive, openfigi
 
 #: Alpaca has no name change before this.
@@ -98,7 +101,7 @@ def fill_figis(
     if not ask:
         return filled, []
     keyed = openfigi.KEY_HEADER in fetcher.policies[openfigi.NAME].headers
-    requests = openfigi.mapping_requests(ask, keyed=keyed)
+    requests = mapping_requests(ask, keyed=keyed)
     size = openfigi.KEYED_JOBS if keyed else openfigi.JOBS
     progress(f"openfigi: {len(ask):,} tickers in {len(requests):,} requests")
     found: dict[str, list[dict]] = {}
@@ -110,12 +113,12 @@ def fill_figis(
         if isinstance(body, FetchError):
             failed += len(batch)
             continue
-        found.update(openfigi.parse_mapping(batch, body))
+        found.update(parse_mapping(batch, body))
     chosen = 0
     for at, record in enumerate(filled):
         if record.symbol not in found or record.share_class_figi is not None:
             continue
-        match = openfigi.choose(record.name, found[record.symbol])
+        match = choose(record.name, found[record.symbol])
         if match is None:
             filled[at] = replace(record, figi_source=openfigi.NAME)
         else:
@@ -170,7 +173,7 @@ def retired_records(known: pl.DataFrame | None, tickers: list[Ticker]) -> list[T
             by_id.setdefault(key, []).append(record)
 
     def named_alike(a: str | None, b: str | None) -> bool:
-        return openfigi.same_name(a, b) and openfigi.same_name(b, a)
+        return same_name(a, b) and same_name(b, a)
 
     def elsewhere(row: dict) -> bool:
         """Listed under another ticker: same FIGI or CIK, and the same name."""
@@ -243,16 +246,16 @@ def fetch(
     tickers = [
         ticker(record)
         for active in (True, False)
-        for _, body in fetcher.pages(massive.tickers_request(active), massive.next_tickers_page)
-        for record in massive.parse_tickers(body)
+        for _, body in fetcher.pages(tickers_request(active), massive.next_page)
+        for record in parse_tickers(body)
     ]
     changes = (
         [
             rename(record)
             for _, body in fetcher.pages(
-                alpaca.name_changes_request(FIRST_NAME_CHANGE, today), alpaca.next_page
+                name_changes_request(FIRST_NAME_CHANGE, today), alpaca.next_page
             )
-            for record in alpaca.parse_name_changes(body)
+            for record in parse_name_changes(body)
         ]
         if renames
         else []

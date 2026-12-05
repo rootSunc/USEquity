@@ -13,10 +13,10 @@ from usequity import REGISTRY, USLake
 from usequity.adjust import apply_adjustment
 from usequity.datasets.adj_factors import derive
 from usequity.datasets.corporate_actions import tickers_on
+from usequity.datasets.corporate_actions.alpaca import parse_spin_offs
+from usequity.datasets.corporate_actions.massive import parse_dividends, parse_splits
 from usequity.datasets.corporate_actions.source import SCHEMA, number
 from usequity.identity import attach
-from usequity.sources import alpaca
-from usequity.sources.massive import parse_dividends, parse_splits
 
 HISTORY = pl.DataFrame(
     {
@@ -372,6 +372,6 @@ def test_spin_offs_parse_with_shares_per_source_share():
             }
         }
     ).encode()
-    assert alpaca.parse_spin_offs(body).select("symbol", "new_symbol", "new_shares").rows() == [
+    assert parse_spin_offs(body).select("symbol", "new_symbol", "new_shares").rows() == [
         ("MMM", "SOLV", 0.25)
     ]

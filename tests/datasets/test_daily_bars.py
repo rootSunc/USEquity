@@ -15,11 +15,12 @@ from equitylake_core.source import Fetcher, Policy, Response
 
 from usequity import REGISTRY
 from usequity.datasets.daily_bars import DIVERGENCE
+from usequity.datasets.daily_bars.alpaca import BARS_SCHEMA, bars_requests, parse_bars
+from usequity.datasets.daily_bars.massive import grouped_request, parse_grouped
 from usequity.market import ROLES
 from usequity.roles import resolve
-from usequity.sources import alpaca, massive
 from usequity.symbols import plain
-from usequity.update import backfill, update
+from usequity.update import backfill, replace_sources, roles_for, update
 
 FRIDAY, MONDAY = date(2026, 11, 13), date(2026, 11, 16)
 
@@ -68,8 +69,11 @@ class Market:
             day = date.fromisoformat(parts.path.rsplit("/", 1)[1])
             if day not in self.grouped:
                 return Response(403, b'{"status": "NOT_AUTHORIZED"}')
+            # A close of None is a row without trades: one price, no volume, no count.
             results = [
                 {"T": symbol, "o": 10.0, "h": 12.0, "l": 9.0, "c": close, "v": 99.5}
+                if close is not None
+                else {"T": symbol, "o": 24.6, "h": 24.6, "l": 24.6, "c": 24.6, "v": 0}
                 for symbol, close in self.grouped[day].items()
             ]
             return Response(200, json.dumps({"results": results}).encode())
@@ -130,7 +134,7 @@ def test_only_symbols_every_source_spells_alike_are_plain():
 
 
 def test_bars_are_asked_for_under_the_ticker_of_the_day():
-    requests = list(alpaca.bars_requests(["B", "A", "C", "A"], FRIDAY, FRIDAY, chunk=2))
+    requests = list(bars_requests(["B", "A", "C", "A"], FRIDAY, FRIDAY, chunk=2))
     assert [request.key for request in requests] == [
         "bars/2026-11-13/2026-11-13/0",
         "bars/2026-11-13/2026-11-13/1",
@@ -142,17 +146,20 @@ def test_bars_are_asked_for_under_the_ticker_of_the_day():
 
 def test_a_page_of_bars_is_one_row_per_symbol_per_session():
     body = json.dumps({"bars": {"A": [_bar("2026-11-12", 11.0), _bar("2026-11-13", 11.5, 2.5)]}})
-    frame = alpaca.parse_bars(body.encode())
-    assert frame.schema == pl.Schema(alpaca.BARS_SCHEMA)
+    frame = parse_bars(body.encode())
+    assert frame.schema == pl.Schema(BARS_SCHEMA)
     assert frame.select("date", "symbol", "close", "volume", "trades").rows() == [
         (date(2026, 11, 12), "A", 11.0, 100.0, 7),
         (date(2026, 11, 13), "A", 11.5, 2.5, 7),
     ]
-    assert alpaca.parse_bars(b'{"bars": {}, "next_page_token": null}').is_empty()
-    assert massive.parse_grouped(b'{"resultsCount": 0}').is_empty()
+    assert parse_bars(b'{"bars": {}, "next_page_token": null}').is_empty()
+    assert parse_grouped(b'{"resultsCount": 0}').is_empty()
 
 
 def test_an_update_stores_each_finished_session_and_flags_a_disagreement(lake):
+    from usequity.datasets.daily_bars.coverage import pending
+    from usequity.health import coverage
+
     market = Market()
     market.grouped[FRIDAY] = {"AAA": 11.0, "BBB": 11.0, "CCCpA": 11.0, "NEW": 11.0}
     market.bars[FRIDAY] = {"AAA": 11.0, "BBB": 11.25, "CCCpA": 11.0}
@@ -166,10 +173,10 @@ def test_an_update_stores_each_finished_session_and_flags_a_disagreement(lake):
         actions=False,
         fetcher=market.fetcher(lake.root),
     )
-    assert report.missing == []
-    assert [
-        note for note in report.notes if not note.startswith(("filings:", "financial_facts:"))
-    ] == []
+    assert report.missing == [FRIDAY]
+    assert pending(lake) == {FRIDAY: {"NEW"}}
+    plan = coverage(lake, now=datetime(2026, 11, 14, 12, tzinfo=UTC))
+    assert FRIDAY.isoformat() in {cell.period for cell in plan.datasets["daily_bars"].gaps()}
     # Two pages of bars, then the session's closing prints for its official closes.
     assert report.requests == {"massive": 1, "alpaca": 3}
     asked = [query for host, query in market.asked if host == "data.alpaca.markets"]
@@ -193,8 +200,60 @@ def test_an_update_stores_each_finished_session_and_flags_a_disagreement(lake):
         "bars/2026-11-13/2026-11-13/0",
         "bars/2026-11-13/2026-11-13/0#2",
     ]
-    replayed = alpaca.parse_bars(archive.latest("alpaca", "bars/2026-11-13/2026-11-13/0"))
+    replayed = parse_bars(archive.latest("alpaca", "bars/2026-11-13/2026-11-13/0"))
     assert replayed["symbol"].to_list() == ["AAA"]
+
+    # The primary still has no bar. Backfill keeps the gap, even without the
+    # reference source configured or a security identity table.
+    market.asked.clear()
+    incomplete = backfill(
+        lake,
+        market.fetcher(lake.root, with_massive=False),
+        FRIDAY,
+        now=datetime(2026, 11, 14, 12, tzinfo=UTC),
+    )
+    assert incomplete.missing == [FRIDAY] and not incomplete.commits
+    assert [query["symbols"] for _, query in market.asked] == ["NEW"]
+
+    # Once the missing bar arrives, an earlier empty answer for the official
+    # closes no longer suppresses a closing-print request.
+    market.asked.clear()
+    market.bars[FRIDAY]["NEW"] = 11.0
+    recovered = update(
+        lake,
+        now=datetime(2026, 11, 14, 12, tzinfo=UTC),
+        since=FRIDAY,
+        identity=False,
+        actions=False,
+        fetcher=market.fetcher(lake.root),
+    )
+    assert recovered.missing == [] and pending(lake) == {}
+    assert [query["symbols"] for _, query in market.asked] == ["NEW", "AAA,BBB,NEW"]
+    assert lake.load("daily_bars")["symbol"].to_list() == ["AAA", "BBB", "NEW"]
+
+
+def test_a_row_without_trades_is_no_evidence_that_a_symbol_traded(lake):
+    from usequity.datasets.daily_bars import coverage as bar_coverage
+
+    market = Market()
+    # IVEA had a placeholder price the day before its first trade (2026-11-24).
+    market.grouped[FRIDAY] = {"AAA": 11.0, "IVEA": None}
+    market.bars[FRIDAY] = {"AAA": 11.0}
+    run = dict(identity=False, actions=False, since=FRIDAY)
+    now = datetime(2026, 11, 14, 12, tzinfo=UTC)
+    first = update(lake, now=now, fetcher=market.fetcher(lake.root), **run)
+    assert first.missing == [] and bar_coverage.pending(lake) == {}
+
+    # A gap recorded before rows without trades were left out heals on the
+    # next run: the archived answer no longer counts the symbol as traded.
+    with lake.write("stale-gap") as write:
+        bar_coverage.record(write, FRIDAY, None, {"IVEA"})
+        write.commit()
+    assert bar_coverage.pending(lake) == {FRIDAY: {"IVEA"}}
+    market.asked.clear()
+    second = update(lake, now=now, fetcher=market.fetcher(lake.root), **run)
+    assert second.missing == [] and bar_coverage.pending(lake) == {}
+    assert not [query for host, query in market.asked if "IVEA" in query.get("symbols", "")]
 
 
 def test_a_stored_session_is_not_asked_for_again_and_an_open_one_not_yet(lake):
@@ -244,13 +303,25 @@ def test_without_the_second_source_the_last_sessions_symbols_are_asked_for(lake)
         actions=False,
         fetcher=fetcher,
     )
-    assert report.missing == []
+    assert report.missing == [MONDAY]
     assert any("no second source for 2026-11-16" in note for note in report.notes)
     assert any(
         "asked for the 2 symbols of the last stored session" in note for note in report.notes
     )
     monday = lake.load("daily_bars", start=MONDAY)
     assert monday.select("symbol", "flags").rows() == [("AAA", []), ("BBB", [])]
+    market.grouped[MONDAY] = market.bars[MONDAY]
+    market.asked.clear()
+    recovered = update(
+        lake,
+        now=datetime(2026, 11, 17, 12, tzinfo=UTC),
+        since=FRIDAY,
+        identity=False,
+        actions=False,
+        fetcher=fetcher,
+    )
+    assert recovered.missing == []
+    assert [query["symbols"] for _, query in market.asked if "timeframe" in query] == ["NEW"]
 
 
 def test_a_session_no_source_serves_stays_missing(lake):
@@ -377,6 +448,49 @@ def test_a_backfill_fetches_the_sessions_without_bars_a_month_at_a_time(lake):
     assert len(report.commits) == 2
 
 
+def test_alpaca_switch_waits_for_official_closes_before_publishing(lake):
+    now = datetime(2026, 11, 14, 12, tzinfo=UTC)
+    update(lake, now=now)
+    with lake.write("yahoo") as write:
+        write.put(
+            "symbol_history",
+            pl.DataFrame(
+                {"symbol": ["AAA"], "start_date": [date(1970, 1, 1)], "security_id": ["US1"]}
+            ),
+        )
+        write.put(
+            "daily_bars",
+            pl.DataFrame(
+                {"date": [FRIDAY], "symbol": ["AAA"], "close": [9.0], "source": ["yahoo"]}
+            ),
+        )
+        before = write.commit().snapshot
+
+    market = Market()
+    market.bars[FRIDAY] = {"AAA": 11.0}
+    result = Response(503, b"{}")
+
+    def transport(url, headers, timeout):
+        if urlparse(url).path.endswith("/trades"):
+            return result
+        return market.transport(url, headers, timeout)
+
+    fetcher = Fetcher({"alpaca": Policy("alpaca")}, transport=transport, sleep=lambda _: None)
+    roles = roles_for(fetcher)
+    failed = replace_sources(lake, fetcher, roles, FRIDAY, FRIDAY, now=now)
+    assert failed.missing == [FRIDAY] and not failed.commits
+    assert lake.snapshot() == before
+    assert lake.load("daily_bars")["source"].to_list() == ["yahoo"]
+
+    trade = {"t": f"{FRIDAY}T21:00:01Z", "p": 10.75, "s": 1000, "x": "N", "c": ["6"]}
+    result = Response(200, json.dumps({"trades": {"AAA": [trade]}}).encode())
+    retry = replace_sources(lake, fetcher, roles, FRIDAY, FRIDAY, now=now)
+    assert not retry.missing and not retry.failures and len(retry.commits) == 1
+    assert set(retry.commits[0].rows) == {"daily_bars", "official_closes"}
+    assert lake.load("daily_bars").select("source", "close").rows() == [("alpaca", 11.0)]
+    assert lake.load("official_closes")["price"].to_list() == [10.75]
+
+
 def test_uncovered_fetches_tickers_no_interval_covers_on_sessions_already_stored(lake):
     market = Market()
     october, november = date(2026, 10, 30), date(2026, 11, 2)
@@ -431,6 +545,8 @@ def test_uncovered_fetches_tickers_no_interval_covers_on_sessions_already_stored
 def test_test_issues_are_not_securities():
     from usequity.symbols import test_issue
 
+    assert test_issue("ZTST")
+
     for symbol in ("ZZZTS", "ZVZZT", "MTEST.A", "NTEST.C", "ZBZX", "CBO"):
         assert test_issue(symbol) and not plain(symbol), symbol
     for symbol in ("AAPL", "ZTS", "INTT", "TEST", "NTST", "BRK.B"):
@@ -452,7 +568,7 @@ def test_prices_within_a_tick_agree():
             "vwap": [None] * 4,
             "trades": [1] * 4,
         },
-        schema=alpaca.BARS_SCHEMA,
+        schema=BARS_SCHEMA,
     )
     reference = bars.select("symbol", "open", "high", "low", "close").with_columns(
         pl.Series("open", [0.399999, 46.4999, 7.86, 889350.0]),
@@ -484,8 +600,21 @@ def test_repair_replays_flags_from_the_archive_and_drops_test_issues(lake):
             pl.concat([stored.with_columns(flags=pl.lit(["cross_source_divergence"])), extra]),
         )
         write.commit()
+    archive = RawArchive(lake.root / "raw")
+    request = grouped_request(FRIDAY)
+    previous = json.loads(archive.latest("massive", request.key))
+    previous["results"].extend([{"T": "NEW", "v": 10}, {"T": "ZTST", "v": 10}])
+    archive.put(
+        "massive",
+        request.key,
+        request.url,
+        dict(request.params),
+        200,
+        json.dumps(previous).encode(),
+    )
     done = repair.daily_bars(lake)
     assert done.removed == {"ZZZTT": 1}
     assert done.flags_before == 2 and done.flags_after == 0
+    assert done.missing == {FRIDAY: 1}
     assert sorted(lake.load("daily_bars")["symbol"].to_list()) == ["AAA", "BBB"]
     assert repair.daily_bars(lake).commit is None

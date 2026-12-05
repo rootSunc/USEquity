@@ -1,10 +1,11 @@
-"""One module per vendor: what it is, the requests it takes, and pure parsers of what it returns.
+"""One module per vendor line: what it is, and how its pages continue.
 
 Each vendor module declares an :class:`Info`: whether the vendor publishes the
 data itself or is licensed to, whether what it serves may be passed on, the
-credentials it takes and how fast its free plan may be asked. Datasets do not
-name vendors here; they say which vendors can fill which role
-(``datasets/<name>/__init__.py``).
+credentials it takes and how fast its free plan may be asked. A dataset builds
+its own requests and parses the answers (``datasets/<name>/<vendor>.py``).
+Datasets do not name vendors in the registry; they say which vendors can fill
+which role (``datasets/<name>/__init__.py``).
 """
 
 from __future__ import annotations

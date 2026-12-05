@@ -51,6 +51,67 @@ def test_a_problem_is_one_line_and_a_failing_exit(root, capsys, tmp_path):
     assert "--out must end in" in capsys.readouterr().err
 
 
+def test_a_composite_query_uses_one_snapshot_during_a_publish(root, monkeypatch):
+    from datetime import date
+
+    import usequity
+
+    lake = open_lake(root)
+    day = date(2026, 11, 27)
+    bars = pl.DataFrame({"date": [day], "symbol": ["AAPL"], "close": [100.0]})
+    with lake.write("first") as write:
+        write.put("daily_bars", bars)
+        old = write.commit().snapshot
+
+    actual_read = usequity.read
+    snapshots = []
+
+    def interleaved(catalog, spec, *, snapshot, **options):
+        frame = actual_read(catalog, spec, snapshot=snapshot, **options)
+        snapshots.append(snapshot)
+        if spec.name == "symbol_history" and len(snapshots) == 1:
+            with lake.write("second") as write:
+                write.put("daily_bars", bars.with_columns(close=pl.lit(200.0)))
+                write.commit()
+        return frame
+
+    monkeypatch.setattr(usequity, "read", interleaved)
+    assert lake.load("daily_bars")["close"].to_list() == [100.0]
+    assert set(snapshots) == {old}
+    assert lake.load("daily_bars")["close"].to_list() == [200.0]
+
+
+def test_snapshot_before_a_dataset_was_created_reads_empty_rows(root):
+    from datetime import date
+
+    lake = open_lake(root)
+    day = date(2026, 11, 27)
+    with lake.write("bar") as write:
+        write.put("daily_bars", pl.DataFrame({"date": [day], "symbol": ["SPY"], "close": [100.0]}))
+        before = write.commit().snapshot
+    with lake.write("calendar-and-close") as write:
+        write.put("trading_calendar", pl.DataFrame({"date": [day]}))
+        write.put(
+            "official_closes",
+            pl.DataFrame(
+                {
+                    "date": [day],
+                    "symbol": ["SPY"],
+                    "price": [101.0],
+                    "basis": ["official_close"],
+                }
+            ),
+        )
+        write.commit()
+
+    assert lake.load("daily_bars", snapshot=before).select("close", "official_close").rows() == [
+        (100.0, None)
+    ]
+    assert lake.load("daily_bars")["official_close"].to_list() == [101.0]
+    old_calendar = lake.load("trading_calendar", snapshot=before, columns=["date"])
+    assert old_calendar.is_empty() and old_calendar.schema == {"date": pl.Date}
+
+
 def test_the_root_comes_from_the_argument_then_the_environment(root, monkeypatch):
     monkeypatch.setenv(ROOT_ENV, str(root))
     assert lake_root() == root

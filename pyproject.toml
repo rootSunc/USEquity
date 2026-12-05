@@ -9,6 +9,7 @@ description = "Open, self-hosted US equity data lake for personal research: the 
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "duckdb>=2.0",
     "equitylake-core",
     "polars>=1.32",
     # zoneinfo has no time zone database of its own on Windows.
@@ -26,9 +27,9 @@ dev = [
     "ruff>=0.15,<0.16",
 ]
 
-# The core is incubated in the CNEquity repository, checked out beside this one.
+# Until Core is released separately, install its package from a fixed CNEquity commit.
 [tool.uv.sources]
-equitylake-core = { path = "../CNEquity/src/equitylake_core", editable = true }
+equitylake-core = { git = "https://github.com/rootSunc/CNEquity.git", rev = "55c8d2d416001023932fb369708614e421853806", subdirectory = "src/equitylake_core" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/usequity"]

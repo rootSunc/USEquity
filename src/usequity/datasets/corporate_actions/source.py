@@ -21,6 +21,13 @@ from datetime import date, timedelta
 import polars as pl
 from equitylake_core.source import Fetcher
 
+from usequity.datasets.corporate_actions.alpaca import parse_spin_offs, spin_offs_request
+from usequity.datasets.corporate_actions.massive import (
+    dividends_request,
+    parse_dividends,
+    parse_splits,
+    splits_request,
+)
 from usequity.sources import alpaca, massive
 
 #: Dividends before the first stored bar cannot change a price we hold.
@@ -87,7 +94,7 @@ def tickers_on(history: pl.DataFrame, events: pl.DataFrame) -> pl.DataFrame:
 
 def _pages(fetcher: Fetcher, request, parse, progress: Callable[[str], None], label: str):
     frames = []
-    for number, (_, body) in enumerate(fetcher.pages(request, massive.next_reference_page), 1):
+    for number, (_, body) in enumerate(fetcher.pages(request, massive.next_page), 1):
         page = parse(body)
         frames.append(page)
         last = page["ex_date"].max() if page.height else None
@@ -204,23 +211,19 @@ def fetch(
         start = max(since or SPIN_OFF_FLOOR, SPIN_OFF_FLOOR)
         end = date.today() + timedelta(days=90)
         spins = [
-            alpaca.parse_spin_offs(body)
-            for _, body in fetcher.pages(alpaca.spin_offs_request(start, end), alpaca.next_page)
+            parse_spin_offs(body)
+            for _, body in fetcher.pages(spin_offs_request(start, end), alpaca.next_page)
         ]
         frames.append(_spin_offs(pl.concat(spins)))
         progress(f"spin-offs: {frames[-1].height} from Alpaca")
     massive_events = pl.concat(
         [
-            _splits(
-                _pages(
-                    fetcher, massive.splits_request(since), massive.parse_splits, progress, "splits"
-                )
-            ),
+            _splits(_pages(fetcher, splits_request(since), parse_splits, progress, "splits")),
             _dividends(
                 _pages(
                     fetcher,
-                    massive.dividends_request(dividend_since),
-                    massive.parse_dividends,
+                    dividends_request(dividend_since),
+                    parse_dividends,
                     progress,
                     "dividends",
                 )

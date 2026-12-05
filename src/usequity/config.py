@@ -18,14 +18,7 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass
 from pathlib import Path
-
-from equitylake_core.source import Policy
-
-from usequity.market import ROLES, VENDORS
-from usequity.roles import Assignment, resolve
-from usequity.sources import Info
 
 CREDENTIALS_ENV = "USEQUITY_CREDENTIALS"
 DEFAULT_CREDENTIALS = Path("~/.config/usequity/credentials.toml")
@@ -65,7 +58,7 @@ scope = "watchlist"
 
 
 class ConfigError(ValueError):
-    """A settings file cannot be read, or settings are where they are no longer looked for."""
+    """A settings file cannot be read or contains an invalid setting."""
 
 
 def credentials_path() -> Path:
@@ -73,7 +66,7 @@ def credentials_path() -> Path:
     return Path(os.environ.get(CREDENTIALS_ENV) or DEFAULT_CREDENTIALS).expanduser()
 
 
-def _read(path: Path) -> dict:
+def read_toml(path: Path) -> dict:
     if not path.is_file():
         return {}
     try:
@@ -85,7 +78,7 @@ def _read(path: Path) -> dict:
 
 def lake_settings(root: str | Path | None) -> dict:
     """The contents of the lake's ``lake.toml``; empty when there is none."""
-    return _read(Path(root) / LAKE_FILE) if root is not None else {}
+    return read_toml(Path(root) / LAKE_FILE) if root is not None else {}
 
 
 def write_lake_template(root: str | Path, *, demo: bool = False) -> None:
@@ -93,88 +86,6 @@ def write_lake_template(root: str | Path, *, demo: bool = False) -> None:
     target = Path(root) / LAKE_FILE
     if not target.exists():
         target.write_text(DEMO_TEMPLATE if demo else LAKE_TEMPLATE, encoding="utf-8")
-
-
-@dataclass(frozen=True)
-class SourceState:
-    """Whether one source will be asked, and why not when it will not."""
-
-    name: str
-    used: bool
-    reason: str
-
-
-def _credentials(source: Info, stored: dict) -> dict[str, str]:
-    section = stored.get(source.name) or {}
-    return {
-        field: os.environ.get(variable) or str(section.get(field) or "")
-        for field, variable in source.credentials.items()
-    }
-
-
-def source_states(root: str | Path | None = None) -> list[SourceState]:
-    """Every known source, with whether this lake and these credentials allow it."""
-    stored = _read(credentials_path())
-    switches = lake_settings(root).get("sources") or {}
-    states = []
-    for source in VENDORS.values():
-        values = _credentials(source, stored)
-        switch = (switches.get(source.name) or {}).get("enabled")
-        if switch is False:
-            states.append(SourceState(source.name, False, f"turned off in {LAKE_FILE}"))
-        elif source.opt_in and switch is not True:
-            states.append(
-                SourceState(
-                    source.name,
-                    False,
-                    f"unofficial: used only when {LAKE_FILE} says [sources.{source.name}] "
-                    "enabled = true",
-                )
-            )
-        elif not source.credentials:
-            states.append(SourceState(source.name, True, f"turned on in {LAKE_FILE}"))
-        elif source.optional_credentials and not all(values.values()):
-            missing = ", ".join(v for f, v in source.credentials.items() if not values[f])
-            states.append(
-                SourceState(source.name, True, f"no key ({missing}): slower; a free key is faster")
-            )
-        elif not all(values.values()):
-            missing = ", ".join(v for f, v in source.credentials.items() if not values[f])
-            states.append(SourceState(source.name, False, f"no credentials ({missing})"))
-        else:
-            states.append(SourceState(source.name, True, "credentials present"))
-    return states
-
-
-def policies(root: str | Path | None = None) -> dict[str, Policy]:
-    """The sources that may be asked for the lake at *root*, by name."""
-    stored = _read(credentials_path())
-    used = {state.name for state in source_states(root) if state.used}
-    keyed = {
-        name
-        for name in used
-        if VENDORS[name].credentials and not VENDORS[name].optional_credentials
-    }
-    if not keyed and not credentials_path().is_file() and LEGACY_SOURCES.is_file():
-        raise ConfigError(
-            f"credentials are no longer read from {LEGACY_SOURCES}: "
-            f"move its [alpaca] and [massive] keys to {credentials_path()} "
-            "(see `usequity config`)"
-        )
-    return {
-        source.name: Policy(
-            source.name,
-            min_interval=(
-                source.keyed_interval
-                if source.keyed_interval is not None and all(_credentials(source, stored).values())
-                else source.min_interval
-            ),
-            concurrency=source.concurrency,
-            headers=source.headers(_credentials(source, stored)),
-        )
-        for source in VENDORS.values()
-        if source.name in used
-    }
 
 
 def watchlist(root: str | Path | None = None) -> list[str]:
@@ -191,9 +102,3 @@ def sec_scope(root: str | Path | None = None) -> str:
     if scope not in ("all", "watchlist"):
         raise ConfigError(f'{LAKE_FILE}: [sec] scope must be "all" or "watchlist"')
     return scope
-
-
-def assignments(root: str | Path | None = None) -> list[Assignment]:
-    """Who fills each role of each dataset in the lake at *root*."""
-    usable = {state.name: "" if state.used else state.reason for state in source_states(root)}
-    return resolve(ROLES, usable, lake_settings(root))

@@ -33,14 +33,14 @@ def intervals_for(
     found, unknown = [], []
     for symbol in dict.fromkeys(symbols):
         rows = history.filter(pl.col("symbol") == symbol)
+        if rows.is_empty():
+            unknown.append(symbol)
+            continue
         if as_of is not None:
             rows = rows.filter((pl.col("start_date") <= as_of) & (end >= as_of))
         else:
             rows = rows.sort(end, "start_date").tail(1)
-        if rows.is_empty():
-            unknown.append(symbol)
-        else:
-            found.extend(rows["security_id"].to_list())
+        found.extend(rows["security_id"].to_list())
     spans = history.filter(pl.col("security_id").is_in(found)).select(
         "symbol", "start_date", "end_date"
     )
@@ -97,6 +97,7 @@ def ciks_for(
     found: list[str] = []
     for symbol in dict.fromkeys(symbols):
         rows = history.filter(pl.col("symbol") == symbol)
+        known = not rows.is_empty()
         if as_of is not None:
             rows = rows.filter((pl.col("start_date") <= as_of) & (end >= as_of))
         else:
@@ -106,7 +107,9 @@ def ciks_for(
             .drop_nulls()
             .to_list()
         )
-        if not ciks and "tickers" in issuers.columns:
+        # The SEC directory names today's registrant. It cannot answer a historical
+        # query for a known ticker that was unused or had a different holder.
+        if not ciks and (as_of is None or not known) and "tickers" in issuers.columns:
             ciks = issuers.filter(pl.col("tickers").list.contains(symbol))["cik"].to_list()
         found.extend(ciks)
     return list(dict.fromkeys(found))

@@ -31,6 +31,17 @@ def _history(rows):
     )
 
 
+def test_exchange_test_issues_never_create_security_intervals():
+    test_record = Ticker("NTEST.A", active=False, delisted=RENAMED)
+    securities, history = build(
+        [META, test_record],
+        [Rename("CTEST.G", "META", RENAMED), Rename("META", "NTEST.B", RENAMED)],
+        retired=[Ticker("NTEST.C", active=False, delisted=RENAMED)],
+    )
+    assert [row["symbol"] for row in securities] == ["META"]
+    assert _history(history) == [("META", FLOOR, None, "US0000001", "directory")]
+
+
 def test_a_renamed_security_keeps_its_id_and_a_reused_ticker_gets_another():
     securities, history = build([META, FB_ETF, TWTR], [Rename("FB", "META", RENAMED)])
     assert _history(history) == [

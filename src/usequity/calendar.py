@@ -105,6 +105,27 @@ def _early_closes(year: int) -> set[date]:
     }
 
 
+def edgar_open(day: date) -> bool:
+    """Whether EDGAR ordinarily processes filings on this Eastern calendar date."""
+    year = day.year
+    federal = {
+        _observed(date(year, 1, 1)),
+        _observed(date(year + 1, 1, 1)),
+        _nth_weekday(year, 1, MONDAY, 3),
+        _nth_weekday(year, 2, MONDAY, 3),
+        _nth_weekday(year, 5, MONDAY, -1),
+        _observed(date(year, 7, 4)),
+        _nth_weekday(year, 9, MONDAY, 1),
+        _nth_weekday(year, 10, MONDAY, 2),
+        _observed(date(year, 11, 11)),
+        _nth_weekday(year, 11, THURSDAY, 4),
+        _observed(date(year, 12, 25)),
+    }
+    if year >= 2021:
+        federal.add(_observed(date(year, 6, 19)))
+    return day.weekday() < SATURDAY and day not in federal and day not in UNSCHEDULED_CLOSURES
+
+
 def sessions(start: date, end: date) -> list[Session]:
     """Every session from *start* to *end*, both included, in order."""
     found = []
