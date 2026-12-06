@@ -185,7 +185,8 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
         .collect()
     )
     # One concept per item per filing and period: the best-ranked one it used.
-    picked = mapped.sort("rank").unique(
+    # Sorting on every column that can differ makes the pick independent of row order.
+    picked = mapped.sort("rank", "period_end", "days", "value").unique(
         ["cik", "accession", "item", "period", "period_type", "days"],
         keep="first",
         maintain_order=True,
@@ -212,6 +213,7 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
         .unique(["cik", "item", "accession", "period_end", "days"], keep="last")
     )
     quarters = pairs.select(
+        pl.col("days").alias("span"),
         "cik",
         "item",
         (pl.col("cut") + pl.duration(days=1)).alias("period_start"),
@@ -236,10 +238,14 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
     )
     quarters = quarters.join(reported, on=["cik", "item", "accession", "period"], how="anti")
     # One row per key: a reported value before a derived one, then the longer
-    # cumulative period's difference (a filer whose fiscal year moved can give two).
+    # cumulative period's difference (a filer whose fiscal year moved, or that
+    # reports since inception, can give two); the rest only fixes the order.
+    quarters = quarters.sort("span", "period_end", "value", descending=[True, False, False]).drop(
+        "span"
+    )
     return (
         pl.concat(
-            [direct.select(list(schema)), quarters.sort("days").select(list(schema))],
+            [direct.select(list(schema)), quarters.select(list(schema))],
             how="vertical_relaxed",
         )
         .cast(schema)

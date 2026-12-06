@@ -18,6 +18,8 @@ from usequity.datasets import fundamentals
 from usequity.datasets.fundamentals.derive import QUARTER
 from usequity.identity import attach, ciks_for, intervals_for, within
 from usequity.market import REGISTRY
+from usequity.universe import LIQUID, bar_start
+from usequity.universe import spans as universe_spans
 
 __version__ = "0.2.0"
 
@@ -32,6 +34,14 @@ def lake_root(root: str | Path | None = None) -> Path:
     return Path(root or os.environ.get(ROOT_ENV) or DEFAULT_ROOT).expanduser()
 
 
+def _day(value: date | datetime | str | None) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, str):
+        return date.fromisoformat(value[:10])
+    return value
+
+
 def _as_of(value: date | datetime | str | None) -> tuple[date | None, datetime | None]:
     if isinstance(value, str):
         try:
@@ -43,6 +53,23 @@ def _as_of(value: date | datetime | str | None) -> tuple[date | None, datetime |
             raise ValueError("as_of timestamps require a time zone offset")
         return value.astimezone(EASTERN).date(), value.astimezone(UTC)
     return value, None
+
+
+def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFrame:
+    """Membership intervals for *name* over the rows being read."""
+    securities = load("securities", columns=["security_id", "type"])
+    if name != LIQUID:
+        return universe_spans(name, securities, history)
+    calendar = load("trading_calendar", end=end, columns=["date"]).sort("date")
+    sessions = calendar["date"].to_list()
+    first = bar_start(sessions, _day(start))
+    bars = load(
+        "daily_bars",
+        start=first,
+        end=end,
+        columns=["date", "symbol", "close", "volume"],
+    )
+    return universe_spans(name, securities, history, bars=bars, sessions=sessions)
 
 
 class USLake(Lake):
@@ -60,6 +87,7 @@ class USLake(Lake):
         symbols=None,
         as_of: date | datetime | str | None = None,
         adjust: str | None = None,
+        universe: str | None = None,
     ) -> pl.DataFrame:
         """The rows of *dataset*; one keyed by ticker and day also gets ``security_id``.
 
@@ -73,6 +101,10 @@ class USLake(Lake):
         *adjust* restates ``daily_bars`` prices: ``split`` for splits, or
         ``total_return`` for splits and USD cash dividends. The newest price
         stays the raw price.
+
+        *universe* keeps rows whose ticker was in that pool on the row's day:
+        ``listed_common``, ``listed_etf``, or ``liquid`` (the 1,000 symbols
+        with the largest dollar volume over the previous 21 sessions).
 
         The SEC datasets are keyed by CIK. There *symbols* names issuers
         (through the securities' CIKs, else SEC's ticker list) and *as_of*
@@ -88,6 +120,8 @@ class USLake(Lake):
         by_ticker = "symbol" in spec.key and spec.time is not None
         by_issuer = "cik" in spec.key
         if not (by_ticker or by_issuer) and symbols is not None:
+            raise ValueError(f"{dataset} is not keyed by ticker and day")
+        if universe is not None and not by_ticker:
             raise ValueError(f"{dataset} is not keyed by ticker and day")
         with self.catalog() as catalog, catalog.pin_snapshot(snapshot) as version:
 
@@ -111,11 +145,13 @@ class USLake(Lake):
                 )
             if by_ticker:
                 return self._load_by_ticker(
-                    load, dataset, start, end, columns, where, symbols, day, adjust
+                    load, dataset, start, end, columns, where, symbols, day, adjust, universe
                 )
             return load(dataset, start=start, end=end, columns=columns, where=where)
 
-    def _load_by_ticker(self, load, dataset, start, end, columns, where, symbols, day, adjust):
+    def _load_by_ticker(
+        self, load, dataset, start, end, columns, where, symbols, day, adjust, universe
+    ):
         spec = self.registry[dataset]
         history = load("symbol_history")
         spans = None
@@ -127,6 +163,8 @@ class USLake(Lake):
         frame = load(dataset, start=start, end=end, where=where)
         if spans is not None:
             frame = within(frame, spans, spec.time)
+        if universe is not None:
+            frame = within(frame, _universe(load, universe, history, start, end), spec.time)
         frame = attach(frame, history, spec.time)
         if dataset == "daily_bars":
             close_filter = named

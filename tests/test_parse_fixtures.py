@@ -1,0 +1,125 @@
+"""Every parser has one saved body. A new ``parse_`` without a fixture fails here.
+
+The bodies are the shape-faithful samples under ``tests/fixtures``. They are
+not copies of archived vendor payloads, except that SEC's format may be
+copied and these particular SEC files were written for the tests.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib
+import json
+from pathlib import Path
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+PACKAGE = Path(__file__).resolve().parents[1] / "src" / "usequity" / "datasets"
+
+# module, function -> (fixture, how to read a saved body into that function)
+CASES: dict[tuple[str, str], tuple[str, str]] = {
+    ("usequity.datasets.daily_bars.alpaca", "parse_bars"): ("alpaca/daily_bars_page.json", "bars"),
+    ("usequity.datasets.daily_bars.massive", "parse_grouped"): (
+        "massive/grouped_day.json",
+        "grouped",
+    ),
+    ("usequity.datasets.daily_bars.yahoo", "parse_chart"): ("yahoo/chart.json", "chart"),
+    ("usequity.datasets.official_closes.alpaca", "parse_closing_prints"): (
+        "alpaca/trades_page.json",
+        "prints",
+    ),
+    ("usequity.datasets.corporate_actions.massive", "parse_splits"): (
+        "massive/splits_page.json",
+        "frame",
+    ),
+    ("usequity.datasets.corporate_actions.massive", "parse_dividends"): (
+        "massive/dividends_page.json",
+        "frame",
+    ),
+    ("usequity.datasets.corporate_actions.alpaca", "parse_spin_offs"): (
+        "alpaca/spin_offs_page.json",
+        "frame",
+    ),
+    ("usequity.datasets.securities.massive", "parse_tickers"): (
+        "massive/tickers_active.json",
+        "records",
+    ),
+    ("usequity.datasets.securities.alpaca", "parse_name_changes"): (
+        "alpaca/name_changes_page.json",
+        "records",
+    ),
+    ("usequity.datasets.securities.openfigi", "parse_mapping"): (
+        "openfigi/mapping.json",
+        "mapping",
+    ),
+    ("usequity.datasets.issuers.sec", "parse_tickers"): (
+        "sec/company_tickers_exchange.json",
+        "listed",
+    ),
+    ("usequity.datasets.issuers.sec", "parse_issuer"): ("sec/submissions.json", "issuer"),
+    ("usequity.datasets.filings.sec", "parse_filings"): ("sec/older-filings.json", "filings"),
+    ("usequity.datasets.filings.sec", "parse_submissions"): ("sec/submissions.json", "submissions"),
+    ("usequity.datasets.filings.sec", "parse_daily_index"): ("sec/form.20251103.idx", "index"),
+    ("usequity.datasets.financial_facts.sec", "parse_companyfacts"): (
+        "sec/companyfacts.json",
+        "facts",
+    ),
+}
+
+
+def _parsers() -> set[tuple[str, str]]:
+    found = set()
+    for path in PACKAGE.rglob("*.py"):
+        module = "usequity.datasets." + ".".join(path.relative_to(PACKAGE).with_suffix("").parts)
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("parse_"):
+                found.add((module, node.name))
+    return found
+
+
+def _call(module: str, name: str, kind: str, body: bytes):
+    function = getattr(importlib.import_module(module), name)
+    if kind == "bars":
+        frame = function(body)
+        assert frame["symbol"].to_list() == ["AAA"]
+    elif kind == "grouped":
+        assert function(body)["symbol"].to_list() == ["AAA", "BBB"]
+    elif kind == "chart":
+        bars, actions = function(body, "BRK.B")
+        assert bars.height == 3 and actions.height == 2
+    elif kind == "prints":
+        assert function(body)["symbol"].to_list() == ["AAA"]
+    elif kind == "frame":
+        assert function(body).height >= 1
+    elif kind == "records":
+        assert function(body)
+    elif kind == "mapping":
+        found = function(["ENT", "NEWS"], body)
+        assert found["ENT"] and found["NEWS"] == []
+    elif kind == "listed":
+        assert function(body)[0][1] == "EX"
+    elif kind == "issuer":
+        assert function(json.loads(body))["name"] == "Example Inc."
+    elif kind == "filings":
+        assert function("0000320193", json.loads(body))["accession"].to_list() == ["A-OLD"]
+    elif kind == "submissions":
+        issuer, filings, older = function(body)
+        assert issuer["cik"] == "0000320193" and filings.height == 1 and older
+    elif kind == "index":
+        assert len(function(body)) == 3
+    elif kind == "facts":
+        assert function(body)["concept"].to_list() == ["Revenues"]
+    else:
+        raise AssertionError(kind)
+
+
+def test_every_parser_has_a_saved_body():
+    found = _parsers()
+    assert found == set(CASES), (
+        "a parse_ was added or removed without a fixture replay:\n  "
+        + "\n  ".join(
+            sorted(f"{module}.{name}" for module, name in found.symmetric_difference(CASES))
+        )
+    )
+    for (module, name), (fixture, kind) in CASES.items():
+        _call(module, name, kind, (FIXTURES / fixture).read_bytes())

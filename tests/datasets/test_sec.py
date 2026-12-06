@@ -483,6 +483,30 @@ def test_a_missing_index_on_a_federal_holiday_can_be_closed(lake):
     assert sec_lake.last_indexed(lake) == holiday
 
 
+def test_two_cumulative_spans_give_the_longer_ones_quarter_whatever_the_row_order():
+    # A filer reporting since inception as well as year to date, the two not
+    # agreeing (measured: CIK 0000820771, Q2 2012). Both differences are a
+    # 91-day quarter; the longer cumulative span is the one kept.
+    since_inception = (
+        _fact("2010-01-01", "2024-12-28", 1000, "A-Q1", "2025-01-31"),
+        _fact("2010-01-01", "2025-03-29", 1080, "A-Q2", "2025-05-02", fp="Q2"),
+    )
+    facts = facts_sec.parse_companyfacts(companyfacts(extra=since_inception))
+    quarters = {
+        tuple(
+            fundamentals.derive(facts.sample(fraction=1.0, shuffle=True, seed=seed))
+            .filter(
+                (pl.col("item") == "revenue")
+                & (pl.col("period") == "2025-03")
+                & (pl.col("period_type") == "quarter")
+            )["value"]
+            .to_list()
+        )
+        for seed in range(12)
+    }
+    assert quarters == {(80.0,)}
+
+
 def test_one_quarter_given_two_ways_is_one_period_and_definitions_never_mix():
     rows = facts_sec.parse_companyfacts(
         companyfacts(
