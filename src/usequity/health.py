@@ -6,12 +6,18 @@ day or per week. The core's planner compares that with what is stored, so
 "is this lake current?" has one answer, used by ``update`` to decide what is
 due and by ``status`` to report it.
 
-Every ``update`` appends one line to ``logs/runs.jsonl`` in the lake.
+Every ``update`` appends a line to ``logs/runs.jsonl`` in the lake when it
+starts (with the code it runs) and another when it ends. A start with no end
+is a run that was killed or is still going: :func:`runs` tells them apart by
+whether its process is alive.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import sys
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -24,6 +30,8 @@ from equitylake_core.plan import Plan, Scope, plan
 from usequity.market import LakeCalendar
 
 RUNS = Path("logs") / "runs.jsonl"
+#: No update runs this long; a start older than this without an end was cut off.
+RUN_LIMIT = timedelta(hours=24)
 #: Bars of a session are asked for this long after its close.
 SETTLE = timedelta(minutes=30)
 #: How far back a due check looks; a refreshed dataset owes only its latest cell anyway.
@@ -104,10 +112,26 @@ class Run:
     failed: list[str] = field(default_factory=list)
 
 
-def record_run(lake: Lake, run: Run) -> None:
-    path = lake.root / RUNS
-    path.parent.mkdir(parents=True, exist_ok=True)
+def start_run(lake: Lake, started: datetime, code: dict[str, str]) -> str:
+    """Record that a run began, before it does anything; returns its id."""
+    run = uuid.uuid4().hex[:12]
+    _append(
+        lake,
+        {
+            "event": "started",
+            "run": run,
+            "started": started.isoformat(timespec="seconds"),
+            "pid": os.getpid(),
+            "code": code,
+        },
+    )
+    return run
+
+
+def record_run(lake: Lake, run: Run, run_id: str | None = None) -> None:
     entry = {
+        "event": "finished",
+        "run": run_id,
         "started": run.started.isoformat(timespec="seconds"),
         "finished": run.finished.isoformat(timespec="seconds"),
         "exit": run.exit,
@@ -116,14 +140,67 @@ def record_run(lake: Lake, run: Run) -> None:
         "notes": run.notes,
         "failed": run.failed,
     }
+    _append(lake, entry)
+
+
+def _append(lake: Lake, entry: dict) -> None:
+    path = lake.root / RUNS
+    path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry) + "\n")
 
 
+def _alive(pid: object) -> bool:
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if sys.platform == "win32":
+        # os.kill(pid, 0) would end the process on Windows.
+        from equitylake_core.windows_process import pid_alive
+
+        return pid_alive(pid)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def runs(lake: Lake, last: int = 5) -> list[dict]:
-    """The latest *last* recorded runs, oldest first."""
+    """The latest *last* runs, oldest first, a start and its end as one.
+
+    A run that started and never ended has ``exit`` None and ``state``
+    ``running`` while its process lives, else ``interrupted``. Lines from
+    before runs recorded their start are runs that ended.
+    """
     path = lake.root / RUNS
     if not path.is_file():
         return []
-    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    return [json.loads(line) for line in lines[-last:]]
+    found: list[dict] = []
+    by_id: dict[str, dict] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        entry = json.loads(line)
+        event = entry.pop("event", "finished")
+        run_id = entry.get("run")
+        if event == "started":
+            entry.update(exit=None, snapshots=0, missing=[], notes=0, failed=[])
+            found.append(entry)
+            if run_id:
+                by_id[run_id] = entry
+            continue
+        began = by_id.pop(run_id, None) if run_id else None
+        if began is None:
+            found.append(entry)
+        else:
+            began.update(entry)
+    for entry in found:
+        if "finished" in entry:
+            entry["state"] = "ended"
+        else:
+            # A day on, a live pid is another process that reused the number.
+            recent = datetime.fromisoformat(entry["started"]) > datetime.now(UTC) - RUN_LIMIT
+            entry["state"] = "running" if recent and _alive(entry.get("pid")) else "interrupted"
+    return found[-last:]

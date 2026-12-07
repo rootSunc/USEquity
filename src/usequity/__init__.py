@@ -8,6 +8,7 @@ from pathlib import Path
 
 import polars as pl
 from duckdb import CatalogException
+from equitylake_core import hooks
 from equitylake_core.lake import Lake
 from equitylake_core.read import empty
 from equitylake_core.read import load as read
@@ -22,6 +23,9 @@ from usequity.universe import LIQUID, bar_start
 from usequity.universe import spans as universe_spans
 
 __version__ = "0.2.0"
+
+# Name the command a write refusal points to, before any lake is opened.
+hooks.install(upgrade_command=lambda: "`usequity upgrade --apply`")
 
 #: Environment variable naming the lake directory.
 ROOT_ENV = "USEQUITY_ROOT"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import plistlib
 import sys
+import time as time_module
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,7 @@ import pytest
 from usequity import schedule
 
 
+@pytest.mark.skipif(not hasattr(time_module, "tzset"), reason="no tzset on Windows")
 def test_new_york_morning_in_another_zone(monkeypatch):
     monkeypatch.setenv("TZ", "Europe/Helsinki")
     import time as clock
@@ -51,3 +53,29 @@ def test_install_writes_one_agent_per_lake_and_remove_takes_it_away(tmp_path, mo
     assert other.label != job.label
     assert schedule.remove(root) is not None and not job.path.exists()
     assert schedule.remove(root) is None
+
+
+def test_a_checkout_schedules_a_fixed_install_of_its_commit(tmp_path, monkeypatch):
+    command = schedule.tool_install("uv", tmp_path, "abc123", tmp_path / "constraints.txt")
+    assert command[:4] == ["uv", "tool", "install", "--force"]
+    assert command[command.index("--constraints") + 1] == str(tmp_path / "constraints.txt")
+    assert command[-1] == f"usequity @ git+{tmp_path.resolve().as_uri()}@abc123"
+
+    monkeypatch.setattr(schedule.versions, "editable", lambda: None)
+    monkeypatch.setattr(schedule, "_executable", lambda: "/opt/usequity")
+    assert schedule.pin() == schedule.Pinned("/opt/usequity")  # already a fixed install
+
+
+def test_windows_is_told_what_to_run_instead(tmp_path, monkeypatch, capsys):
+    from usequity.cli import main
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(schedule, "_executable", lambda: "C:/usequity.exe")
+    assert not schedule.supported()
+    with pytest.raises(schedule.ScheduleError, match="unsupported on this platform"):
+        schedule.job(tmp_path)
+    for action, code in (("status", 1), ("install", 1), ("remove", 0)):
+        assert main(["--root", str(tmp_path), "schedule", action]) == code
+        out = capsys.readouterr().out
+        assert "unsupported on this platform (win32)" in out
+        assert f"C:/usequity.exe --root {tmp_path.resolve()} update" in out

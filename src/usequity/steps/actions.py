@@ -42,7 +42,8 @@ def rederive(lake: Lake, report: Report) -> None:
         ):
             return
         actions = Lake.load(lake, "corporate_actions")
-        factors = adj_factors.derive(actions, closes(lake), Lake.load(lake, "symbol_history"))
+        history = Lake.load(lake, "symbol_history")
+        factors = adj_factors.derive(actions, closes(lake, actions, history), history)
         with lake.write("adjustment-factors") as write:
             write.replace("adj_factors", factors)
             write.complete("adj_factors", [FACTORS_COMPUTED])
@@ -90,7 +91,8 @@ def refresh(
             actions = fresh
         else:
             actions = corporate_actions.merge(Lake.load(lake, "corporate_actions"), fresh, since)
-        factors = adj_factors.derive(actions, closes(lake), Lake.load(lake, "symbol_history"))
+        history = Lake.load(lake, "symbol_history")
+        factors = adj_factors.derive(actions, closes(lake, actions, history), history)
         with lake.write(f"actions-{date.today():%Y%m%d}") as write:
             write.replace("corporate_actions", actions)
             write.empty("corporate_actions", [refreshed_label(date.today())])

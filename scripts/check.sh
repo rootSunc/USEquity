@@ -27,6 +27,7 @@ export USEQUITY_CREDENTIALS="$smoke/no-credentials.toml"
 unset APCA_API_KEY_ID APCA_API_SECRET_KEY MASSIVE_API_KEY OPENFIGI_API_KEY SEC_USER_AGENT
 uv run --no-sync usequity --root "$smoke/lake" init
 uv run --no-sync usequity --root "$smoke/lake" update
+uv run --no-sync usequity --root "$smoke/lake" doctor
 uv run --no-sync usequity --root "$smoke/lake" load trading_calendar \
     --start 2024-01-02 --end 2024-01-02 --out "$smoke/calendar.parquet"
 uv run --no-sync python - "$smoke/calendar.parquet" <<'PY'

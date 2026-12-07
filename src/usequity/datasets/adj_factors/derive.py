@@ -49,14 +49,13 @@ _HISTORY = {
 }
 
 
-def _prior_closes(events: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
-    """``_event`` and ``prev_close``: the last close of each event's security before its ex-date.
+def _lookups(events: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
+    """Where each event's previous close is looked for.
 
-    A security is looked for under every ticker it had, inside that ticker's
-    interval. An event no interval covers takes the last earlier bar under its
-    ticker, when no interval covers that bar either.
+    ``_event``, ``symbol``, ``start_date``, ``_look`` (the last day it may be
+    from) and ``_known`` (whether the event's security is known): every ticker
+    the security had, inside that ticker's interval, else the event's own ticker.
     """
-    closes = bars.select("symbol", "date", "close").drop_nulls().sort("symbol", "date")
     eve = pl.col("ex_date") - pl.duration(days=1)
     known = (
         events.filter(pl.col("security_id").is_not_null())
@@ -77,8 +76,19 @@ def _prior_closes(events: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFram
         eve.alias("_look"),
         pl.lit(False).alias("_known"),
     )
+    return pl.concat([known, unknown])
+
+
+def _prior_closes(events: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
+    """``_event`` and ``prev_close``: the last close of each event's security before its ex-date.
+
+    A security is looked for under every ticker it had, inside that ticker's
+    interval. An event no interval covers takes the last earlier bar under its
+    ticker, when no interval covers that bar either.
+    """
+    closes = bars.select("symbol", "date", "close").drop_nulls().sort("symbol", "date")
     found = (
-        pl.concat([known, unknown])
+        _lookups(events, history)
         .sort("symbol", "_look")
         .join_asof(
             closes,
@@ -101,6 +111,67 @@ def _prior_closes(events: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFram
         .unique("_event", keep="last")
         .select("_event", pl.col("close").alias("prev_close"))
     )
+
+
+def needed_sessions(
+    actions: pl.DataFrame, sessions: pl.DataFrame, history: pl.DataFrame | None = None
+) -> pl.DataFrame:
+    """The ``symbol``, ``date`` rows of *sessions* that :func:`derive` reads for *actions*.
+
+    *sessions* are the days with a close, each ticker's in date order. Derive
+    given only these closes returns what it returns given them all: the last
+    close each event can look back to, the spin-off closes, a session of
+    every ticker (whether a ticker has bars at all) and the latest session.
+    Taken over every split, dividend and spin-off, a superset of the events
+    derive keeps, so more is kept than read, never less.
+    """
+    schema = {"symbol": pl.String, "date": pl.Date}
+    if actions.is_empty() or sessions.is_empty():
+        return pl.DataFrame(schema=schema)
+    if history is None:
+        history = pl.DataFrame(schema=_HISTORY)
+    sessions = sessions.select("symbol", "date").sort("symbol", "date")
+    keys = actions.filter(pl.col("action").is_in(["split", "dividend", "spin_off"])).select(
+        "symbol", "ex_date"
+    )
+    events = attach(keys.unique(), history, "ex_date").with_row_index("_event")
+    looked = (
+        _lookups(events, history)
+        .select("symbol", "_look")
+        .unique()
+        .sort("symbol", "_look")
+        .join_asof(
+            sessions.with_columns(pl.col("date").alias("_at")),
+            left_on="_look",
+            right_on="_at",
+            by="symbol",
+            strategy="backward",
+            check_sortedness=False,
+        )
+        .select("symbol", "date")
+        .drop_nulls()
+    )
+    parts = [
+        looked,
+        sessions.group_by("symbol").agg(pl.col("date").min()),
+        sessions.filter(pl.col("date") == pl.col("date").max()).head(1),
+    ]
+    if "new_symbol" in actions.columns:
+        spins = actions.filter(pl.col("action") == "spin_off").select(
+            "symbol", "ex_date", "new_symbol"
+        )
+        parts.append(spins.select("symbol", pl.col("ex_date").alias("date")))
+        parts.append(
+            spins.select(pl.col("new_symbol").alias("symbol"), "ex_date")
+            .drop_nulls()
+            .join(sessions, on="symbol")
+            .filter(
+                (pl.col("date") >= pl.col("ex_date"))
+                & (pl.col("date") <= pl.col("ex_date") + pl.duration(days=SPIN_OFF_PRICE_DAYS))
+            )
+            .select("symbol", "date")
+        )
+    return pl.concat([part.select(schema.keys()).cast(schema) for part in parts]).unique()
 
 
 def _spin_off_values(actions: pl.DataFrame, bars: pl.DataFrame) -> pl.DataFrame:

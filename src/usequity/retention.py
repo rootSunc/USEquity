@@ -6,6 +6,8 @@ first SEC fill left 87% of the lake's 12.5 GB to files no current snapshot
 used). Retention keeps:
 
 * the newest snapshot, and every snapshot of the last ``keep_days``;
+* every snapshot held in ``holds.json`` (``usequity upgrade`` holds the lake
+  as it found it);
 * each dataset's latest-revision snapshot. A refresh's time is read from the
   revision joined to its snapshot; expiring that snapshot made every dataset
   refreshed as a whole look overdue (measured on a clone: 369 of 370
@@ -23,8 +25,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from equitylake_core.holds import held_snapshots
 from equitylake_core.lake import Lake
 from equitylake_core.lock import LockTimeout, lake_files, lake_lock
+
+from usequity.upgrade import holds
 
 KEEP_DAYS = 7
 GRACE_HOURS = 24
@@ -59,7 +64,8 @@ def plan(
         for snapshot, micros in rows
         if datetime.fromtimestamp(micros / 1e6, UTC) >= since
     }
-    keep = recent | set(latest.values()) | ({every[-1]} if every else set())
+    held = held_snapshots(holds(lake.root).held(moment.date())) & set(every)
+    keep = recent | held | set(latest.values()) | ({every[-1]} if every else set())
     return every, keep
 
 

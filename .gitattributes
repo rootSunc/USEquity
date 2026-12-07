@@ -1,0 +1,3 @@
+# The same bytes on every platform: scripts break on CRLF, saved bodies are compared as stored.
+* text=auto eol=lf
+tests/fixtures/** -text

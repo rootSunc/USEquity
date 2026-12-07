@@ -10,6 +10,7 @@ from pathlib import Path
 
 from equitylake_core.catalog import CatalogError
 from equitylake_core.lock import LockTimeout, lake_lock
+from equitylake_core.records import LakeMigrationRequired
 
 from usequity import (
     REGISTRY,
@@ -17,12 +18,15 @@ from usequity import (
     __version__,
     access,
     config,
+    doctor,
     health,
     lake_root,
     open_lake,
     repair,
     retention,
     schedule,
+    upgrade,
+    versions,
 )
 from usequity.datasets.daily_bars import coverage as bar_coverage
 from usequity.market import VENDORS
@@ -113,7 +117,13 @@ def _sources(args: argparse.Namespace) -> int:
 def _update(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
     started = datetime.now(UTC)
-    print(f"usequity update {started:%Y-%m-%d %H:%M:%S} UTC", flush=True)
+    code_versions = versions.running()
+    run_id = health.start_run(lake, started, code_versions)
+    print(
+        f"usequity update {started:%Y-%m-%d %H:%M:%S} UTC "
+        f"(usequity {code_versions['usequity']}, core {code_versions['equitylake-core']})",
+        flush=True,
+    )
     report = None
     code = 1
     try:
@@ -132,6 +142,7 @@ def _update(args: argparse.Namespace) -> int:
                 notes=len(report.notes) if report else 0,
                 failed=[f.split(":", 1)[0] for f in report.failures] if report else ["update"],
             ),
+            run_id,
         )
 
 
@@ -276,12 +287,48 @@ def _repair(args: argparse.Namespace) -> int:
     return 0
 
 
+def _upgrade(args: argparse.Namespace) -> int:
+    root = lake_root(args.root)
+    open_lake(root)  # refuse a directory that is not a lake
+    pending = upgrade.owed(root)
+    for migration in pending:
+        print(f"owed: {migration.id}: {migration.title}")
+    if not pending:
+        print("the lake owes no migration")
+        return 0
+    if not args.apply:
+        print("run `usequity upgrade --apply` to hold and back up the lake, then migrate it")
+        return 0
+    done = upgrade.apply(root, __version__)
+    if done["held"]:
+        print(
+            f"held {done['held']}, the lake as it was, in {upgrade.HOLDS}: "
+            "retention keeps it until its entry is removed"
+        )
+    if done["backup"]:
+        print(f"catalog copied to {done['backup']}")
+    for step in done["migrations"]:
+        if "error" in step:
+            print(f"{step['id']}: failed: {step['error']}", file=sys.stderr)
+        else:
+            print(f"{step['id']}: {step['affected']:,} row(s) in {step['seconds']}s")
+    return 0 if done["done"] else 1
+
+
 def _schedule(args: argparse.Namespace) -> int:
     root = lake_root(args.root)
+    if not schedule.supported():
+        print(schedule.unsupported(root))
+        return 0 if args.action == "remove" else 1
     if args.action == "install":
         open_lake(root)  # refuse to schedule a directory that is not a lake
         at = time.fromisoformat(args.at)
-        job = schedule.install(root, at)
+        pinned = schedule.pin()
+        if pinned.commit:
+            print(f"installed usequity at commit {pinned.commit} for the schedule")
+            if pinned.edits:
+                print("  uncommitted changes in the checkout are not part of it")
+        job = schedule.install(root, at, pinned.executable)
         print(f"installed {job.label}: daily at {job.at}")
         print(f"  runs   {' '.join(job.command)}")
         print(f"  logs   {root.resolve() / schedule.LOG}")
@@ -297,9 +344,33 @@ def _schedule(args: argparse.Namespace) -> int:
         return 1
     print(f"{job.label}: {'scheduled' if loaded else 'defined but not loaded'}, daily at {job.at}")
     print(f"  file   {job.path}")
+    ran = schedule.scheduled_command(job)
+    if ran:
+        print(f"  runs   {' '.join(ran)}")
+        print(f"  code   usequity {schedule.installed_from(ran[0]) or 'unknown'}")
     for run in health.runs(open_lake(root), last=3):
-        print(f"  ran    {run['started']}  exit {run['exit']}  {run['snapshots']} snapshot(s)")
+        print(f"  ran    {run['started']}  {_outcome(run)}  {run['snapshots']} snapshot(s)")
     return 0 if loaded else 1
+
+
+def _doctor(args: argparse.Namespace) -> int:
+    found = doctor.checks(lake_root(args.root))
+    for check in found:
+        print(
+            f"{check.state.upper() if check.state == 'fail' else check.state:<6}"
+            f"{check.name:<12}{check.detail}"
+        )
+    failed = [check.name for check in found if check.state == "fail"]
+    print(f"{len(failed)} check(s) failed: {', '.join(failed)}" if failed else "all checks passed")
+    return 1 if failed else 0
+
+
+def _outcome(run: dict) -> str:
+    if run.get("state") == "interrupted":
+        return "INTERRUPTED (no end recorded; see logs/update.log)"
+    if run.get("state") == "running":
+        return f"running (pid {run.get('pid')})"
+    return f"exit {run['exit']}"
 
 
 def _coverage_note(spec, cells) -> str:
@@ -358,7 +429,7 @@ def _status(args: argparse.Namespace) -> int:
             if run.get("failed"):
                 missing += f", FAILED: {', '.join(run['failed'])}"
             print(
-                f"  {run['started']}  exit {run['exit']}  {run['snapshots']} snapshot(s), "
+                f"  {run['started']}  {_outcome(run)}  {run['snapshots']} snapshot(s), "
                 f"{run['notes']} note(s){missing}"
             )
     return 0
@@ -462,12 +533,22 @@ def parser() -> argparse.ArgumentParser:
         "--coverage-only", action="store_true", help="record gaps from archived market responses"
     )
     repairing.set_defaults(run=_repair)
+    upgrading = commands.add_parser(
+        "upgrade", help="list the format migrations the lake owes; --apply runs them"
+    )
+    upgrading.add_argument(
+        "--apply", action="store_true", help="hold and back up the lake, then migrate it"
+    )
+    upgrading.set_defaults(run=_upgrade)
     planned = commands.add_parser("schedule", help="run `update` every day (macOS, Linux)")
     planned.add_argument("action", choices=["install", "status", "remove"])
     planned.add_argument(
         "--at", default="06:30", help="New York time to run at, HH:MM (default: 06:30)"
     )
     planned.set_defaults(run=_schedule)
+    commands.add_parser(
+        "doctor", help="check this install and the lake: versions, settings, format, schedule"
+    ).set_defaults(run=_doctor)
     commands.add_parser(
         "sources", help="which vendor fills which role for each dataset, and what is missing"
     ).set_defaults(run=_sources)
@@ -499,7 +580,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         return args.run(args)
-    except (CatalogError, LockTimeout, ValueError, schedule.ScheduleError) as exc:
+    except (
+        CatalogError,
+        LakeMigrationRequired,
+        LockTimeout,
+        ValueError,
+        schedule.ScheduleError,
+    ) as exc:
         print(f"usequity: {exc}", file=sys.stderr)
         return 1
 

@@ -30,6 +30,8 @@ RANKS: dict[str, int] = {
     # Helpers with no lake knowledge.
     "usequity.symbols": 0,
     "usequity.config": 0,
+    # Which code is running.
+    "usequity.versions": 0,
     # Pure frame joins. Not a market interface: it does not read a lake.
     "usequity.intervals": 0,
     # Market-free; moves into the core (design §9.2, K3).
@@ -52,10 +54,13 @@ RANKS: dict[str, int] = {
     "usequity.repair": 40,
     "usequity.health": 40,
     "usequity.retention": 40,
+    "usequity.upgrade": 40,
     "usequity.schedule": 40,
     # Entry points.
     "usequity": 50,
     "usequity.cli": 50,
+    # Checks an install and its lake for `usequity doctor`.
+    "usequity.doctor": 50,
 }
 
 

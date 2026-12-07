@@ -528,19 +528,20 @@ def _publish_sources(
             raise ValueError(
                 "the lake changed during source replacement; retry with the latest snapshot"
             )
+        actions = tables.get("corporate_actions")
+        if actions is None:
+            actions = Lake.load(lake, "corporate_actions")
+        history = Lake.load(lake, "symbol_history")
         bars = tables.get("daily_bars")
         prices = (
-            closes(lake)
+            closes(lake, actions, history)
             if bars is None
             else closing_prices(
                 bars.select("symbol", "date", "close"),
                 tables["official_closes"].select("symbol", "date", "price"),
             )
         )
-        actions = tables.get("corporate_actions")
-        if actions is None:
-            actions = Lake.load(lake, "corporate_actions")
-        factors = adj_factors.derive(actions, prices, Lake.load(lake, "symbol_history"))
+        factors = adj_factors.derive(actions, prices, history)
         with lake.write(f"replace-{moment:%Y%m%d}") as write:
             for dataset, rows in {**tables, "adj_factors": factors}.items():
                 if write.replace(dataset, rows) != rows.height:

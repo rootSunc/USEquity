@@ -29,7 +29,7 @@ dev = [
 
 # Until Core is released separately, install its package from a fixed CNEquity commit.
 [tool.uv.sources]
-equitylake-core = { git = "https://github.com/rootSunc/CNEquity.git", rev = "55c8d2d416001023932fb369708614e421853806", subdirectory = "src/equitylake_core" }
+equitylake-core = { git = "https://github.com/rootSunc/CNEquity.git", rev = "7409d9d5dc67d0a56decf0b795cc4908c2e51767", subdirectory = "src/equitylake_core" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/usequity"]
