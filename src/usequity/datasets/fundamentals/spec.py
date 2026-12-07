@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from equitylake_core.spec import DatasetSpec, Rule
+from equitylake_core.spec import DatasetSpec, Lookup, Rule
 
 SPEC = DatasetSpec(
     name="fundamentals",
@@ -42,6 +42,11 @@ SPEC = DatasetSpec(
     time="period_end",
     partition="year",
     sort=("cik", "item", "period_end", "filed"),
+    order=("cik", "item", "period_end", "period_type", "filed", "accession"),
+    # Known when its filing was accepted. A read keeps one row per issuer, item and
+    # period: the latest filing's, of those known by its moment.
+    available=Lookup("filings", ("cik", "accession"), "accepted_at"),
+    fact=("cik", "item", "period", "period_type"),
     rules=(
         Rule("days_not_negative", "days >= 0"),
         Rule("known_period_type", "period_type IN ('instant', 'quarter', 'year')"),

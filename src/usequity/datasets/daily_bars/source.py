@@ -10,11 +10,10 @@ from equitylake_core.source import Fetcher, FetchError, gather
 
 from usequity.datasets.daily_bars.alpaca import BARS_SCHEMA, AlpacaBars
 from usequity.datasets.daily_bars.massive import GroupedDaily, grouped_request
+from usequity.datasets.daily_bars.spec import DIVERGENCE
 from usequity.sources import alpaca, massive
 from usequity.symbols import plain
 
-#: Flag: the second source's open, high, low or close is not the stored one.
-DIVERGENCE = "cross_source_divergence"
 _PRICES = ("open", "high", "low", "close")
 #: Alpaca cuts prices to four decimals and Massive gives six (0.3999 against
 #: 0.399999), so prices within one 0.0001 tick, or one part in 10^8 of a price

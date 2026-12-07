@@ -27,6 +27,11 @@ from __future__ import annotations
 
 import polars as pl
 
+from usequity.datasets.adj_factors.spec import (
+    DIVIDEND_EXCEEDS_PRICE,
+    MISSING_PRIOR_CLOSE,
+    MISSING_SPIN_OFF_PRICE,
+)
 from usequity.intervals import attach
 
 SCHEMA = {
@@ -291,11 +296,11 @@ def derive(
     ) * pl.col("spin_m")
     flags = pl.concat_list(
         pl.when(missing)
-        .then(pl.lit(["missing_prior_close"]))
+        .then(pl.lit([MISSING_PRIOR_CLOSE]))
         .when(exceeds)
-        .then(pl.lit(["dividend_exceeds_price"]))
+        .then(pl.lit([DIVIDEND_EXCEEDS_PRICE]))
         .otherwise(_NO_FLAG),
-        pl.when(pl.col("unpriced")).then(pl.lit(["missing_spin_off_price"])).otherwise(_NO_FLAG),
+        pl.when(pl.col("unpriced")).then(pl.lit([MISSING_SPIN_OFF_PRICE])).otherwise(_NO_FLAG),
     )
     return (
         events.with_columns(split_factor=pl.col("split_m"), dividend_factor=dividend_m, flags=flags)

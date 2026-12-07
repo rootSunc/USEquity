@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from equitylake_core.coverage import Coverage
-from equitylake_core.spec import DatasetSpec, Rule
+from equitylake_core.spec import DatasetSpec, Lookup, Rule
 
 SPEC = DatasetSpec(
     name="financial_facts",
@@ -46,4 +46,7 @@ SPEC = DatasetSpec(
         Rule("days_not_negative", "days >= 0"),
         Rule("period_fits_its_days", "(days = 0) = (period_start IS NULL)"),
     ),
+    # Known when its filing was accepted; a fact whose filing `filings` lacks is never
+    # known as of a moment. Every filing's figure is its own row: a read keeps them all.
+    available=Lookup("filings", ("cik", "accession"), "accepted_at"),
 )

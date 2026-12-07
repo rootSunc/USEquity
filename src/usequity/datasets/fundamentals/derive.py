@@ -256,20 +256,3 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
         )
         .sort("cik", "item", "period_end", "filed", "days")
     )
-
-
-def latest(rows: pl.DataFrame, as_of=None) -> pl.DataFrame:
-    """Per issuer, item and period, the value of the latest filing filed on or before *as_of*.
-
-    A period is the month it ends in and its type: filers do not always give
-    one quarter the same first or last day (2011-12-31 or 2012-01-01; 12-30 or
-    12-31).
-    """
-    if as_of is not None:
-        rows = rows.filter(pl.col("filed") <= pl.lit(as_of).cast(pl.Date))
-    available = "accepted_at" if "accepted_at" in rows.columns else "filed"
-    return (
-        rows.sort(available, "accession")
-        .unique(["cik", "item", "period", "period_type"], keep="last", maintain_order=False)
-        .sort("cik", "item", "period_end", "period_type")
-    )

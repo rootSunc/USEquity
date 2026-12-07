@@ -32,11 +32,10 @@ from datetime import UTC, date, datetime, timedelta
 import polars as pl
 from equitylake_core.source import Request
 
+from usequity.datasets.daily_bars.spec import GUESSED
 from usequity.sources.yahoo import NAME
 
 CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
-#: A row restored through an odd-ratio event Yahoo may not have applied yet.
-GUESSED = "spin_off_guessed"
 #: How old an odd-ratio event must be before Yahoo's prices are trusted to include it.
 SETTLED = timedelta(days=120)
 

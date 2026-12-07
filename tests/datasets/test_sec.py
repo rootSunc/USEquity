@@ -10,6 +10,7 @@ import polars as pl
 import pytest
 from equitylake_core.extensions import ExtensionUnavailableError
 from equitylake_core.raw import RawArchive
+from equitylake_core.read import latest
 from equitylake_core.source import Fetcher, Policy, Response
 
 from usequity import REGISTRY, USLake
@@ -159,8 +160,15 @@ def test_a_restated_period_is_known_only_from_its_filing():
     restated = _fact("2024-09-29", "2024-12-28", 105, "A-Q1-2026", "2026-01-30", fy=2026)
     rows = fundamentals.derive(facts_sec.parse_companyfacts(companyfacts(extra=(restated,))))
     q1 = rows.filter((pl.col("item") == "revenue") & (pl.col("period_end") == date(2024, 12, 28)))
-    assert fundamentals.latest(q1, date(2025, 6, 1))["value"].to_list() == [100.0]
-    assert fundamentals.latest(q1)["value"].to_list() == [105.0]
+    assert _latest(q1, date(2025, 6, 1))["value"].to_list() == [100.0]
+    assert _latest(q1)["value"].to_list() == [105.0]
+
+
+def _latest(rows: pl.DataFrame, as_of: date | None = None) -> pl.DataFrame:
+    """Per issuer, item and period, the figure of the latest filing filed by *as_of*."""
+    if as_of is not None:
+        rows = rows.filter(pl.col("filed") <= as_of)
+    return latest(rows.sort("accession").lazy(), fundamentals.SPEC, "filed").collect()
 
 
 def test_timestamp_queries_use_acceptance_and_do_not_borrow_a_later_restatement(lake, tmp_path):
@@ -207,7 +215,10 @@ def test_timestamp_queries_use_acceptance_and_do_not_borrow_a_later_restatement(
             where=pl.col("item") == "revenue",
         )
         assert rows.rows() == [("A-Q2", 90.0)]
-    assert "A-UNKNOWN" in lake.load("financial_facts", as_of="2025-05-02")["accession"]
+    # A fact whose filing `filings` lacks has no known acceptance: never known as of a
+    # moment, still read without one.
+    assert "A-UNKNOWN" not in lake.load("financial_facts", as_of="2030-01-01")["accession"]
+    assert "A-UNKNOWN" in lake.load("financial_facts")["accession"]
     assert lake.load("fundamentals", as_of="2024-01-01T00:00:00Z").is_empty()
     with pytest.raises(ValueError, match="time zone"):
         lake.load("filings", as_of="2025-05-02T16:00:00")
@@ -280,7 +291,17 @@ class Edgar:
                 archive.writestr(
                     f"CIK{CIK}.json", submissions(older=(f"CIK{CIK}-submissions-001.json",))
                 )
-                older = json.loads(submissions(accessions=(("A-OLD", "10-K", "2010-10-27"),)))
+                # The quarters companyfacts cites are filings too: a fact is known from its filing.
+                older = json.loads(
+                    submissions(
+                        accessions=(
+                            ("A-OLD", "10-K", "2010-10-27"),
+                            ("A-Q1", "10-Q", "2025-01-31"),
+                            ("A-Q2", "10-Q", "2025-05-02"),
+                            ("A-Q3", "10-Q", "2025-08-01"),
+                        )
+                    )
+                )
                 archive.writestr(
                     f"CIK{CIK}-submissions-001.json", json.dumps(older["filings"]["recent"])
                 )
@@ -308,7 +329,7 @@ def test_a_fill_then_a_day_brings_everything_up_to_date(lake, monkeypatch):
     # Only followed issuers: Apple is on SEC's ticker list, the other CIK is not.
     assert lake.load("issuers")["cik"].to_list() == [CIK]
     stored = lake.load("filings").sort("filed")
-    assert stored["accession"].to_list() == ["A-OLD", "A-K", "A-Q4"]
+    assert stored["accession"].to_list() == ["A-OLD", "A-Q1", "A-Q2", "A-Q3", "A-K", "A-Q4"]
     assert not (lake.root / "staging" / "sec" / "companyfacts.zip").exists()
     facts = lake.load("financial_facts")
     assert "A-Q4" in facts["accession"].to_list()
@@ -324,10 +345,7 @@ def test_a_fill_then_a_day_brings_everything_up_to_date(lake, monkeypatch):
     assert earlier.filter(pl.col("item") == "revenue")["period_end"].max() == date(2025, 6, 28)
     assert lake.load("filings", symbols=["AAPL"], as_of="2025-10-31")[
         "accession"
-    ].sort().to_list() == [
-        "A-K",
-        "A-OLD",
-    ]
+    ].sort().to_list() == ["A-K", "A-OLD", "A-Q1", "A-Q2", "A-Q3"]
     again = update(lake, now=datetime(2025, 11, 4, 12, tzinfo=UTC), fetcher=fetcher, identity=False)
     assert not [c for c in again.commits if set(c.rows) & {"filings", "financial_facts"}]
 
@@ -517,9 +535,7 @@ def test_one_quarter_given_two_ways_is_one_period_and_definitions_never_mix():
         )
     )
     derived = fundamentals.derive(rows)
-    q1 = fundamentals.latest(derived).filter(
-        (pl.col("item") == "revenue") & (pl.col("period") == "2024-12")
-    )
+    q1 = _latest(derived).filter((pl.col("item") == "revenue") & (pl.col("period") == "2024-12"))
     assert q1.height == 1 and q1["value"].to_list() == [101.0]
     # SalesRevenueNet (ranked lower) is the same quantity; never used where Revenues is.
     assert set(derived.filter(pl.col("item") == "revenue")["concept"]) == {"Revenues"}

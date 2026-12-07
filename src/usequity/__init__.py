@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
 from duckdb import CatalogException
 from equitylake_core import hooks
 from equitylake_core.lake import Lake
-from equitylake_core.read import empty
+from equitylake_core.read import as_of_moment, empty, latest
 from equitylake_core.read import load as read
 
 from usequity.adjust import apply_adjustment
@@ -46,17 +46,14 @@ def _day(value: date | datetime | str | None) -> date | None:
     return value
 
 
-def _as_of(value: date | datetime | str | None) -> tuple[date | None, datetime | None]:
-    if isinstance(value, str):
-        try:
-            value = date.fromisoformat(value)
-        except ValueError:
-            value = datetime.fromisoformat(value)
-    if isinstance(value, datetime):
-        if value.utcoffset() is None:
-            raise ValueError("as_of timestamps require a time zone offset")
-        return value.astimezone(EASTERN).date(), value.astimezone(UTC)
-    return value, None
+def _as_of(value: date | datetime | str | None) -> tuple[date | None, date | datetime | None]:
+    """The New York day *value* falls on, and *value* as a day or an aware timestamp."""
+    if value is None:
+        return None, None
+    moment = as_of_moment(value)
+    if isinstance(moment, datetime):
+        return moment.astimezone(EASTERN).date(), moment
+    return moment, moment
 
 
 def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFrame:
@@ -119,7 +116,7 @@ class USLake(Lake):
         """
         if adjust is not None and dataset != "daily_bars":
             raise ValueError(f"{dataset} has no adjustment")
-        day, cutoff = _as_of(as_of)
+        day, moment = _as_of(as_of)
         spec = self.registry[dataset]
         by_ticker = "symbol" in spec.key and spec.time is not None
         by_issuer = "cik" in spec.key
@@ -132,7 +129,9 @@ class USLake(Lake):
             def load(name, **options):
                 dataset_spec = self.registry[name]
                 try:
-                    return read(catalog, dataset_spec, snapshot=version, **options)
+                    return read(
+                        catalog, dataset_spec, snapshot=version, registry=self.registry, **options
+                    )
                 except CatalogException as exc:
                     # The engine checks table names at the head before listing the pinned files.
                     if f"Table with name {name} does not exist at version {version}!" not in str(
@@ -145,7 +144,7 @@ class USLake(Lake):
 
             if by_issuer:
                 return self._load_by_issuer(
-                    load, dataset, start, end, columns, where, symbols, day, cutoff
+                    load, dataset, start, end, columns, where, symbols, day, moment
                 )
             if by_ticker:
                 return self._load_by_ticker(
@@ -194,7 +193,7 @@ class USLake(Lake):
             raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
         return frame.select(*wanted, "security_id")
 
-    def _load_by_issuer(self, load, dataset, start, end, columns, where, symbols, day, cutoff):
+    def _load_by_issuer(self, load, dataset, start, end, columns, where, symbols, day, moment):
         spec = self.registry[dataset]
         named = pl.lit(True)
         if symbols is not None:
@@ -211,33 +210,26 @@ class USLake(Lake):
         if unknown:
             raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
 
-        if cutoff is not None and dataset in {"financial_facts", "fundamentals"}:
+        if dataset == "fundamentals" and isinstance(moment, datetime):
             accepted = load(
                 "filings",
                 columns=["cik", "accession", "accepted_at"],
-                where=named & (pl.col("accepted_at") <= cutoff),
+                where=named,
+                as_of=moment,
                 sort=False,
             )
-            if dataset == "fundamentals":
-                frame = _fundamentals_at(load, accepted, named, start, end, where)
-                return fundamentals.latest(frame).select(wanted)
-            predicate = named if where is None else named & where
-            frame = load(dataset, start=start, end=end, where=predicate)
-            return frame.join(
-                accepted, on=["cik", "accession"], how="semi", maintain_order="left"
-            ).select(wanted)
+            if accepted.is_empty():
+                return load(dataset, where=pl.lit(False)).select(wanted)
+            frame = _fundamentals_at(load, accepted, named, start, end, where)
+            frame = latest(frame.sort("accession").lazy(), spec, "accepted_at")
+            return frame.sort(list(spec.order)).select(wanted).collect()
 
         predicate = named if where is None else named & where
-        if cutoff is not None and dataset == "filings":
-            predicate &= pl.col("accepted_at") <= cutoff
-        elif day is not None and "filed" in spec.columns:
-            predicate &= pl.col("filed") <= day
         if dataset == "fundamentals":
             predicate &= pl.col("period_end") <= pl.col("filed")
-        frame = load(dataset, start=start, end=end, where=predicate)
-        if dataset == "fundamentals":
-            frame = fundamentals.latest(frame)
-        return frame.select(wanted)
+        # Issuers make no point-in-time claim: there *as_of* only says whom a symbol names.
+        as_of = moment if spec.available is not None else None
+        return load(dataset, start=start, end=end, where=predicate, as_of=as_of).select(wanted)
 
 
 def _fundamentals_at(load, accepted, named, start, end, where) -> pl.DataFrame:
@@ -255,8 +247,6 @@ def _fundamentals_at(load, accepted, named, start, end, where) -> pl.DataFrame:
     if last is not None:
         predicate &= period <= last
         selected &= period <= last
-    if accepted.is_empty():
-        return load("fundamentals", where=pl.lit(False))
     facts = load("financial_facts", where=predicate, sort=False)
     frame = fundamentals.derive(facts.join(accepted, on=["cik", "accession"], how="inner"))
     return frame.filter(selected if where is None else selected & where)

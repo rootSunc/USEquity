@@ -36,4 +36,7 @@ SPEC = DatasetSpec(
     # Kept current a day at a time: owed a refresh once a day has passed since the last.
     coverage=Coverage("day", by="write", lag=timedelta(days=1)),
     rules=(Rule("cik_is_ten_digits", "length(cik) = 10"),),
+    # Contents are public from acceptance, which can be the evening before `filed`
+    # (after 17:30) or, rarely, days after it.
+    available="accepted_at",
 )

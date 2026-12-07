@@ -5,6 +5,20 @@ from datetime import date
 from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
 
+from usequity.datasets import flags
+
+#: The second source's open, high, low or close is not the stored one.
+DIVERGENCE = "cross_source_divergence"
+#: Restored through an odd-ratio event Yahoo may not have applied yet.
+GUESSED = "spin_off_guessed"
+FLAGS = {
+    DIVERGENCE: "the second source's open, high, low or close is not the stored one",
+    GUESSED: (
+        "restored from Yahoo's adjusted prices through a recent odd-ratio event "
+        "Yahoo may not have applied yet"
+    ),
+}
+
 SPEC = DatasetSpec(
     name="daily_bars",
     description=(
@@ -39,5 +53,6 @@ SPEC = DatasetSpec(
         Rule("low_is_lowest", "low <= open AND low <= close"),
         Rule("prices_positive", "open > 0 AND high > 0 AND low > 0 AND close > 0"),
         Rule("volume_not_negative", "volume >= 0"),
+        flags.declared(FLAGS),
     ),
 )

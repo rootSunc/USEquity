@@ -6,6 +6,7 @@ from datetime import date
 
 from equitylake_core.spec import Registry
 
+from usequity.calendar import EASTERN
 from usequity.datasets import (
     adj_factors,
     corporate_actions,
@@ -34,7 +35,8 @@ REGISTRY = Registry(
         filings.SPEC,
         financial_facts.SPEC,
         fundamentals.SPEC,
-    ]
+    ],
+    zone=EASTERN,
 )
 
 #: Every vendor this package can ask, by name.
