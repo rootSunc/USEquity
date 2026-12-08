@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, timedelta
@@ -287,7 +288,6 @@ def traded_in(lake, symbols) -> Callable[[str, date, date], bool]:
     The bars of *symbols* (the tickers changes start from, and those with a
     share-class FIGI) are read once.
     """
-    import numpy as np
     from equitylake_core.lake import Lake
 
     rows = (
@@ -300,13 +300,13 @@ def traded_in(lake, symbols) -> Callable[[str, date, date], bool]:
         .group_by("symbol")
         .agg(pl.col("date").unique().sort())
     )
-    days = {symbol: np.array(list_, dtype="datetime64[D]") for symbol, list_ in rows.iter_rows()}
+    days: dict[str, list[date]] = dict(rows.iter_rows())
 
     def traded(symbol: str, first: date, last: date) -> bool:
         found = days.get(symbol)
-        if found is None:
+        if not found:
             return False
-        at = np.searchsorted(found, np.datetime64(first, "D"))
-        return bool(at < len(found) and found[at] <= np.datetime64(last, "D"))
+        at = bisect_left(found, first)
+        return at < len(found) and found[at] <= last
 
     return traded

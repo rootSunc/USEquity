@@ -67,6 +67,8 @@ def test_superseded_files_go_and_reads_and_refresh_times_stay(lake):
     assert len(files()) < before
     assert lake.load("daily_bars")["close"].to_list() == [12.0]
     assert lake.load("symbol_history")["security_id"].to_list() == ["US1"]
-    # The identity's revision snapshot was kept, so its refresh time still reads.
+    # Its revision is now read from a later snapshot; its time is its own record's.
     assert health.refreshed_on(lake, "symbol_history") == refreshed
+    # Retention settles: once its own bookkeeping is done, a run changes nothing.
+    retention.apply(lake, keep_days=7, grace_hours=0, now=later)
     assert retention.apply(lake, keep_days=7, grace_hours=0, now=later).expired == 0

@@ -6,32 +6,33 @@ day or per week. The core's planner compares that with what is stored, so
 "is this lake current?" has one answer, used by ``update`` to decide what is
 due and by ``status`` to report it.
 
-Every ``update`` appends a line to ``logs/runs.jsonl`` in the lake when it
-starts (with the code it runs) and another when it ends. A start with no end
-is a run that was killed or is still going: :func:`runs` tells them apart by
-whether its process is alive.
+Every ``update`` is a run in the core's run table (`equitylake_core.app.journal`)
+at ``logs/runs.sqlite``: recorded before it starts (with the code it runs), each
+step with its status, and closed when it ends. A run that was killed reads as
+``interrupted``: the core tells it from a live one by the run lock it held.
+Lakes that kept the earlier ``logs/runs.jsonl`` move it in with
+``usequity upgrade --apply`` (:func:`import_run_log`).
 """
 
 from __future__ import annotations
 
 import json
-import os
-import sys
-import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
+from equitylake_core.app.journal import Journal
+from equitylake_core.app.steps import Outcome, Status
 from equitylake_core.coverage import attempted, label
 from equitylake_core.lake import Commit, Lake
 from equitylake_core.plan import Plan, Scope, plan
 
 from usequity.market import LakeCalendar
 
-RUNS = Path("logs") / "runs.jsonl"
-#: No update runs this long; a start older than this without an end was cut off.
-RUN_LIMIT = timedelta(hours=24)
+RUNS = Path("logs") / "runs.sqlite"
+#: The run log before the run table (until 2026-12-08).
+RUN_LOG = Path("logs") / "runs.jsonl"
 #: Bars of a session are asked for this long after its close.
 SETTLE = timedelta(minutes=30)
 #: How far back a due check looks; a refreshed dataset owes only its latest cell anyway.
@@ -49,6 +50,8 @@ class Report:
     #: Steps that failed, each with its traceback; the other steps still ran.
     failures: list[str] = field(default_factory=list)
     requests: dict[str, int] = field(default_factory=dict)
+    #: How each step of an update ended, by step name.
+    outcomes: dict[str, Outcome] = field(default_factory=dict)
 
 
 def final_session(lake: Lake, now: datetime) -> date | None:
@@ -100,84 +103,48 @@ def refreshed_label(day: date) -> str:
     return label("day", day)
 
 
-@dataclass(frozen=True)
-class Run:
-    started: datetime
-    finished: datetime
-    exit: int
-    snapshots: int
-    missing: list[str]
-    notes: int
-    #: Steps that failed (their tracebacks are in logs/update.log).
-    failed: list[str] = field(default_factory=list)
-
-
-def start_run(lake: Lake, started: datetime, code: dict[str, str]) -> str:
-    """Record that a run began, before it does anything; returns its id."""
-    run = uuid.uuid4().hex[:12]
-    _append(
-        lake,
-        {
-            "event": "started",
-            "run": run,
-            "started": started.isoformat(timespec="seconds"),
-            "pid": os.getpid(),
-            "code": code,
-        },
-    )
-    return run
-
-
-def record_run(lake: Lake, run: Run, run_id: str | None = None) -> None:
-    entry = {
-        "event": "finished",
-        "run": run_id,
-        "started": run.started.isoformat(timespec="seconds"),
-        "finished": run.finished.isoformat(timespec="seconds"),
-        "exit": run.exit,
-        "snapshots": run.snapshots,
-        "missing": run.missing,
-        "notes": run.notes,
-        "failed": run.failed,
-    }
-    _append(lake, entry)
-
-
-def _append(lake: Lake, entry: dict) -> None:
-    path = lake.root / RUNS
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry) + "\n")
-
-
-def _alive(pid: object) -> bool:
-    if not isinstance(pid, int) or pid <= 0:
-        return False
-    if sys.platform == "win32":
-        # os.kill(pid, 0) would end the process on Windows.
-        from equitylake_core.windows_process import pid_alive
-
-        return pid_alive(pid)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+def journal(root: Path) -> Journal:
+    """The lake's run table."""
+    return Journal(Path(root) / RUNS, lock_root=Path(root))
 
 
 def runs(lake: Lake, last: int = 5) -> list[dict]:
-    """The latest *last* runs, oldest first, a start and its end as one.
+    """The latest *last* runs, oldest first, each with what it recorded when it ended.
 
-    A run that started and never ended has ``exit`` None and ``state``
-    ``running`` while its process lives, else ``interrupted``. Lines from
-    before runs recorded their start are runs that ended.
+    ``status`` is the core's word (``running``, ``interrupted`` for one that
+    died, else how it ended); ``started``, ``exit``, ``snapshots``,
+    ``missing``, ``notes`` and ``failed`` come from the run's metadata.
     """
-    path = lake.root / RUNS
+    found = []
+    for run in journal(lake.root).runs(last):
+        extra = run["metadata"]
+        found.append(
+            {
+                **run,
+                "started": run["started_at"],
+                "exit": extra.get("exit"),
+                "snapshots": extra.get("snapshots", 0),
+                "missing": extra.get("missing", []),
+                "notes": extra.get("notes", 0),
+                "failed": extra.get("failed", []),
+            }
+        )
+    return found
+
+
+def run_status(exit_code: int | None) -> Status:
+    """The core status of a run that ended with *exit_code* (None: still going)."""
+    if exit_code is None:
+        return Status.RUNNING
+    return {0: Status.SUCCESS, 2: Status.DEGRADED}.get(exit_code, Status.FAILED)
+
+
+def import_run_log(root: Path, *, apply: bool = False) -> dict:
+    """Move ``logs/runs.jsonl`` into the run table; the file is kept as ``runs.jsonl.imported``."""
+    path = Path(root) / RUN_LOG
     if not path.is_file():
-        return []
-    found: list[dict] = []
+        return {"runs": 0, "affected": 0}
+    entries: list[dict] = []
     by_id: dict[str, dict] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
@@ -186,21 +153,37 @@ def runs(lake: Lake, last: int = 5) -> list[dict]:
         event = entry.pop("event", "finished")
         run_id = entry.get("run")
         if event == "started":
-            entry.update(exit=None, snapshots=0, missing=[], notes=0, failed=[])
-            found.append(entry)
+            entries.append(entry)
             if run_id:
                 by_id[run_id] = entry
             continue
         began = by_id.pop(run_id, None) if run_id else None
         if began is None:
-            found.append(entry)
+            entries.append(entry)
         else:
             began.update(entry)
-    for entry in found:
-        if "finished" in entry:
-            entry["state"] = "ended"
-        else:
-            # A day on, a live pid is another process that reused the number.
-            recent = datetime.fromisoformat(entry["started"]) > datetime.now(UTC) - RUN_LIMIT
-            entry["state"] = "running" if recent and _alive(entry.get("pid")) else "interrupted"
-    return found[-last:]
+    if not apply:
+        return {"runs": len(entries), "affected": len(entries)}
+    table = journal(root)
+    known = {run["run_id"] for run in table.runs(last=1_000_000)}
+    for number, entry in enumerate(entries):
+        run_id = entry.get("run") or f"log{number:06d}"
+        if run_id in known:
+            continue
+        exit_code = entry.get("exit")
+        table.record(
+            run_id,
+            "update",
+            started_at=entry["started"],
+            status=run_status(exit_code),
+            reason=None if exit_code in (None, 0) else f"exit_{exit_code}",
+            finished_at=entry.get("finished"),
+            code=entry.get("code"),
+            metadata={
+                key: entry[key]
+                for key in ("exit", "snapshots", "missing", "notes", "failed", "pid")
+                if key in entry
+            },
+        )
+    path.rename(path.with_name(path.name + ".imported"))
+    return {"runs": len(entries), "affected": len(entries)}

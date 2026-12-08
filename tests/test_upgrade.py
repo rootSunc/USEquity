@@ -10,6 +10,7 @@ import pytest
 from equitylake_core.catalog import Catalog
 from equitylake_core.extensions import ExtensionUnavailableError
 from equitylake_core.records import REVISIONS_TABLE, LakeMigrationRequired
+from equitylake_core.retention import plan_retention
 
 from usequity import REGISTRY, USLake, retention, upgrade
 from usequity.cli import main
@@ -85,11 +86,17 @@ def test_retention_keeps_the_snapshot_an_upgrade_held(lean):
             write.commit()
 
     later = datetime.now(UTC) + timedelta(days=30)
-    every, keep = retention.plan(lake, keep_days=7, now=later)
-    assert snapshot in every and snapshot in keep
+
+    def kept():
+        with lake.catalog() as catalog:
+            held = upgrade.holds(lean).held(later.date())
+            return plan_retention(
+                catalog, keep=retention.KEEP, held=held, keep_days=7, now=later.timestamp()
+            ).keep
+
+    assert snapshot in kept()
     retention.apply(lake, keep_days=7, grace_hours=0, now=later)
     lake.load("trading_calendar", snapshot=snapshot)  # its files are still there
 
     upgrade.holds(lean).release(held)
-    _, keep = retention.plan(lake, keep_days=7, now=later)
-    assert snapshot not in keep
+    assert snapshot not in kept()

@@ -106,6 +106,32 @@ def test_a_failing_step_is_reported_and_the_rest_still_run(lake, monkeypatch):
     assert report.failures[0].startswith("corporate actions: failed")
     assert "RuntimeError: boom" in report.failures[0]
     assert ran == ["sec"]
+    outcomes = {name: str(outcome.status) for name, outcome in report.outcomes.items()}
+    assert outcomes["corporate actions"] == "failed" and outcomes["sec"] == "success"
+    assert outcomes["security identity"] == "skipped"  # not asked for
+    assert outcomes["retention"] == "blocked"  # never after a failure
+
+
+def test_each_step_of_an_update_lands_in_the_run_table(lake, monkeypatch):
+    from equitylake_core.app.steps import overall
+
+    from usequity import health
+
+    monkeypatch.setattr("usequity.steps.run._refresh_sec", lambda *a, **k: None)
+    roles = resolve(ROLES, {"alpaca": "no", "massive": "", "sec": "", "yahoo": "no"}, {})
+    table = health.journal(lake.root)
+    with table.run("update") as run:
+        report = update(
+            lake, now=NOW, fetcher=massive([]), roles=roles, identity=False, recorder=run
+        )
+        run.finish(overall(report.outcomes.values()))
+    (recorded,) = table.runs()
+    steps = {row["step"]: row for row in table.steps(recorded["run_id"])}
+    assert list(steps) == list(report.outcomes)
+    identity = steps["security identity"]
+    assert (identity["status"], identity["reason"]) == ("skipped", "not_due")
+    assert steps["sec"]["status"] == "success" and steps["retention"]["status"] == "success"
+    assert recorded["status"] == str(overall(report.outcomes.values()))
 
 
 def test_a_dividend_declared_years_ahead_does_not_move_the_refresh_window(lake):

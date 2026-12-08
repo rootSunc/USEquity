@@ -16,6 +16,7 @@ from usequity.datasets.securities.source import (
     rename,
     retired_records,
     ticker,
+    traded_in,
 )
 
 RENAMED = date(2022, 6, 9)
@@ -183,6 +184,15 @@ def test_a_symbol_names_a_security_through_all_its_tickers(lake):
     # FB as of the day before the change was the company.
     then = lake.load("daily_bars", symbols=["FB"], as_of="2022-06-08", end="2022-06-09")
     assert then["symbol"].to_list() == ["FB", "FB", "META"]
+
+
+def test_traded_in_answers_whether_a_ticker_has_bars_between_two_days(lake):
+    traded = traded_in(lake, ["FB", "META"])
+    assert traded("FB", date(2022, 6, 8), date(2022, 6, 8))
+    assert traded("FB", date(2022, 6, 1), date(2022, 6, 7))
+    assert not traded("FB", date(2022, 6, 11), date(2022, 6, 30))
+    assert not traded("FB", date(2022, 6, 1), date(2022, 6, 6))
+    assert not traded("ZZZ", date(2022, 6, 7), date(2022, 6, 10))  # not asked for
 
 
 def test_rows_no_interval_covers_are_kept_and_not_identified(lake):

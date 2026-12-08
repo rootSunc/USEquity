@@ -383,7 +383,7 @@ def test_a_session_no_source_serves_stays_missing(lake):
         fetcher=market.fetcher(lake.root, with_massive=False),
     )
     assert report.missing == [FRIDAY]
-    assert report.notes[-1] == "2026-11-13: no symbols to ask for"
+    assert "2026-11-13: no symbols to ask for" in report.notes
     assert lake.load("daily_bars").is_empty()
 
 

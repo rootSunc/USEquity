@@ -1,11 +1,13 @@
-"""Running ``usequity update`` every day without anyone starting it.
+"""Running ``usequity update`` once a day without anyone starting it.
 
-One job per lake, at a time of day in New York: by 06:30 Eastern the last
-session's bars are final and EDGAR has published the previous day's index.
-macOS gets a launchd agent and Linux a systemd user timer; both run a job the
-machine slept through when it wakes. Elsewhere (Windows) ``install`` refuses
-and says what to give the system's own scheduler. Output goes to ``logs/update.log`` in
-the lake; each run also lands in ``logs/runs.jsonl`` (see ``usequity status``).
+One timer per lake, from the core (`equitylake_core.app.schedule`): a launchd
+agent on macOS, a Task Scheduler task on Windows, a crontab line on Linux. It
+ticks every minute; a tick at or after the set New York time (06:30 by default:
+the last session's bars are final and EDGAR has published the previous day's
+index) claims the New York day and runs ``update``, so each day runs once, a
+day the machine slept through runs when it wakes, and the time does not drift
+with summer time. Output goes to ``logs/update.log`` in the lake; each run also
+lands in the run table, ``logs/runs.sqlite`` (see ``usequity status``).
 
 Run from a checkout (an editable install), ``install`` first installs the
 checkout's current commit as a uv tool, with the versions its ``uv.lock``
@@ -17,283 +19,131 @@ from __future__ import annotations
 
 import hashlib
 import os
-import plistlib
-import shutil
 import subprocess
 import sys
-import tarfile
-import tempfile
-from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from usequity import versions
+from equitylake_core.app.install import InstallError, Pinned, installed_from, pin
+from equitylake_core.app.schedule import ScheduleError, Timer, claim_once, timer_name
+
+__all__ = [
+    "DEFAULT_AT",
+    "InstallError",
+    "LOG",
+    "Pinned",
+    "ScheduleError",
+    "claim",
+    "due",
+    "install",
+    "installed_from",
+    "pinned",
+    "remove",
+    "timer",
+]
 
 EASTERN = ZoneInfo("America/New_York")
 DEFAULT_AT = time(6, 30)
 LOG = Path("logs") / "update.log"
+#: Which New York day the scheduled update last claimed.
+CLAIMS = Path("logs") / "schedule.json"
+JOB = "update"
 
 
-class ScheduleError(RuntimeError):
-    """The job cannot be installed or removed here."""
+def command(root: Path, at: time, executable: str) -> list[str]:
+    return [executable, "--root", str(root), "schedule", "tick", "--at", f"{at:%H:%M}"]
 
 
-@dataclass(frozen=True)
-class Job:
-    label: str
-    #: The file that defines the job (plist, or the timer unit).
-    path: Path
-    command: list[str]
-    #: Local wall-clock time it runs at (macOS), or the Eastern time (Linux).
-    at: str
-
-
-def _label(root: Path) -> str:
-    digest = hashlib.sha256(str(root).encode()).hexdigest()[:8]
-    return f"usequity.update.{digest}"
-
-
-def _executable() -> str:
-    """The ``usequity`` script of this installation, as an absolute path."""
-    here = Path(sys.argv[0]).resolve()
-    if here.name == "usequity" and here.is_file():
-        return str(here)
-    found = shutil.which("usequity")
-    if found is None:
-        raise ScheduleError("cannot find the usequity command to schedule")
-    return str(Path(found).resolve())
-
-
-def command(root: Path, executable: str | None = None) -> list[str]:
-    return [executable or _executable(), "--root", str(root), "update"]
-
-
-@dataclass(frozen=True)
-class Pinned:
-    #: The ``usequity`` script the job runs.
-    executable: str
-    #: The commit installed for it; None when this installation is not a checkout.
-    commit: str | None = None
-    #: The checkout had uncommitted changes, which the installed copy leaves out.
-    edits: bool = False
-
-
-def _git(checkout: Path, *arguments: str) -> str:
-    done = subprocess.run(["git", "-C", str(checkout), *arguments], capture_output=True, text=True)
-    if done.returncode != 0:
-        raise ScheduleError(f"git {arguments[0]} in {checkout}: {done.stderr.strip()}")
-    return done.stdout
-
-
-def tool_install(uv: str, checkout: Path, commit: str, constraints: Path) -> list[str]:
-    """The ``uv tool install`` of *commit* of *checkout*, held to *constraints*."""
-    return [
-        uv,
-        "tool",
-        "install",
-        "--force",
-        "--python",
-        f"{sys.version_info.major}.{sys.version_info.minor}",
-        "--constraints",
-        str(constraints),
-        f"usequity @ git+{checkout.resolve().as_uri()}@{commit}",
-    ]
-
-
-def pin() -> Pinned:
-    """The command to schedule: this one, or from a checkout a fixed install of its commit."""
-    checkout = versions.editable()
-    if checkout is None:
-        return Pinned(_executable())
-    uv = shutil.which("uv")
-    if uv is None:
-        raise ScheduleError(
-            "uv is needed to install a fixed copy of this checkout for the schedule"
-        )
-    commit = _git(checkout, "rev-parse", "HEAD").strip()
-    edits = bool(_git(checkout, "status", "--porcelain", "--untracked-files=no").strip())
-    with tempfile.TemporaryDirectory() as scratch:
-        tree = Path(scratch) / "tree"
-        archive = Path(scratch) / "tree.tar"
-        _git(checkout, "archive", "--format=tar", "-o", str(archive), commit)
-        with tarfile.open(archive) as bundle:
-            bundle.extractall(tree, filter="data")
-        constraints = Path(scratch) / "constraints.txt"
-        # The commit's lock, not the working tree's; the core comes from its pinned source.
-        _run(
-            [
-                uv,
-                "export",
-                "--frozen",
-                "--no-dev",
-                "--no-emit-project",
-                "--no-emit-package",
-                "equitylake-core",
-                "--no-hashes",
-                "--project",
-                str(tree),
-                "-o",
-                str(constraints),
-            ]
-        )
-        _run(tool_install(uv, checkout, commit, constraints))
-    tools = Path(_run([uv, "tool", "dir"]).strip())
-    executable = tools / "usequity" / "bin" / "usequity"
-    if not executable.is_file():
-        raise ScheduleError(f"uv installed usequity, but {executable} is not there")
-    return Pinned(str(executable), commit[:12], edits)
-
-
-def local_time(at: time, now: datetime | None = None) -> time:
-    """*at* in New York, as this machine's wall clock shows it today.
-
-    launchd only knows local time, so the job drifts by an hour for the few
-    weeks a year when New York and here are not both on (or off) summer time.
-    """
-    today = (now or datetime.now(EASTERN)).astimezone(EASTERN).date()
-    moment = datetime.combine(today, at, EASTERN).astimezone()
-    return moment.time().replace(second=0, microsecond=0)
-
-
-def supported() -> bool:
-    """Whether this platform has a scheduler ``install`` knows: launchd or systemd."""
-    return sys.platform == "darwin" or sys.platform.startswith("linux")
-
-
-def unsupported(root: Path) -> str:
-    """What to say where :func:`supported` is false, with what to run instead."""
-    try:
-        run = command(root.resolve())
-    except ScheduleError:
-        run = ["usequity", "--root", str(root.resolve()), "update"]
-    return (
-        f"scheduling is unsupported on this platform ({sys.platform}); "
-        f"have the system's scheduler run this daily: {' '.join(run)}"
-    )
-
-
-def job(root: Path, at: time = DEFAULT_AT, executable: str | None = None) -> Job:
-    if not supported():
-        raise ScheduleError(unsupported(root))
+def timer(root: Path, at: time = DEFAULT_AT, executable: str = "usequity") -> Timer:
+    """The lake's timer; *at* and *executable* only matter for installing it."""
     root = root.resolve()
-    label = _label(root)
-    if sys.platform == "darwin":
-        path = Path("~/Library/LaunchAgents").expanduser() / f"{label}.plist"
-        shown = local_time(at)
-        return Job(
-            label, path, command(root, executable), f"{shown:%H:%M} local ({at:%H:%M} New York)"
-        )
-    path = Path("~/.config/systemd/user").expanduser() / f"{label}.timer"
-    return Job(label, path, command(root, executable), f"{at:%H:%M} New York")
+    return Timer(
+        timer_name("usequity.tick", root),
+        command(root, at, executable),
+        # Not "/": anything relative to the working directory lands in the lake.
+        working_directory=str(root),
+        control_lock=Path.home() / ".config" / "usequity" / "scheduler.lock",
+        stdout=root / LOG,
+        stderr=root / LOG,
+    )
 
 
-def install(root: Path, at: time = DEFAULT_AT, executable: str | None = None) -> Job:
-    found = job(root, at, executable)
-    log = root.resolve() / LOG
-    log.parent.mkdir(parents=True, exist_ok=True)
-    if sys.platform == "darwin":
-        shown = local_time(at)
-        definition = {
-            "Label": found.label,
-            "ProgramArguments": found.command,
-            "StartCalendarInterval": {"Hour": shown.hour, "Minute": shown.minute},
-            # Not "/": anything relative to the working directory lands in the lake.
-            "WorkingDirectory": str(root.resolve()),
-            "StandardOutPath": str(log),
-            "StandardErrorPath": str(log),
-            "ProcessType": "Background",
-        }
-        found.path.parent.mkdir(parents=True, exist_ok=True)
-        domain = f"gui/{os.getuid()}"
-        subprocess.run(["launchctl", "bootout", domain, str(found.path)], capture_output=True)
-        found.path.write_bytes(plistlib.dumps(definition))
-        _run(["launchctl", "bootstrap", domain, str(found.path)])
-        return found
-    service = found.path.with_suffix(".service")
-    found.path.parent.mkdir(parents=True, exist_ok=True)
-    quoted = " ".join(f'"{part}"' for part in found.command)
-    service.write_text(
-        "[Unit]\nDescription=usequity daily update\n\n"
-        f"[Service]\nType=oneshot\nWorkingDirectory={root.resolve()}\n"
-        f"ExecStart=/bin/sh -c '{quoted} >> \"{log}\" 2>&1'\n",
-        encoding="utf-8",
-    )
-    found.path.write_text(
-        "[Unit]\nDescription=usequity daily update\n\n"
-        f"[Timer]\nOnCalendar=*-*-* {at:%H:%M}:00 America/New_York\nPersistent=true\n\n"
-        "[Install]\nWantedBy=timers.target\n",
-        encoding="utf-8",
-    )
-    _run(["systemctl", "--user", "daemon-reload"])
-    _run(["systemctl", "--user", "enable", "--now", found.path.name])
+def installed(root: Path) -> Timer | None:
+    """The lake's timer as installed (its own command and time), or None."""
+    found = timer(root)
+    argv = found.installed_argv()
+    if argv is None:
+        return None
+    found.argv = argv
     return found
 
 
-def remove(root: Path) -> Job | None:
-    found = job(root)
-    if not found.path.exists():
+def pinned() -> Pinned:
+    """The command to schedule: this one, or from a checkout a fixed install of its commit."""
+    return pin("usequity", "usequity", unpinned=("equitylake-core",))
+
+
+def due(at: time, now: datetime | None = None) -> date | None:
+    """The New York day a tick at *now* should run, or None before *at*."""
+    here = (now or datetime.now(EASTERN)).astimezone(EASTERN)
+    return here.date() if here.time() >= at else None
+
+
+def claim(root: Path, at: time, now: datetime | None = None) -> date | None:
+    """Claim today's update when it is due and not yet claimed; the day, or None."""
+    day = due(at, now)
+    if day is None or not claim_once(root / CLAIMS, JOB, day.isoformat()):
         return None
+    return day
+
+
+def install(root: Path, at: time, executable: str) -> Timer:
+    found = timer(root, at, executable)
+    previous = installed(root)
+    if previous is not None and previous.argv != found.argv:
+        # Same name, other command (a new pinned path or time): replace it.
+        previous.remove()
+    _remove_daily_job(root)
+    found.install()
+    return found
+
+
+def remove(root: Path) -> bool:
+    """Take the lake's timer away; False when there was none."""
+    legacy = _remove_daily_job(root)
+    found = installed(root)
+    if found is None:
+        return legacy
+    found.remove()
+    return True
+
+
+def _remove_daily_job(root: Path) -> bool:
+    """Remove the once-a-day job this module installed before 2026-12-08, if any."""
+    label = f"usequity.update.{hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:8]}"
     if sys.platform == "darwin":
+        path = Path.home() / "Library" / "LaunchAgents" / f"{label}.plist"
+        if not path.exists():
+            return False
         subprocess.run(
-            ["launchctl", "bootout", f"gui/{os.getuid()}", str(found.path)], capture_output=True
+            ["launchctl", "bootout", f"gui/{os.getuid()}", str(path)], capture_output=True
         )
-        found.path.unlink()
-        return found
-    subprocess.run(
-        ["systemctl", "--user", "disable", "--now", found.path.name], capture_output=True
-    )
-    found.path.unlink()
-    found.path.with_suffix(".service").unlink(missing_ok=True)
-    _run(["systemctl", "--user", "daemon-reload"])
-    return found
+        path.unlink()
+        return True
+    if sys.platform.startswith("linux"):
+        path = Path.home() / ".config" / "systemd" / "user" / f"{label}.timer"
+        if not path.exists():
+            return False
+        subprocess.run(["systemctl", "--user", "disable", "--now", path.name], capture_output=True)
+        path.unlink()
+        path.with_suffix(".service").unlink(missing_ok=True)
+        subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True)
+        return True
+    return False
 
 
-def installed(root: Path) -> tuple[Job, bool]:
-    """The job for *root*, and whether it is installed and loaded."""
-    found = job(root)
-    if not found.path.exists():
-        return found, False
-    if sys.platform == "darwin":
-        probe = ["launchctl", "print", f"gui/{os.getuid()}/{found.label}"]
-    else:
-        probe = ["systemctl", "--user", "is-enabled", found.path.name]
-    return found, subprocess.run(probe, capture_output=True).returncode == 0
-
-
-def scheduled_command(found: Job) -> list[str] | None:
-    """What the installed job runs, read back from its definition."""
-    if not found.path.exists():
-        return None
-    if found.path.suffix == ".plist":
-        return list(plistlib.loads(found.path.read_bytes()).get("ProgramArguments") or []) or None
-    service = found.path.with_suffix(".service")
-    for line in service.read_text(encoding="utf-8").splitlines() if service.exists() else []:
-        if line.startswith("ExecStart="):
-            return [line.removeprefix("ExecStart=")]
-    return None
-
-
-def installed_from(executable: str) -> str | None:
-    """The version and commit of the usequity that *executable* runs."""
-    python = Path(executable).parent / "python"
-    if not python.is_file():
-        return None
-    done = subprocess.run(
-        [
-            str(python),
-            "-c",
-            "from usequity.versions import installed; print(installed('usequity'))",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    return done.stdout.strip() or None if done.returncode == 0 else None
-
-
-def _run(arguments: list[str]) -> str:
-    done = subprocess.run(arguments, capture_output=True, text=True)
-    if done.returncode != 0:
-        raise ScheduleError(f"{' '.join(arguments)}: {(done.stderr or done.stdout).strip()}")
-    return done.stdout
+def scheduled_at(found: Timer) -> str | None:
+    """The New York time an installed timer runs ``update`` at, from its command."""
+    argv = found.argv
+    return argv[argv.index("--at") + 1] if "--at" in argv[:-1] else None

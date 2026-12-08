@@ -10,11 +10,14 @@ lake as it was stays readable), copies the catalog into
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from equitylake_core import upgrade as core
 from equitylake_core.holds import HoldStore
+
+from usequity import health
 
 #: What the lake has been through: its format, the version that made it, its migrations.
 RECORD = "lake.json"
@@ -30,7 +33,16 @@ def holds(root: Path) -> HoldStore:
 
 def migrations(root: Path) -> tuple[core.Migration, ...]:
     """Every migration this version knows, in the order they apply."""
-    return core.format_migrations(root)
+    root = Path(root)
+    return (
+        *core.format_migrations(root),
+        core.Migration(
+            id="run-log-table",
+            title="Move logs/runs.jsonl into the run table, logs/runs.sqlite",
+            run=partial(health.import_run_log, root),
+            needed=(root / health.RUN_LOG).is_file,
+        ),
+    )
 
 
 def owed(root: Path) -> list[core.Migration]:

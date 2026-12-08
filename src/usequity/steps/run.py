@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import traceback
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -10,6 +9,7 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 import polars as pl
+from equitylake_core.app.steps import Outcome, Recorder, Status, Step, execute
 from equitylake_core.coverage import attempted
 from equitylake_core.lake import Commit, Lake
 from equitylake_core.lock import lake_lock
@@ -63,6 +63,7 @@ def update(
     fill_sec: bool | None = None,
     roles: list[Assignment] | None = None,
     progress: Callable[[str], None] = lambda _line: None,
+    recorder: Recorder | None = None,
 ) -> Report:
     """Derive the computed datasets, then fetch every finished session that has no bars.
 
@@ -77,6 +78,11 @@ def update(
     :func:`usequity.access.assignments`); left out, every vendor *fetcher* may
     ask is used. A dataset whose primary role is empty is not fetched, and
     every empty role is reported with what the lake goes without.
+
+    The fetches are core steps (`equitylake_core.app.steps`): each ends in a
+    status of its own (``report.outcomes``, and *recorder*'s run table), one
+    that fails leaves the others running, and retention runs only when none
+    failed.
     """
     moment = now or datetime.now(UTC)
     report = Report()
@@ -90,11 +96,11 @@ def update(
         return report
     report.notes.extend(lost(roles))
 
-    def identity_step() -> None:
+    def identity_step() -> str | None:
         if primary(roles, "securities") is None:
-            return
+            return "no_source"
         if not (identity or (identity is None and due(lake, "securities", moment))):
-            return
+            return "not_due"
         try:
             rebuilt = _refresh_identity(lake, fetcher, moment, roles, report.notes, progress)
         except FetchError as exc:
@@ -126,12 +132,12 @@ def update(
                     moment,
                 )
 
-    def closes_step() -> None:
+    def closes_step() -> str | None:
         if (
             primary(roles, "daily_bars") != alpaca.NAME
             or primary(roles, "official_closes") != alpaca.NAME
         ):
-            return
+            return "no_source"
         with lake_lock(lake.root):
             if stored_sources(lake, "daily_bars") == {alpaca.NAME}:
                 fetch_official_closes(
@@ -142,48 +148,78 @@ def update(
                     progress=progress,
                 )
 
-    def actions_step() -> None:
+    def actions_step() -> str | None:
         if primary(roles, "corporate_actions") != massive.NAME:
-            return
+            return "no_source"
         with lake_lock(lake.root):
             source = _settled_source(lake, "corporate_actions", massive.NAME, report)
             wanted = actions if actions is not None else due(lake, "corporate_actions", moment)
-            if wanted and source == massive.NAME:
-                _refresh_actions(lake, fetcher, report, roles, progress)
+            if source != massive.NAME:
+                return "source_unsettled"
+            if not wanted:
+                return "not_due"
+            _refresh_actions(lake, fetcher, report, roles, progress)
+            return None
 
-    def sec_step() -> None:
-        if primary(roles, "filings") is not None:
-            _refresh_sec(lake, fetcher, report, roles, moment, fill_sec, progress)
+    def sec_step() -> str | None:
+        if primary(roles, "filings") is None:
+            return "no_source"
+        _refresh_sec(lake, fetcher, report, roles, moment, fill_sec, progress)
+        return None
 
-    # Each step stands alone: one that fails is reported and the others still run,
+    def retention_step() -> None:
+        done = retention.apply(lake, now=moment)
+        if done.expired or done.files_deleted or done.orphans_deleted:
+            report.notes.append(
+                f"retention: {done.expired} snapshot(s) expired, "
+                f"{done.files_deleted + done.orphans_deleted} file(s) deleted"
+            )
+        elif done.skipped:
+            report.notes.append(f"retention: skipped ({done.skipped})")
+
+    # Each fetch stands alone: one that fails is reported and the others still run,
     # so a fault in one dataset does not leave every other one stale.
-    for name, step in (
+    fetches = (
         ("security identity", identity_step),
         ("daily bars", bars_step),
         ("official closes", closes_step),
         ("corporate actions", actions_step),
         ("adjustment factors", lambda: _rederive_factors(lake, report)),
         ("sec", sec_step),
-    ):
-        try:
-            step()
-        except Exception:  # noqa: BLE001 - reported with its traceback, never swallowed
-            report.failures.append(f"{name}: failed\n{traceback.format_exc()}")
+    )
+    steps = [Step(name, _reported(body, report)) for name, body in fetches]
+    steps.append(
+        Step("retention", _reported(retention_step, report), tuple(name for name, _ in fetches))
+    )
+    report.outcomes = execute(steps, recorder)
+    for name, outcome in report.outcomes.items():
+        if outcome.status == Status.FAILED and outcome.reason == "execution_error":
+            report.failures.append(f"{name}: failed\n{outcome.detail}")
     report.requests = dict(fetcher.requests)
-    if not report.failures:
-        try:
-            done = retention.apply(lake, now=moment)
-        except Exception:  # noqa: BLE001 - reported with its traceback
-            report.failures.append(f"retention: failed\n{traceback.format_exc()}")
-        else:
-            if done.expired or done.files_deleted or done.orphans_deleted:
-                report.notes.append(
-                    f"retention: {done.expired} snapshot(s) expired, "
-                    f"{done.files_deleted + done.orphans_deleted} file(s) deleted"
-                )
-            elif done.skipped:
-                report.notes.append(f"retention: skipped ({done.skipped})")
     return report
+
+
+def _reported(body: Callable[[], object], report: Report) -> Callable[[], Outcome]:
+    """A step from *body*, which reports into the shared *report*.
+
+    What it adds to ``report.failures`` makes it ``failed``; a string it
+    returns is the reason it skipped; its commits are its snapshots.
+    """
+
+    def run() -> Outcome:
+        commits, failures = len(report.commits), len(report.failures)
+        skipped = body()
+        made = report.commits[commits:]
+        snapshots = tuple(commit.snapshot for commit in made)
+        rows = sum(sum(commit.rows.values()) for commit in made)
+        added = report.failures[failures:]
+        if added:
+            return Outcome(Status.FAILED, "reported", "\n".join(added), rows, snapshots)
+        if isinstance(skipped, str):
+            return Outcome.skipped(skipped)
+        return Outcome.success(rows=rows, snapshots=snapshots)
+
+    return run
 
 
 def _refresh_sec(

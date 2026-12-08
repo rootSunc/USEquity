@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 
+import click
+from equitylake_core.app import cli as core_cli
 from equitylake_core.catalog import CatalogError
-from equitylake_core.lock import LockTimeout, lake_lock
-from equitylake_core.records import LakeMigrationRequired
+from equitylake_core.lock import lake_lock
 
 from usequity import (
     REGISTRY,
@@ -118,35 +120,31 @@ def _update(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
     started = datetime.now(UTC)
     code_versions = versions.running()
-    run_id = health.start_run(lake, started, code_versions)
-    print(
-        f"usequity update {started:%Y-%m-%d %H:%M:%S} UTC "
-        f"(usequity {code_versions['usequity']}, core {code_versions['equitylake-core']})",
-        flush=True,
-    )
-    report = None
-    code = 1
-    try:
-        report = _run_update(lake, args)
-        code = _print_report(report)
-        return code
-    finally:
-        health.record_run(
-            lake,
-            health.Run(
-                started=started,
-                finished=datetime.now(UTC),
-                exit=code,
-                snapshots=len(report.commits) if report else 0,
-                missing=[day.isoformat() for day in report.missing] if report else [],
-                notes=len(report.notes) if report else 0,
-                failed=[f.split(":", 1)[0] for f in report.failures] if report else ["update"],
-            ),
-            run_id,
+    # Recorded before anything runs and closed on every exit, holding the run
+    # lock meanwhile: a run that dies reads as interrupted, not as running.
+    with health.journal(lake.root).run(
+        "update", code=code_versions, metadata={"since": args.since}
+    ) as run:
+        print(
+            f"usequity update {started:%Y-%m-%d %H:%M:%S} UTC "
+            f"(usequity {code_versions['usequity']}, core {code_versions['equitylake-core']})",
+            flush=True,
         )
+        report = _run_update(lake, args, run)
+        code = _print_report(report)
+        run.finish(
+            health.run_status(code),
+            None if code == 0 else f"exit_{code}",
+            exit=code,
+            snapshots=len(report.commits),
+            missing=[day.isoformat() for day in report.missing],
+            notes=len(report.notes),
+            failed=[failure.split(":", 1)[0] for failure in report.failures],
+        )
+        return code
 
 
-def _run_update(lake, args: argparse.Namespace):
+def _run_update(lake, args: argparse.Namespace, run=None):
     since = date.fromisoformat(args.since) if args.since else None
     fetcher = fetcher_for(lake)
     roles = access.assignments(lake.root)
@@ -161,6 +159,7 @@ def _run_update(lake, args: argparse.Namespace):
         actions=True if args.actions else None,
         fill_sec=True if args.sec_fill else None,
         progress=lambda line: print(line, flush=True),
+        recorder=run,
     )
 
 
@@ -256,9 +255,10 @@ def _backfill(args: argparse.Namespace) -> int:
 
 def _clean(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
-    done = retention.apply(lake, keep_days=args.keep_days, dry_run=args.dry_run)
+    done = retention.apply(lake, keep=args.keep, keep_days=args.keep_days, dry_run=args.dry_run)
+    freed = "" if done.bytes_freed is None else f" ({done.bytes_freed / 1e6:,.0f} MB unused)"
     print(
-        f"{done.snapshots} snapshot(s): keep {done.kept}, expire {done.expired}; "
+        f"{done.snapshots} snapshot(s): keep {done.kept}, expire {done.expired}{freed}; "
         f"{done.files_deleted} file(s) of expired snapshots and {done.orphans_deleted} "
         f"unregistered file(s) deleted" + (f" ({done.skipped})" if done.skipped else "")
     )
@@ -316,41 +316,47 @@ def _upgrade(args: argparse.Namespace) -> int:
 
 
 def _schedule(args: argparse.Namespace) -> int:
-    root = lake_root(args.root)
-    if not schedule.supported():
-        print(schedule.unsupported(root))
-        return 0 if args.action == "remove" else 1
+    root = lake_root(args.root).resolve()
+    at = time.fromisoformat(args.at)
+    if args.action == "tick":
+        # The timer's every-minute call: quiet unless today's update is due and unclaimed.
+        if schedule.claim(root, at) is None:
+            return 0
+        return main(["--root", str(root), "update"])
+    found = schedule.timer(root)
+    if found.backend is None:
+        print(f"usequity: no system scheduler is known on this platform ({sys.platform})")
+        return 1
     if args.action == "install":
         open_lake(root)  # refuse to schedule a directory that is not a lake
-        at = time.fromisoformat(args.at)
-        pinned = schedule.pin()
+        pinned = schedule.pinned()
         if pinned.commit:
             print(f"installed usequity at commit {pinned.commit} for the schedule")
             if pinned.edits:
                 print("  uncommitted changes in the checkout are not part of it")
-        job = schedule.install(root, at, pinned.executable)
-        print(f"installed {job.label}: daily at {job.at}")
-        print(f"  runs   {' '.join(job.command)}")
-        print(f"  logs   {root.resolve() / schedule.LOG}")
-        print(f"  file   {job.path}")
+        found = schedule.install(root, at, pinned.executable)
+        print(f"installed {found.name} ({found.kind}): update daily from {at:%H:%M} New York")
+        print(f"  runs   {' '.join(found.argv)}  (every minute)")
+        print(f"  logs   {root / schedule.LOG}")
         return 0
     if args.action == "remove":
-        job = schedule.remove(root)
-        print(f"removed {job.label}" if job else "nothing was scheduled for this lake")
+        removed = schedule.remove(root)
+        print(f"removed {found.name}" if removed else "nothing was scheduled for this lake")
         return 0
-    job, loaded = schedule.installed(root)
-    if not job.path.exists():
+    found = schedule.installed(root)
+    if found is None:
         print("not scheduled: `usequity schedule install` runs `update` every day")
         return 1
-    print(f"{job.label}: {'scheduled' if loaded else 'defined but not loaded'}, daily at {job.at}")
-    print(f"  file   {job.path}")
-    ran = schedule.scheduled_command(job)
-    if ran:
-        print(f"  runs   {' '.join(ran)}")
-        print(f"  code   usequity {schedule.installed_from(ran[0]) or 'unknown'}")
+    seen = found.observe()
+    active = bool(seen["active"] and seen.get("owned"))
+    shown = schedule.scheduled_at(found) or "?"
+    state = "scheduled" if active else (seen["error"] or "defined but not active")
+    print(f"{found.name} ({found.kind}): {state}, update daily from {shown} New York")
+    print(f"  runs   {' '.join(found.argv)}")
+    print(f"  code   usequity {schedule.installed_from(found.argv[0], 'usequity') or 'unknown'}")
     for run in health.runs(open_lake(root), last=3):
         print(f"  ran    {run['started']}  {_outcome(run)}  {run['snapshots']} snapshot(s)")
-    return 0 if loaded else 1
+    return 0 if active else 1
 
 
 def _doctor(args: argparse.Namespace) -> int:
@@ -366,11 +372,12 @@ def _doctor(args: argparse.Namespace) -> int:
 
 
 def _outcome(run: dict) -> str:
-    if run.get("state") == "interrupted":
-        return "INTERRUPTED (no end recorded; see logs/update.log)"
-    if run.get("state") == "running":
-        return f"running (pid {run.get('pid')})"
-    return f"exit {run['exit']}"
+    if run["status"] == "interrupted":
+        why = run.get("error") or "no end recorded"
+        return f"INTERRUPTED ({why}; see logs/update.log)"
+    if run["status"] == "running":
+        return "running"
+    return f"exit {run['exit']}" if run.get("exit") is not None else run["status"]
 
 
 def _coverage_note(spec, cells) -> str:
@@ -460,135 +467,185 @@ def _load(args: argparse.Namespace) -> int:
     return 0
 
 
-def parser() -> argparse.ArgumentParser:
-    top = argparse.ArgumentParser(prog="usequity", description=__doc__)
-    top.add_argument("--version", action="version", version=f"usequity {__version__}")
-    top.add_argument("--root", help="the lake directory (default: $USEQUITY_ROOT, else ~/usequity)")
-    commands = top.add_subparsers(dest="command", required=True)
-    made = commands.add_parser("init", help="make an empty lake")
-    made.add_argument(
-        "--profile",
-        choices=["empty", "demo"],
-        default="empty",
-        help="demo: no keys, ten tickers from Yahoo and their SEC data, filled right away "
-        f"(default root {DEMO_ROOT})",
-    )
-    made.set_defaults(run=_init)
-    refresh = commands.add_parser("update", help="bring every dataset up to date")
-    refresh.add_argument(
-        "--since", help="look for sessions without bars from this date (default: 10 days back)"
-    )
-    refresh.add_argument(
-        "--identity",
-        action="store_true",
-        help="rebuild security identity now instead of once a week (a few minutes)",
-    )
-    refresh.add_argument(
-        "--actions",
-        action="store_true",
-        help="fetch splits and dividends and recompute adjustment factors",
-    )
-    refresh.add_argument(
-        "--sec-fill",
-        action="store_true",
-        help="refill issuers, filings and facts from SEC's bulk files (about 3 GB, 15 minutes)",
-    )
-    refresh.set_defaults(run=_update)
-    fill = commands.add_parser(
-        "backfill", help="fetch daily bars of past sessions, a month at a time"
-    )
-    fill.add_argument(
-        "--start", required=True, help="first date, YYYY-MM-DD (bars exist from 2016)"
-    )
-    fill.add_argument("--end", help="last date, YYYY-MM-DD (default: today)")
-    mode = fill.add_mutually_exclusive_group()
-    mode.add_argument(
-        "--uncovered",
-        action="store_true",
-        help="on sessions that already have bars, fetch tickers no identity interval covers",
-    )
-    mode.add_argument(
-        "--official-closes",
-        action="store_true",
-        help="fetch the official close of every session from --start that has bars and none yet "
-        "(a month per snapshot; can stop and run again)",
-    )
-    mode.add_argument(
-        "--replace",
-        action="store_true",
-        help="stage the new source for the requested dates, then publish the replacement together",
-    )
-    fill.set_defaults(run=_backfill)
-    commands.add_parser("status", help="what each dataset holds").set_defaults(run=_status)
-    cleaning = commands.add_parser(
-        "clean", help="expire old snapshots and delete the files only they used (update does this)"
-    )
-    cleaning.add_argument("--keep-days", type=int, default=retention.KEEP_DAYS)
-    cleaning.add_argument("--dry-run", action="store_true")
-    cleaning.set_defaults(run=_clean)
-    repairing = commands.add_parser(
-        "repair", help="apply today's rules to stored rows (test issues, divergence flags)"
-    )
-    repairing.add_argument(
-        "--coverage-only", action="store_true", help="record gaps from archived market responses"
-    )
-    repairing.set_defaults(run=_repair)
-    upgrading = commands.add_parser(
-        "upgrade", help="list the format migrations the lake owes; --apply runs them"
-    )
-    upgrading.add_argument(
-        "--apply", action="store_true", help="hold and back up the lake, then migrate it"
-    )
-    upgrading.set_defaults(run=_upgrade)
-    planned = commands.add_parser("schedule", help="run `update` every day (macOS, Linux)")
-    planned.add_argument("action", choices=["install", "status", "remove"])
-    planned.add_argument(
-        "--at", default="06:30", help="New York time to run at, HH:MM (default: 06:30)"
-    )
-    planned.set_defaults(run=_schedule)
-    commands.add_parser(
-        "doctor", help="check this install and the lake: versions, settings, format, schedule"
-    ).set_defaults(run=_doctor)
-    commands.add_parser(
-        "sources", help="which vendor fills which role for each dataset, and what is missing"
-    ).set_defaults(run=_sources)
-    commands.add_parser(
-        "config",
-        help="where the lake, its settings and the credentials are, and which sources are used",
-    ).set_defaults(run=_config)
-    load = commands.add_parser("load", help="print or export a dataset's rows")
-    load.add_argument("dataset", choices=REGISTRY.names())
-    load.add_argument("--start", help="first date, YYYY-MM-DD")
-    load.add_argument("--end", help="last date, YYYY-MM-DD")
-    load.add_argument("--columns", help="comma-separated column names")
-    load.add_argument(
-        "--symbols", help="comma-separated tickers; each names a security through all its tickers"
-    )
-    load.add_argument(
-        "--as-of", help="a YYYY-MM-DD date or a timestamp with offset for exact SEC availability"
-    )
-    load.add_argument(
-        "--adjust", choices=["split", "total_return"], help="restate daily bar prices"
-    )
-    load.add_argument("--snapshot", type=int, help="read the lake as it was at this snapshot")
-    load.add_argument("--out", help="write to this .parquet or .csv file instead of printing")
-    load.set_defaults(run=_load)
-    return top
+class UsequityGroup(core_cli.MarketGroup):
+    """The `usequity` group: the core skeleton with this market's failures."""
+
+    logger = logging.getLogger("usequity.cli")
+    # Click prints every failure itself; without logging configured, Python's
+    # last-resort handler would print the record a second time.
+    logger.addHandler(logging.NullHandler())
+    #: Failures that are the lake's state or the caller's input, printed without a traceback.
+    expected = (CatalogError, ValueError, schedule.ScheduleError, schedule.InstallError)
+
+
+def _call(handler: str, ctx: click.Context, **options: object) -> int:
+    """Run the handler named *handler* (looked up now, so tests can replace it)."""
+    args = argparse.Namespace(root=ctx.obj["root"], **options)
+    return globals()[handler](args)
+
+
+@click.group(
+    "usequity", cls=UsequityGroup, context_settings=core_cli.CONTEXT_SETTINGS, help=__doc__
+)
+@click.version_option(__version__, prog_name="usequity", message="%(prog)s %(version)s")
+@click.option("--root", help="the lake directory (default: $USEQUITY_ROOT, else ~/usequity)")
+@click.pass_context
+def cli(ctx: click.Context, root: str | None) -> None:
+    ctx.obj = {"root": root}
+
+
+@cli.command("init", help="make an empty lake")
+@click.option(
+    "--profile",
+    type=click.Choice(["empty", "demo"]),
+    default="empty",
+    help="demo: no keys, ten tickers from Yahoo and their SEC data, filled right away "
+    f"(default root {DEMO_ROOT})",
+)
+@click.pass_context
+def init_command(ctx: click.Context, **options: object) -> int:
+    return _call("_init", ctx, **options)
+
+
+@cli.command("update", help="bring every dataset up to date")
+@click.option(
+    "--since", help="look for sessions without bars from this date (default: 10 days back)"
+)
+@click.option(
+    "--identity",
+    is_flag=True,
+    help="rebuild security identity now instead of once a week (a few minutes)",
+)
+@click.option(
+    "--actions", is_flag=True, help="fetch splits and dividends and recompute adjustment factors"
+)
+@click.option(
+    "--sec-fill",
+    is_flag=True,
+    help="refill issuers, filings and facts from SEC's bulk files (about 3 GB, 15 minutes)",
+)
+@click.pass_context
+def update_command(ctx: click.Context, **options: object) -> int:
+    return _call("_update", ctx, **options)
+
+
+@cli.command("backfill", help="fetch daily bars of past sessions, a month at a time")
+@click.option("--start", required=True, help="first date, YYYY-MM-DD (bars exist from 2016)")
+@click.option("--end", help="last date, YYYY-MM-DD (default: today)")
+@click.option(
+    "--uncovered",
+    is_flag=True,
+    help="on sessions that already have bars, fetch tickers no identity interval covers",
+)
+@click.option(
+    "--official-closes",
+    is_flag=True,
+    help="fetch the official close of every session from --start that has bars and none yet "
+    "(a month per snapshot; can stop and run again)",
+)
+@click.option(
+    "--replace",
+    is_flag=True,
+    help="stage the new source for the requested dates, then publish the replacement together",
+)
+@click.pass_context
+def backfill_command(ctx: click.Context, **options: object) -> int:
+    chosen = [name for name in ("uncovered", "official_closes", "replace") if options[name]]
+    if len(chosen) > 1:
+        flags = " and ".join("--" + name.replace("_", "-") for name in chosen)
+        raise click.UsageError(f"{flags} cannot be used together")
+    return _call("_backfill", ctx, **options)
+
+
+@cli.command("status", help="what each dataset holds")
+@click.pass_context
+def status_command(ctx: click.Context) -> int:
+    return _call("_status", ctx)
+
+
+@cli.command(
+    "clean", help="expire old snapshots and delete the files only they used (update does this)"
+)
+@click.option("--keep", type=int, default=retention.KEEP, help="revisions kept of each dataset")
+@click.option(
+    "--keep-days",
+    type=int,
+    default=retention.KEEP_DAYS,
+    help="how long a revision is kept after it stops being current",
+)
+@click.option("--dry-run", is_flag=True)
+@click.pass_context
+def clean_command(ctx: click.Context, **options: object) -> int:
+    return _call("_clean", ctx, **options)
+
+
+@cli.command("repair", help="apply today's rules to stored rows (test issues, divergence flags)")
+@click.option("--coverage-only", is_flag=True, help="record gaps from archived market responses")
+@click.pass_context
+def repair_command(ctx: click.Context, **options: object) -> int:
+    return _call("_repair", ctx, **options)
+
+
+@cli.command("upgrade", help="list the format migrations the lake owes; --apply runs them")
+@click.option("--apply", is_flag=True, help="hold and back up the lake, then migrate it")
+@click.pass_context
+def upgrade_command(ctx: click.Context, **options: object) -> int:
+    return _call("_upgrade", ctx, **options)
+
+
+@cli.command("schedule", help="run `update` every day")
+@click.argument("action", type=click.Choice(["install", "status", "remove", "tick"]))
+@click.option("--at", default="06:30", help="New York time to run at, HH:MM (default: 06:30)")
+@click.pass_context
+def schedule_command(ctx: click.Context, **options: object) -> int:
+    return _call("_schedule", ctx, **options)
+
+
+@cli.command("doctor", help="check this install and the lake: versions, settings, format, schedule")
+@click.pass_context
+def doctor_command(ctx: click.Context) -> int:
+    return _call("_doctor", ctx)
+
+
+@cli.command("sources", help="which vendor fills which role for each dataset, and what is missing")
+@click.pass_context
+def sources_command(ctx: click.Context) -> int:
+    return _call("_sources", ctx)
+
+
+@cli.command(
+    "config",
+    help="where the lake, its settings and the credentials are, and which sources are used",
+)
+@click.pass_context
+def config_command(ctx: click.Context) -> int:
+    return _call("_config", ctx)
+
+
+@cli.command("load", help="print or export a dataset's rows")
+@click.argument("dataset", type=click.Choice(REGISTRY.names()))
+@click.option("--start", help="first date, YYYY-MM-DD")
+@click.option("--end", help="last date, YYYY-MM-DD")
+@click.option("--columns", help="comma-separated column names")
+@click.option(
+    "--symbols", help="comma-separated tickers; each names a security through all its tickers"
+)
+@click.option(
+    "--as-of", help="a YYYY-MM-DD date or a timestamp with offset for exact SEC availability"
+)
+@click.option(
+    "--adjust", type=click.Choice(["split", "total_return"]), help="restate daily bar prices"
+)
+@click.option("--snapshot", type=int, help="read the lake as it was at this snapshot")
+@click.option("--out", help="write to this .parquet or .csv file instead of printing")
+@click.pass_context
+def load_command(ctx: click.Context, **options: object) -> int:
+    return _call("_load", ctx, **options)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = parser().parse_args(argv)
-    try:
-        return args.run(args)
-    except (
-        CatalogError,
-        LakeMigrationRequired,
-        LockTimeout,
-        ValueError,
-        schedule.ScheduleError,
-    ) as exc:
-        print(f"usequity: {exc}", file=sys.stderr)
-        return 1
+    """Run `usequity` on *argv* (default: the process's arguments); the exit code."""
+    return core_cli.run(cli, argv)
 
 
 if __name__ == "__main__":

@@ -22,11 +22,9 @@ def root(tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def nothing_scheduled(monkeypatch, tmp_path):
+def nothing_scheduled(monkeypatch):
     """Every platform answers like one with a scheduler and no job for this lake."""
-    monkeypatch.setattr(schedule, "supported", lambda: True)
-    job = schedule.Job("usequity.update.test", tmp_path / "no-job.plist", [], "06:30")
-    monkeypatch.setattr(schedule, "installed", lambda root: (job, False))
+    monkeypatch.setattr(schedule, "installed", lambda root: None)
 
 
 def states(root) -> dict[str, str]:
@@ -86,21 +84,27 @@ def test_a_missing_package_fails(root, monkeypatch):
     assert states(root)["packages"] == "fail"
 
 
-def test_a_job_defined_but_not_loaded_fails(root, monkeypatch, tmp_path):
-    plist = tmp_path / "job.plist"
-    plist.write_bytes(b"")
-    job = schedule.Job("usequity.update.test", plist, [], "06:30")
-    monkeypatch.setattr(schedule, "installed", lambda path: (job, False))
+class _Installed:
+    name = "usequity.tick.test"
+    argv = ["/opt/usequity", "--root", "/lake", "schedule", "tick", "--at", "06:30"]
+
+    def __init__(self, active: bool, error: str | None = None):
+        self.seen = {"active": active, "owned": True, "error": error}
+
+    def observe(self):
+        return self.seen
+
+
+def test_a_timer_defined_but_not_active_fails(root, monkeypatch, capsys):
+    monkeypatch.setattr(schedule, "installed", lambda path: _Installed(False))
     assert states(root)["schedule"] == "fail"
-    monkeypatch.setattr(schedule, "installed", lambda path: (job, True))
-    monkeypatch.setattr(schedule, "scheduled_command", lambda found: None)
-    assert states(root)["schedule"] == "ok"
-
-
-def test_unsupported_platform_is_reported_not_failed(root, monkeypatch, capsys):
-    monkeypatch.setattr(schedule, "supported", lambda: False)
-    assert main(["--root", str(root), "doctor"]) == 0
-    assert "unsupported on this platform" in capsys.readouterr().out
+    monkeypatch.setattr(schedule, "installed", lambda path: _Installed(False, "cannot read"))
+    assert states(root)["schedule"] == "fail"
+    monkeypatch.setattr(schedule, "installed", lambda path: _Installed(True))
+    monkeypatch.setattr(schedule, "installed_from", lambda executable, package: "0.3.0@abc")
+    check = next(c for c in doctor.checks(root) if c.name == "schedule")
+    assert check.state == "ok"
+    assert check.detail == "usequity.tick.test daily from 06:30 New York, runs usequity 0.3.0@abc"
 
 
 def test_a_probe_that_raises_is_a_failure_not_a_crash(root, monkeypatch):

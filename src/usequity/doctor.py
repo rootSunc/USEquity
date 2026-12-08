@@ -107,18 +107,15 @@ def _format(root: Path) -> Check:
 
 
 def _schedule(root: Path) -> Check:
-    if not schedule.supported():
-        return Check("schedule", "skip", schedule.unsupported(root))
-    job, loaded = schedule.installed(root)
-    if not job.path.exists():
+    found = schedule.installed(root)
+    if found is None:
         return Check("schedule", "warn", "not scheduled: `usequity schedule install`")
-    if not loaded:
-        return Check("schedule", "fail", f"{job.path} is defined but not loaded")
-    detail = f"{job.label} daily at {job.at}"
-    ran = schedule.scheduled_command(job)
-    if ran:
-        detail += f", runs usequity {schedule.installed_from(ran[0]) or 'unknown'}"
-    return Check("schedule", "ok", detail)
+    seen = found.observe()
+    if seen["error"] or not (seen["active"] and seen.get("owned")):
+        return Check("schedule", "fail", seen["error"] or f"{found.name} is defined but not active")
+    detail = f"{found.name} daily from {schedule.scheduled_at(found) or '?'} New York"
+    code = schedule.installed_from(found.argv[0], "usequity")
+    return Check("schedule", "ok", f"{detail}, runs usequity {code or 'unknown'}")
 
 
 def _guarded(name: str, probe: Callable[[], Check]) -> Check:
