@@ -8,12 +8,13 @@ from pathlib import Path
 
 import polars as pl
 from duckdb import CatalogException
+from equitylake_core import adjust as adjusting
 from equitylake_core import hooks
 from equitylake_core.lake import Lake
 from equitylake_core.read import as_of_moment, empty, latest
 from equitylake_core.read import load as read
 
-from usequity.adjust import apply_adjustment
+from usequity.adjust import PRICES, SplitAdjustment
 from usequity.calendar import EASTERN
 from usequity.datasets import fundamentals
 from usequity.datasets.fundamentals.derive import QUARTER
@@ -76,6 +77,9 @@ def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFram
 class USLake(Lake):
     """A lake of US datasets, read by security as well as by ticker."""
 
+    def __init__(self, root, registry, adjustment=None):
+        super().__init__(root, registry, adjustment or SplitAdjustment())
+
     def load(
         self,
         dataset: str,
@@ -99,9 +103,11 @@ class USLake(Lake):
         that day. Rows no ``symbol_history`` interval covers have a NULL
         ``security_id``.
 
-        *adjust* restates ``daily_bars`` prices: ``split`` for splits, or
-        ``total_return`` for splits and USD cash dividends. The newest price
-        stays the raw price.
+        *adjust* adds adjusted ``daily_bars`` prices beside the stored ones
+        (``adj_open`` … ``adj_official_close``, ``adj_volume``, ``adj_is_exact``):
+        ``hfq`` for splits, kept on the security's first bar's scale; ``qfq``
+        the same on the read's last bar's scale; ``total_return`` for splits,
+        USD cash dividends and spin-offs, on the first bar's scale.
 
         *universe* keeps rows whose ticker was in that pool on the row's day:
         ``listed_common``, ``listed_etf``, or ``liquid`` (the 1,000 symbols
@@ -114,7 +120,7 @@ class USLake(Lake):
         ``fundamentals`` keeps one row per issuer, item and period, from the
         latest filing available to the query.
         """
-        if adjust is not None and dataset != "daily_bars":
+        if adjust is not None and not self.registry[dataset].prices:
             raise ValueError(f"{dataset} has no adjustment")
         day, moment = _as_of(as_of)
         spec = self.registry[dataset]
@@ -181,17 +187,33 @@ class USLake(Lake):
                 where=close_filter,
             ).rename({"price": "official_close", "basis": "close_basis"})
             frame = frame.join(official, on=["date", "symbol"], how="left")
+        added: list[str] = []
         if adjust is not None:
-            factors = load("adj_factors")
-            if factors.is_empty():
+            if load("adj_factors", columns=["ex_date"]).is_empty():
                 raise ValueError("no adjustment factors: run `usequity update --actions`")
-            frame = apply_adjustment(frame, attach(factors, history, "ex_date"), adjust)
+            before = frame.columns
+
+            def market_read(name, *, start=None, end=None, symbols=None, missing_ok=False):
+                chosen = None if symbols is None else pl.col("symbol").is_in(list(symbols))
+                return load(name, start=start, end=end, where=chosen)
+
+            frame = adjusting.apply(
+                frame,
+                self.adjustment,
+                adjust,
+                prices=PRICES,
+                time=spec.time,
+                start=_day(start),
+                end=_day(end),
+                read=market_read,
+            )
+            added = [column for column in frame.columns if column not in before]
         extra = ["official_close", "close_basis"] if dataset == "daily_bars" else []
         wanted = list(columns) if columns is not None else [*spec.columns, *extra]
         unknown = [column for column in wanted if column not in [*spec.columns, *extra]]
         if unknown:
             raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
-        return frame.select(*wanted, "security_id")
+        return frame.select(*wanted, *added, "security_id")
 
     def _load_by_issuer(self, load, dataset, start, end, columns, where, symbols, day, moment):
         spec = self.registry[dataset]

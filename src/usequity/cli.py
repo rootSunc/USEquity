@@ -66,7 +66,7 @@ def _init(args: argparse.Namespace) -> int:
         f"""
 try it:
   usequity --root {lake.root} status
-  usequity --root {lake.root} load daily_bars --symbols AAPL --start 2026-01-01 --adjust split
+  usequity --root {lake.root} load daily_bars --symbols AAPL --start 2026-01-01 --adjust qfq
   usequity --root {lake.root} load fundamentals --symbols NVDA --columns item,period_end,days,value
 
   from usequity import open_lake
@@ -634,7 +634,9 @@ def config_command(ctx: click.Context) -> int:
     "--as-of", help="a YYYY-MM-DD date or a timestamp with offset for exact SEC availability"
 )
 @click.option(
-    "--adjust", type=click.Choice(["split", "total_return"]), help="restate daily bar prices"
+    "--adjust",
+    type=click.Choice(["hfq", "qfq", "total_return"]),
+    help="add adjusted daily bar prices (adj_* columns)",
 )
 @click.option("--snapshot", type=int, help="read the lake as it was at this snapshot")
 @click.option("--out", help="write to this .parquet or .csv file instead of printing")

@@ -1,0 +1,108 @@
+"""Adjusted reads: the core applies this market's split and dividend factors by security."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import polars as pl
+import pytest
+from equitylake_core.extensions import ExtensionUnavailableError
+
+from usequity import REGISTRY, USLake
+
+D1, D2, D3 = date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 4)
+
+
+@pytest.fixture
+def lake(tmp_path):
+    """One security that traded as OLD, then as NEW from D3, splitting 2:1 that day."""
+    try:
+        made = USLake.init(tmp_path / "lake", REGISTRY)
+    except ExtensionUnavailableError as exc:
+        pytest.skip(str(exc))
+    with made.write("seed") as write:
+        write.put(
+            "symbol_history",
+            pl.DataFrame(
+                {
+                    "symbol": ["OLD", "NEW"],
+                    "start_date": [D1, D3],
+                    "end_date": [D2, None],
+                    "security_id": ["S1", "S1"],
+                    "basis": ["directory", "directory"],
+                }
+            ),
+        )
+        write.put(
+            "daily_bars",
+            pl.DataFrame(
+                {
+                    "date": [D1, D2, D3],
+                    "symbol": ["OLD", "OLD", "NEW"],
+                    "close": [10.0, 10.0, 5.0],
+                    "volume": [100.0, 100.0, 200.0],
+                }
+            ),
+        )
+        write.put(
+            "adj_factors",
+            pl.DataFrame(
+                {
+                    "ex_date": [D2, D3],
+                    "symbol": ["OLD", "NEW"],
+                    "split_factor": [1.0, 0.5],
+                    "dividend_factor": [0.9, 1.0],
+                    "flags": [[], []],
+                },
+                schema_overrides={"flags": pl.List(pl.String)},
+            ),
+        )
+        write.commit()
+    return made
+
+
+def test_qfq_restates_earlier_tickers_on_todays_scale(lake):
+    out = lake.load("daily_bars", adjust="qfq")
+    assert out["close"].to_list() == [10.0, 10.0, 5.0]
+    assert out["adj_close"].to_list() == [5.0, 5.0, 5.0]
+    assert out["adj_volume"].to_list() == [200.0, 200.0, 200.0]
+    assert out["adj_is_exact"].to_list() == [True, True, True]
+    assert {"adj_open", "adj_vwap", "adj_official_close"} <= set(out.columns)
+    assert out.columns[-1] == "security_id"
+
+
+def test_qfq_anchors_on_the_last_bar_of_the_read(lake):
+    out = lake.load("daily_bars", adjust="qfq", end=D2)
+    assert out["adj_close"].to_list() == [10.0, 10.0]
+
+
+def test_hfq_keeps_the_first_bars_scale(lake):
+    out = lake.load("daily_bars", adjust="hfq", symbols=["NEW"], columns=["date", "close"])
+    assert out.columns == [
+        "date",
+        "close",
+        "adj_is_exact",
+        "adj_open",
+        "adj_high",
+        "adj_low",
+        "adj_close",
+        "adj_vwap",
+        "adj_official_close",
+        "adj_volume",
+        "security_id",
+    ]
+    assert out["adj_close"].to_list() == [10.0, 10.0, 10.0]
+    assert out["adj_volume"].to_list() == [100.0, 100.0, 100.0]
+
+
+def test_total_return_reinvests_dividends_from_the_first_bar(lake):
+    out = lake.load("daily_bars", adjust="total_return")
+    assert out["adj_close"].to_list() == pytest.approx([10.0, 10.0 / 0.9, 10.0 / 0.9])
+    assert out["adj_volume"].to_list() == [100.0, 100.0, 100.0]
+
+
+def test_only_datasets_with_prices_adjust(lake):
+    with pytest.raises(ValueError, match="has no adjustment"):
+        lake.load("adj_factors", adjust="hfq")
+    with pytest.raises(ValueError, match="unsupported adjust type"):
+        lake.load("daily_bars", adjust="split")

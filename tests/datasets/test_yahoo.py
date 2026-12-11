@@ -176,7 +176,7 @@ def test_a_watchlist_lake_keeps_bars_and_actions_from_yahoo(lake):
     ]
     assert "GONE: not on Yahoo (delisted, or not its ticker)" in report.notes
     assert lake.load("corporate_actions")["source"].to_list() == ["yahoo"]
-    assert lake.load("daily_bars", adjust="split")["close"].to_list() == [100.0, 101.0, 101.0]
+    assert lake.load("daily_bars", adjust="qfq")["adj_close"].to_list() == [100.0, 101.0, 101.0]
     # The next run asks only for the last days.
     update(lake, now=NOW, fetcher=market.fetcher(), roles=YAHOO, identity=False)
     # Ten days before the last stored session, not 2016 again.

@@ -46,6 +46,7 @@ SPEC = DatasetSpec(
     time="date",
     partition="month",
     sort=("symbol", "date"),
+    prices=("open", "high", "low", "close", "vwap"),
     # Owed for every session from the first one the source serves.
     coverage=Coverage("session", start=date(2016, 1, 4)),
     rules=(

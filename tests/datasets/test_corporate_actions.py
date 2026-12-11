@@ -7,10 +7,11 @@ from datetime import date
 
 import polars as pl
 import pytest
+from equitylake_core import adjust
 from equitylake_core.extensions import ExtensionUnavailableError
 
 from usequity import REGISTRY, USLake
-from usequity.adjust import apply_adjustment
+from usequity.adjust import PRICES, SplitAdjustment
 from usequity.datasets.adj_factors import derive
 from usequity.datasets.corporate_actions import tickers_on
 from usequity.datasets.corporate_actions.alpaca import parse_spin_offs
@@ -165,6 +166,24 @@ def _renamed():
     return actions, bars
 
 
+NO_HISTORY = HISTORY.clear()
+
+
+def _adjusted(bars, factors, mode, history=HISTORY):
+    """*bars* read with *mode* through the core, from these factor rows."""
+    tables = {"adj_factors": factors, "symbol_history": history}
+    return adjust.apply(
+        bars,
+        SplitAdjustment(),
+        mode,
+        prices=PRICES,
+        time="date",
+        start=None,
+        end=None,
+        read=lambda name, **options: tables[name],
+    )
+
+
 def test_the_prior_close_is_the_securitys_across_a_rename_and_not_a_reused_tickers():
     actions, bars = _renamed()
     factors = derive(actions, bars, HISTORY)
@@ -177,14 +196,15 @@ def test_the_prior_close_is_the_securitys_across_a_rename_and_not_a_reused_ticke
 
 def test_adjustment_follows_the_security_through_a_rename_and_leaves_a_reused_ticker():
     actions, bars = _renamed()
-    factors = attach(derive(actions, bars, HISTORY), HISTORY, "ex_date")
+    factors = derive(actions, bars, HISTORY)
     owned = attach(bars, HISTORY, "date")
-    split = apply_adjustment(owned, factors, "split")
-    assert split.select("symbol", "date").equals(owned.select("symbol", "date"))
-    assert split["close"].to_list() == pytest.approx([50.0, 49.5, 40.0, 50.0])
-    assert split["volume"].to_list() == pytest.approx([20.0, 20.0, 10.0, 20.0])
-    total = apply_adjustment(owned, factors, "total_return")
-    assert total["close"].to_list() == pytest.approx([49.5, 49.5, 40.0, 50.0])
+    qfq = _adjusted(owned, factors, "qfq")
+    assert qfq.select(owned.columns).equals(owned)
+    assert qfq["adj_close"].to_list() == pytest.approx([50.0, 49.5, 40.0, 50.0])
+    assert qfq["adj_volume"].to_list() == pytest.approx([20.0, 20.0, 10.0, 20.0])
+    # On the first bar's scale: S2 starts at FB's 100 and gains the 1% dividend.
+    total = _adjusted(owned, factors, "total_return")
+    assert total["adj_close"].to_list() == pytest.approx([100.0, 100.0, 40.0, 100.0 / 0.99])
 
 
 def test_a_declared_dividend_after_the_last_session_is_left_out():
@@ -231,13 +251,14 @@ def test_adjustment_scales_prices_before_the_ex_date_and_volume_the_other_way():
     factors = derive(_actions(), _bars())
     bars = _bars().with_columns(volume=pl.lit(100.0))
     ratio = 117 / 118
-    split = apply_adjustment(bars, factors, "split")
-    assert split["close"].to_list() == pytest.approx([100.0, 100.0, 118.0, 117.0])
-    assert split["volume"].to_list() == pytest.approx([400.0, 100.0, 100.0, 100.0])
-    total = apply_adjustment(bars, factors, "total_return")
-    assert total["close"].to_list() == pytest.approx(
-        [100.0 * ratio, 100.0 * ratio, 118.0 * ratio, 117.0]
-    )
+    qfq = _adjusted(bars, factors, "qfq", NO_HISTORY)
+    assert qfq["adj_close"].to_list() == pytest.approx([100.0, 100.0, 118.0, 117.0])
+    assert qfq["adj_volume"].to_list() == pytest.approx([400.0, 100.0, 100.0, 100.0])
+    hfq = _adjusted(bars, factors, "hfq", NO_HISTORY)
+    assert hfq["adj_close"].to_list() == pytest.approx([400.0, 400.0, 472.0, 468.0])
+    assert hfq["adj_volume"].to_list() == pytest.approx([100.0, 25.0, 25.0, 25.0])
+    total = _adjusted(bars, factors, "total_return", NO_HISTORY)
+    assert total["adj_close"].to_list() == pytest.approx([400.0, 400.0, 472.0, 468.0 / ratio])
 
 
 def test_numbering_counts_only_events_that_share_a_key():
@@ -281,12 +302,13 @@ def lake(tmp_path):
 
 def test_load_adjusts_daily_bars_and_refuses_it_for_anything_else(lake):
     adjusted = lake.load(
-        "daily_bars", symbols=["A"], adjust="split", columns=["date", "close", "volume"]
+        "daily_bars", symbols=["A"], adjust="qfq", columns=["date", "close", "volume"]
     )
-    assert adjusted["close"].to_list() == pytest.approx([100.0, 100.0, 118.0, 117.0])
+    assert adjusted["close"].to_list() == pytest.approx([400.0, 100.0, 118.0, 117.0])
+    assert adjusted["adj_close"].to_list() == pytest.approx([100.0, 100.0, 118.0, 117.0])
     assert adjusted.columns[-1] == "security_id"
     with pytest.raises(ValueError, match="has no adjustment"):
-        lake.load("trading_calendar", adjust="split")
+        lake.load("trading_calendar", adjust="qfq")
     bare = USLake(lake.root, REGISTRY)
     with bare.write("drop") as write:
         write.replace("adj_factors", derive(pl.DataFrame({"action": []}), _bars()))

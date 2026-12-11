@@ -1,72 +1,97 @@
-"""Applying adjustment factors to raw bars when they are read.
+"""How this market adjusts prices: the core ``Adjustment`` it gives the lake.
 
 A factor row is one ex-date's own multiplier for every earlier price of the
-security. A bar is restated by the product of the rows after it, followed
-through every ticker the security had: a split under today's ticker restates
-the bars stored under an earlier one, and not those of another security that
-used either ticker. A bar after the last event is already on today's scale.
+security, followed through every ticker the security had: a split under
+today's ticker restates the bars stored under an earlier one, and not those
+of another security that used either ticker.
+
+The core asks for the backward-adjusted (``hfq``) factor of each bar, which
+here is the product of the inverse split multipliers on or before the bar's
+day, so the security's first bar keeps its price. ``qfq`` and
+``total_return`` are the core's: ``qfq`` anchors that series on the read's
+last bar, and ``total_return`` also folds in cash dividends and spin-offs.
+Splits change the share count too, so the factor doubles as ``share_factor``
+and the read gets ``adj_volume``.
 """
 
 from __future__ import annotations
 
+from datetime import date
+
 import polars as pl
+from equitylake_core.market import Read
 
 from usequity.identity import OWNER
+from usequity.intervals import attach
 
-#: Prices that scale with a share. Volume scales the other way, and only for splits.
+#: Prices that scale with a share; ``official_close`` is joined onto daily bars when read.
 PRICES = ("open", "high", "low", "close", "vwap", "official_close")
-MODES = ("split", "total_return")
 
 
 def _owned(frame: pl.DataFrame) -> pl.DataFrame:
     if "security_id" not in frame.columns:
         frame = frame.with_columns(pl.lit(None, dtype=pl.String).alias("security_id"))
-    return frame.with_columns(OWNER.alias("_owner"))
+    return frame.with_columns(OWNER.alias("entity"))
 
 
-def apply_adjustment(bars: pl.DataFrame, factors: pl.DataFrame, mode: str) -> pl.DataFrame:
-    """*bars* with prices, and volume, restated by *mode*; rows keep their order.
-
-    ``split`` restates earlier prices and volumes for splits only.
-    ``total_return`` also removes the drop a USD cash dividend leaves in the price.
-    Both frames say whose each row is in ``security_id``; a row without one is
-    chained by its ticker alone.
-    """
-    if mode not in MODES:
-        raise ValueError(f"adjust must be one of {', '.join(MODES)}, not {mode!r}")
-    if bars.is_empty():
-        return bars
+def _cumulative(bars: pl.DataFrame, factors: pl.DataFrame) -> pl.DataFrame:
+    """Each bar's key and owner with the products of the inverse split and
+    dividend multipliers on or before its day."""
     steps = (
         _owned(factors)
-        .group_by("_owner", "ex_date")
+        .group_by("entity", "ex_date")
         .agg(pl.col("split_factor").product(), pl.col("dividend_factor").product())
-        .sort("_owner", "ex_date")
+        .sort("entity", "ex_date")
         .select(
-            "_owner",
-            (pl.col("ex_date") - pl.duration(days=1)).alias("_through"),
-            pl.col("split_factor").cum_prod(reverse=True).over("_owner").alias("_split"),
-            pl.col("dividend_factor").cum_prod(reverse=True).over("_owner").alias("_dividend"),
+            "entity",
+            "ex_date",
+            (1.0 / pl.col("split_factor")).cum_prod().over("entity").alias("factor"),
+            (1.0 / pl.col("dividend_factor")).cum_prod().over("entity").alias("_dividend"),
         )
     )
-    joined = (
+    split = pl.col("factor").fill_null(1.0)
+    return (
         _owned(bars)
-        .with_row_index("_row")
-        .sort("_owner", "date")
+        .select("symbol", "date", "entity")
+        .sort("entity", "date")
         .join_asof(
             steps,
             left_on="date",
-            right_on="_through",
-            by="_owner",
-            strategy="forward",
+            right_on="ex_date",
+            by="entity",
+            strategy="backward",
             check_sortedness=False,
         )
-        .sort("_row")
+        .select(
+            "symbol",
+            "date",
+            split.alias("factor"),
+            split.alias("share_factor"),
+            "entity",
+            pl.col("_dividend").fill_null(1.0),
+        )
     )
-    split = pl.col("_split").fill_null(1.0)
-    price = split * (pl.col("_dividend").fill_null(1.0) if mode == "total_return" else 1.0)
-    restated = [
-        (pl.col(column) * price).alias(column) for column in PRICES if column in bars.columns
-    ]
-    if "volume" in bars.columns:
-        restated.append((pl.col("volume") / split).alias("volume"))
-    return joined.with_columns(restated).select(bars.columns)
+
+
+class SplitAdjustment:
+    """Splits for ``hfq``/``qfq``; cash dividends and spin-offs as well for ``total_return``."""
+
+    def inputs(self, mode: str) -> tuple[str, ...]:
+        return ("adj_factors", "symbol_history")
+
+    def factors(
+        self, bars: pl.DataFrame, start: date | None, end: date | None, read: Read
+    ) -> pl.DataFrame:
+        stored = read("adj_factors", missing_ok=True)
+        if stored.is_empty():
+            return pl.DataFrame(schema={"symbol": pl.String, "date": pl.Date, "factor": pl.Float64})
+        history = read("symbol_history", missing_ok=True)
+        return _cumulative(bars, attach(stored, history, "ex_date"))
+
+    def reinvested(
+        self, joined: pl.DataFrame, start: date | None, end: date | None, read: Read
+    ) -> pl.DataFrame:
+        return joined.with_columns(pl.col("factor") * pl.col("_dividend"))
+
+    def views(self, dataset: str) -> tuple[str, ...]:
+        return ()

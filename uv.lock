@@ -56,7 +56,7 @@ wheels = [
 [[package]]
 name = "equitylake-core"
 version = "0.0.1"
-source = { git = "https://github.com/rootSunc/CNEquity?subdirectory=src%2Fequitylake_core&rev=91c33b3868e7c7b2a383d6df4c404155a95e7628#91c33b3868e7c7b2a383d6df4c404155a95e7628" }
+source = { git = "https://github.com/rootSunc/CNEquity?subdirectory=src%2Fequitylake_core&rev=394cfa2fd8ed8df6cb236690e66f677c7e9c7b56#394cfa2fd8ed8df6cb236690e66f677c7e9c7b56" }
 dependencies = [
     { name = "click" },
     { name = "duckdb" },
@@ -551,7 +551,7 @@ dev = [
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "duckdb", specifier = ">=2.0" },
-    { name = "equitylake-core", git = "https://github.com/rootSunc/CNEquity?subdirectory=src%2Fequitylake_core&rev=91c33b3868e7c7b2a383d6df4c404155a95e7628" },
+    { name = "equitylake-core", git = "https://github.com/rootSunc/CNEquity?subdirectory=src%2Fequitylake_core&rev=394cfa2fd8ed8df6cb236690e66f677c7e9c7b56" },
     { name = "polars", specifier = ">=1.32" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
