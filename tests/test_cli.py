@@ -104,10 +104,9 @@ def test_snapshot_before_a_dataset_was_created_reads_empty_rows(root):
         )
         write.commit()
 
-    assert lake.load("daily_bars", snapshot=before).select("close", "official_close").rows() == [
-        (100.0, None)
-    ]
-    assert lake.load("daily_bars")["official_close"].to_list() == [101.0]
+    assert lake.load("daily_bars", snapshot=before)["close"].to_list() == [100.0]
+    old_closes = lake.load("official_closes", snapshot=before, columns=["price"])
+    assert old_closes.is_empty() and old_closes.schema["price"] == pl.Float64
     old_calendar = lake.load("trading_calendar", snapshot=before, columns=["date"])
     assert old_calendar.is_empty() and old_calendar.schema == {"date": pl.Date}
 

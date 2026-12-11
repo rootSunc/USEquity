@@ -11,7 +11,8 @@ from equitylake_core import adjust
 from equitylake_core.extensions import ExtensionUnavailableError
 
 from usequity import REGISTRY, USLake
-from usequity.adjust import PRICES, SplitAdjustment
+from usequity.adjust import SplitAdjustment
+from usequity.datasets.daily_bars.spec import SPEC as BARS
 from usequity.datasets.adj_factors import derive
 from usequity.datasets.corporate_actions import tickers_on
 from usequity.datasets.corporate_actions.alpaca import parse_spin_offs
@@ -176,7 +177,7 @@ def _adjusted(bars, factors, mode, history=HISTORY):
         bars,
         SplitAdjustment(),
         mode,
-        prices=PRICES,
+        prices=BARS.prices,
         time="date",
         start=None,
         end=None,

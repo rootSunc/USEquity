@@ -15,9 +15,13 @@ from pathlib import Path
 from typing import Any
 
 from equitylake_core import upgrade as core
+from equitylake_core.catalog import CATALOG_FILE
 from equitylake_core.holds import HoldStore
+from equitylake_core.lake import Lake
 
 from usequity import health
+from usequity.datasets.daily_bars import closes
+from usequity.market import REGISTRY
 
 #: What the lake has been through: its format, the version that made it, its migrations.
 RECORD = "lake.json"
@@ -42,7 +46,17 @@ def migrations(root: Path) -> tuple[core.Migration, ...]:
             run=partial(health.import_run_log, root),
             needed=(root / health.RUN_LOG).is_file,
         ),
+        core.Migration(
+            id=closes.MIGRATION,
+            title="Close daily bars on the official close; keep the last sale in `last`",
+            run=lambda apply: closes.migrate(Lake(root, REGISTRY), apply=apply),
+            needed=lambda: _has_lake(root) and closes.owes_closes(Lake(root, REGISTRY)),
+        ),
     )
+
+
+def _has_lake(root: Path) -> bool:
+    return (root / CATALOG_FILE).is_file()
 
 
 def owed(root: Path) -> list[core.Migration]:

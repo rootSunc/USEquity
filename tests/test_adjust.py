@@ -67,7 +67,7 @@ def test_qfq_restates_earlier_tickers_on_todays_scale(lake):
     assert out["adj_close"].to_list() == [5.0, 5.0, 5.0]
     assert out["adj_volume"].to_list() == [200.0, 200.0, 200.0]
     assert out["adj_is_exact"].to_list() == [True, True, True]
-    assert {"adj_open", "adj_vwap", "adj_official_close"} <= set(out.columns)
+    assert {"adj_open", "adj_last", "adj_vwap"} <= set(out.columns)
     assert out.columns[-1] == "security_id"
 
 
@@ -86,8 +86,8 @@ def test_hfq_keeps_the_first_bars_scale(lake):
         "adj_high",
         "adj_low",
         "adj_close",
+        "adj_last",
         "adj_vwap",
-        "adj_official_close",
         "adj_volume",
         "security_id",
     ]

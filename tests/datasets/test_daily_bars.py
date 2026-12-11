@@ -535,7 +535,9 @@ def test_alpaca_switch_waits_for_official_closes_before_publishing(lake):
     retry = replace_sources(lake, fetcher, roles, FRIDAY, FRIDAY, now=now)
     assert not retry.missing and not retry.failures and len(retry.commits) == 1
     assert set(retry.commits[0].rows) == {"daily_bars", "official_closes"}
-    assert lake.load("daily_bars").select("source", "close").rows() == [("alpaca", 11.0)]
+    assert lake.load("daily_bars").select("source", "close", "last", "close_basis").rows() == [
+        ("alpaca", 10.75, 11.0, "closing_auction")
+    ]
     assert lake.load("official_closes")["price"].to_list() == [10.75]
 
 

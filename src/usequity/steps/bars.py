@@ -10,6 +10,7 @@ from equitylake_core.coverage import attempted
 from equitylake_core.lake import Lake
 from equitylake_core.source import Fetcher, FetchError
 
+from usequity.datasets.daily_bars import closes
 from usequity.datasets.daily_bars import coverage as bar_coverage
 from usequity.datasets.daily_bars.source import fetch_day, fetch_range
 from usequity.datasets.official_closes.source import fetch_session, listing_on
@@ -78,7 +79,7 @@ def fetch_sessions(
         report.notes.extend(found.notes)
         incoming = set(found.bars["symbol"])
         with lake.write(f"daily-{day:%Y%m%d}") as write:
-            accepted = write.put("daily_bars", found.bars) if incoming else 0
+            accepted = closes.put(write, lake, found.bars) if incoming else 0
             if found.expected is not None:
                 verified = have | incoming if accepted == found.bars.height else have
                 missing = (found.expected - verified) or None
@@ -199,7 +200,7 @@ def backfill(
             report.missing.extend(day for day in target if day not in got)
         if not bars.is_empty():
             with lake.write(f"backfill-{first:%Y%m}") as write:
-                accepted = write.put("daily_bars", bars)
+                accepted = closes.put(write, lake, bars)
                 if uncovered and accepted:
                     write.partial("official_closes", [day.isoformat() for day in sorted(got)])
                 if accepted != bars.height:
@@ -282,7 +283,9 @@ def fetch_official_closes(
                     batch = pl.concat(list(frames.values())).with_columns(
                         source=pl.lit(alpaca.NAME)
                     )
-                    if write.put("official_closes", batch) == batch.height:
+                    accepted = write.put("official_closes", batch)
+                    closes.reprice(write, lake, batch)
+                    if accepted == batch.height:
                         write.complete(
                             "official_closes", [day.isoformat() for day in frames if day in partial]
                         )

@@ -14,7 +14,7 @@ from equitylake_core.lake import Lake
 from equitylake_core.read import as_of_moment, empty, latest
 from equitylake_core.read import load as read
 
-from usequity.adjust import PRICES, SplitAdjustment
+from usequity.adjust import SplitAdjustment
 from usequity.calendar import EASTERN
 from usequity.datasets import fundamentals
 from usequity.datasets.fundamentals.derive import QUARTER
@@ -104,7 +104,7 @@ class USLake(Lake):
         ``security_id``.
 
         *adjust* adds adjusted ``daily_bars`` prices beside the stored ones
-        (``adj_open`` … ``adj_official_close``, ``adj_volume``, ``adj_is_exact``):
+        (``adj_open`` … ``adj_vwap``, ``adj_volume``, ``adj_is_exact``):
         ``hfq`` for splits, kept on the security's first bar's scale; ``qfq``
         the same on the read's last bar's scale; ``total_return`` for splits,
         USD cash dividends and spin-offs, on the first bar's scale.
@@ -175,18 +175,6 @@ class USLake(Lake):
         if universe is not None:
             frame = within(frame, _universe(load, universe, history, start, end), spec.time)
         frame = attach(frame, history, spec.time)
-        if dataset == "daily_bars":
-            close_filter = named
-            if where is not None:
-                close_filter = pl.col("symbol").is_in(frame["symbol"].unique().to_list())
-            official = load(
-                "official_closes",
-                start=start,
-                end=end,
-                columns=["date", "symbol", "price", "basis"],
-                where=close_filter,
-            ).rename({"price": "official_close", "basis": "close_basis"})
-            frame = frame.join(official, on=["date", "symbol"], how="left")
         added: list[str] = []
         if adjust is not None:
             if load("adj_factors", columns=["ex_date"]).is_empty():
@@ -201,16 +189,15 @@ class USLake(Lake):
                 frame,
                 self.adjustment,
                 adjust,
-                prices=PRICES,
+                prices=spec.prices,
                 time=spec.time,
                 start=_day(start),
                 end=_day(end),
                 read=market_read,
             )
             added = [column for column in frame.columns if column not in before]
-        extra = ["official_close", "close_basis"] if dataset == "daily_bars" else []
-        wanted = list(columns) if columns is not None else [*spec.columns, *extra]
-        unknown = [column for column in wanted if column not in [*spec.columns, *extra]]
+        wanted = list(columns) if columns is not None else list(spec.columns)
+        unknown = [column for column in wanted if column not in spec.columns]
         if unknown:
             raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
         return frame.select(*wanted, *added, "security_id")

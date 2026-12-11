@@ -24,9 +24,6 @@ from equitylake_core.market import Read
 from usequity.identity import OWNER
 from usequity.intervals import attach
 
-#: Prices that scale with a share; ``official_close`` is joined onto daily bars when read.
-PRICES = ("open", "high", "low", "close", "vwap", "official_close")
-
 
 def _owned(frame: pl.DataFrame) -> pl.DataFrame:
     if "security_id" not in frame.columns:

@@ -21,9 +21,10 @@ from usequity.datasets import (
     adj_factors,
     corporate_actions,
 )
+from usequity.datasets.daily_bars import closes as bar_closes
 from usequity.datasets.daily_bars import coverage as bar_coverage
 from usequity.datasets.daily_bars.yahoo import GUESSED, YahooChart, split_chart
-from usequity.datasets.official_closes.prices import closes, closing_prices
+from usequity.datasets.official_closes.prices import closes
 from usequity.health import Report, due, final_session, refreshed_label
 from usequity.market import ROLES, VENDORS
 from usequity.roles import Assignment, lost, primary, resolve
@@ -361,7 +362,7 @@ def _fetch_watchlist(
     events = [happened] if actions and happened.height else []
     with lake.write(f"watchlist-{moment:%Y%m%d}") as write:
         if rows.height:
-            accepted = write.put("daily_bars", rows.with_columns(source=pl.lit(yahoo.NAME)))
+            accepted = bar_closes.put(write, lake, rows.with_columns(source=pl.lit(yahoo.NAME)))
             if accepted != rows.height:
                 report.failures.append(f"Yahoo daily bars: {rows.height - accepted} rejected rows")
         if actions:
@@ -572,10 +573,7 @@ def _publish_sources(
         prices = (
             closes(lake, actions, history)
             if bars is None
-            else closing_prices(
-                bars.select("symbol", "date", "close"),
-                tables["official_closes"].select("symbol", "date", "price"),
-            )
+            else bars.select("symbol", "date", "close")
         )
         factors = adj_factors.derive(actions, prices, history)
         with lake.write(f"replace-{moment:%Y%m%d}") as write:
