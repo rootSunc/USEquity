@@ -2,8 +2,8 @@
 
 Three built-in pools, named so a result can be reproduced:
 
-* ``listed_common`` — the ticker intervals of securities whose latest type is
-  ``CS``. Measured 2026-12-02: 10,920 of 35,467 securities.
+* ``listed_common`` — the ``security_attributes`` intervals of securities
+  whose latest type is ``CS``. Measured 2026-12-02: 10,920 of 35,467 securities.
 * ``listed_etf`` — the same for type ``ETF`` (7,233 that day).
 * ``liquid`` — on each session, the ``LIQUID_COUNT`` symbols with the largest
   dollar volume (close times volume) over the previous ``TRAILING`` sessions,
@@ -95,12 +95,13 @@ def members(
     if found.is_empty():
         return pl.DataFrame(schema=_MEMBERS)
     overlapping = found.filter(
-        (pl.col("start_date") <= end)
+        (pl.col("start_date").is_null() | (pl.col("start_date") <= end))
         & (pl.col("end_date").is_null() | (pl.col("end_date") >= start))
     )
     return overlapping.select(
         pl.col("symbol").alias("entity"),
-        pl.col("start_date").alias("first"),
+        # An unknown start was in before the window: membership opens with it.
+        pl.col("start_date").fill_null(start).alias("first"),
         pl.col("end_date").alias("last"),
     )
 
@@ -112,7 +113,12 @@ def _by_type(
     if securities.is_empty() or history.is_empty():
         return empty
     ids = securities.filter(pl.col("type").is_in(list(types)))["security_id"].to_list()
-    return history.filter(pl.col("security_id").is_in(ids)).select(
+    regular = (
+        pl.col("line").is_null() | (pl.col("line") != "when_issued")
+        if "line" in history.columns
+        else pl.lit(True)
+    )
+    return history.filter(pl.col("security_id").is_in(ids) & regular).select(
         "symbol", "start_date", "end_date"
     )
 

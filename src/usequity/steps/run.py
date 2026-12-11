@@ -36,6 +36,7 @@ from usequity.steps.actions import rederive as _rederive_factors
 from usequity.steps.actions import refresh as _refresh_actions
 from usequity.steps.bars import fetch_official_closes
 from usequity.steps.calendar import commit as _derive
+from usequity.steps.events import rederive as _rederive_events
 from usequity.steps.identity import refresh as _refresh_identity
 
 
@@ -94,6 +95,7 @@ def update(
     if fetcher is None:
         report.notes.append("no source is configured: only computed datasets were updated")
         _rederive_factors(lake, report)
+        _rederive_events(lake, report)
         return report
     report.notes.extend(lost(roles))
 
@@ -187,6 +189,7 @@ def update(
         ("corporate actions", actions_step),
         ("adjustment factors", lambda: _rederive_factors(lake, report)),
         ("sec", sec_step),
+        ("security events", lambda: _rederive_events(lake, report)),
     )
     steps = [Step(name, _reported(body, report)) for name, body in fetches]
     steps.append(
@@ -467,7 +470,7 @@ def replace_sources(
         if settings.is_file():
             copyfile(settings, staged.root / config.LAKE_FILE)
         with staged.write("reference-data") as write:
-            for dataset in ("trading_calendar", "symbol_history", "securities"):
+            for dataset in ("trading_calendar", "security_attributes", "securities"):
                 write.replace(dataset, Lake.load(lake, dataset, snapshot=base))
             write.commit()
         fetched = Report()
@@ -568,7 +571,7 @@ def _publish_sources(
         actions = tables.get("corporate_actions")
         if actions is None:
             actions = Lake.load(lake, "corporate_actions")
-        history = Lake.load(lake, "symbol_history")
+        history = Lake.load(lake, "security_attributes")
         bars = tables.get("daily_bars")
         prices = (
             closes(lake, actions, history)

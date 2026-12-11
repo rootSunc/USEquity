@@ -17,6 +17,7 @@ from usequity.datasets import (
     issuers,
     official_closes,
     securities,
+    security_events,
     trading_calendar,
 )
 from usequity.roles import Use
@@ -26,7 +27,8 @@ REGISTRY = Registry(
     [
         trading_calendar.SPEC,
         securities.SECURITIES,
-        securities.HISTORY,
+        securities.ATTRIBUTES,
+        security_events.SPEC,
         corporate_actions.SPEC,
         adj_factors.SPEC,
         daily_bars.SPEC,

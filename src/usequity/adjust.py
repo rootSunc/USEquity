@@ -74,7 +74,7 @@ class SplitAdjustment:
     """Splits for ``hfq``/``qfq``; cash dividends and spin-offs as well for ``total_return``."""
 
     def inputs(self, mode: str) -> tuple[str, ...]:
-        return ("adj_factors", "symbol_history")
+        return ("adj_factors", "security_attributes")
 
     def factors(
         self, bars: pl.DataFrame, start: date | None, end: date | None, read: Read
@@ -82,7 +82,7 @@ class SplitAdjustment:
         stored = read("adj_factors", missing_ok=True)
         if stored.is_empty():
             return pl.DataFrame(schema={"symbol": pl.String, "date": pl.Date, "factor": pl.Float64})
-        history = read("symbol_history", missing_ok=True)
+        history = read("security_attributes", missing_ok=True)
         return _cumulative(bars, attach(stored, history, "ex_date"))
 
     def reinvested(

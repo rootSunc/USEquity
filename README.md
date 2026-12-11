@@ -19,7 +19,8 @@
 | 数据集 | 内容 | 状态 |
 |---|---|---|
 | `trading_calendar` | 交易日、开收盘时间、半日市 | 可用 |
-| `securities`、`symbol_history` | 证券身份，代码在哪段时间指向哪只证券 | 可用；2020 年以前的更名只有部分能接上 |
+| `securities`、`security_attributes` | 证券身份，代码在哪段时间指向哪只证券；起点不知道时为空 | 可用；2020 年以前的更名只有部分能接上 |
+| `security_events` | 上市、换代码、退市（原因从 SEC 申报分类：并购、交易所摘牌、SPAC 清算、破产等；未知和无 CIK 单列） | 由证券主表、申报和日线推导；输入变了就重算 |
 | `daily_bars` | 未复权日线 | 日更可用；2016-01-04 起已回补 |
 | `official_closes` | 官方收盘价：上市交易所发布的收盘价，没有时取其收盘集合竞价成交价 | 日更可用；历史回补见下 |
 | `corporate_actions`、`adj_factors` | 拆股、分红、拆分（spin-off）及复权因子 | 可用；读取时 `adjust="split"` 或 `"total_return"` |

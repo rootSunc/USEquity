@@ -113,9 +113,9 @@ def _months(start: date, end: date) -> list[tuple[date, date]]:
 
 
 def _covered(history, start: date, end: date) -> set[str]:
-    """Tickers ``symbol_history`` has an interval for somewhere in *start*..*end*."""
+    """Tickers ``security_attributes`` has an interval for somewhere in *start*..*end*."""
     rows = history.filter(
-        (history["start_date"] <= end)
+        (history["start_date"].is_null() | (history["start_date"] <= end))
         & (history["end_date"].is_null() | (history["end_date"] >= start))
     )
     return set(rows["symbol"].unique().to_list())
@@ -136,7 +136,7 @@ def backfill(
     """Fetch bars from *start* to *end*, a month at a time, latest first.
 
     Without *uncovered*, every finished session that has no bars is fetched,
-    asking every ticker ``symbol_history`` knows. Asking a ticker on a day it
+    asking every ticker ``security_attributes`` knows. Asking a ticker on a day it
     was not in use returns nothing, so a ticker reused by a later security
     still yields the earlier holder's bars. With *uncovered*, sessions that
     already have bars are asked again, but only for the tickers no interval
@@ -150,7 +150,7 @@ def backfill(
     if retries:
         fetch_sessions(lake, fetcher, report, roles, start, moment, only=retries)
         due = [day for day in due if day not in retries]
-    history = Lake.load(lake, "symbol_history")
+    history = Lake.load(lake, "security_attributes")
     if history.is_empty():
         if due or not retries:
             report.notes.append(
@@ -249,7 +249,7 @@ def fetch_official_closes(
     owed = sorted(set(bars["date"].unique().to_list()) - have, reverse=True)
     if not owed:
         return 0
-    history = Lake.load(lake, "symbol_history")
+    history = Lake.load(lake, "security_attributes")
     known = Lake.load(lake, "securities")
     close_at = dict(calendar.select("date", "close_at").iter_rows())
     symbols_by_day = bar_coverage.symbols_by_day(bars)

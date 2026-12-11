@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from equitylake_core.coverage import Coverage
+from equitylake_core.intervals import Interval
 from equitylake_core.spec import DatasetSpec, Rule
 
 #: Rebuilt as a whole once a week.
@@ -35,22 +36,46 @@ SECURITIES = DatasetSpec(
     coverage=WEEKLY,
 )
 
-HISTORY = DatasetSpec(
-    name="symbol_history",
+ATTRIBUTES = DatasetSpec(
+    name="security_attributes",
     description=(
-        "Which security a ticker meant, and from when to when (both days included; an "
-        "open `end_date` is still running). A ticker on a day outside every interval is "
-        "not identified. `start_date` 1970-01-01 means: since before anything says otherwise."
+        "The tickers each security traded under, from when to when (both days included), "
+        "with what the reference list says of each ticker. An empty `end_date` is still "
+        "running; an empty `start_date` means the start is not known (the security was "
+        "trading when the lake's bars begin, or has no bars). One ticker never means two "
+        "securities on one day; a ticker on a day outside every interval is not identified. "
+        "`name`, `type` and `exchange` are the ticker's current or last values from the "
+        "reference list (it keeps no history of them), empty for a ticker it no longer lists."
     ),
     columns={
         "symbol": "VARCHAR",
         "start_date": "DATE",
         "end_date": "DATE",
         "security_id": "VARCHAR",
-        # What ties the interval to its security: directory, name_change or figi.
+        "name": "VARCHAR",
+        "type": "VARCHAR",
+        "exchange": "VARCHAR",
+        # What ties the interval to its security: directory, name_change, figi, retired
+        # or earlier_holder.
         "basis": "VARCHAR",
+        # Where `start_date` comes from: stated (a ticker change or a handover says so),
+        # first_bar (the first stored bar, after the lake's first session) or unknown.
+        "start_basis": "VARCHAR",
+        # How the interval ended: listed (still running), renamed (the security went on
+        # under another ticker) or delisted.
+        "status": "VARCHAR",
+        # regular, or when_issued: a ticker with a `w` suffix that traded the security
+        # before its issue, beside the regular-way ticker. Reads by security leave its rows
+        # out, so a security has one bar a day.
+        "line": "VARCHAR",
     },
     key=("symbol", "start_date"),
     coverage=WEEKLY,
-    rules=(Rule("ends_after_it_starts", "end_date >= start_date"),),
+    interval=Interval(over=("symbol",)),
+    rules=(
+        Rule("start_basis_known", "start_basis IN ('stated', 'first_bar', 'unknown')"),
+        Rule("status_known", "status IN ('listed', 'renamed', 'delisted')"),
+        Rule("line_known", "line IN ('regular', 'when_issued')"),
+        Rule("start_known_or_said", "(start_date IS NULL) = (start_basis = 'unknown')"),
+    ),
 )

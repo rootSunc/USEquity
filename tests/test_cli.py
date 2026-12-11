@@ -54,7 +54,7 @@ def test_a_problem_is_one_line_and_a_failing_exit(root, capsys, tmp_path):
 def test_a_composite_query_uses_one_snapshot_during_a_publish(root, monkeypatch):
     from datetime import date
 
-    import usequity
+    from equitylake_core import lake as core_lake
 
     lake = open_lake(root)
     day = date(2026, 11, 27)
@@ -63,19 +63,19 @@ def test_a_composite_query_uses_one_snapshot_during_a_publish(root, monkeypatch)
         write.put("daily_bars", bars)
         old = write.commit().snapshot
 
-    actual_read = usequity.read
+    actual_read = core_lake.load
     snapshots = []
 
     def interleaved(catalog, spec, *, snapshot, **options):
         frame = actual_read(catalog, spec, snapshot=snapshot, **options)
         snapshots.append(snapshot)
-        if spec.name == "symbol_history" and len(snapshots) == 1:
+        if spec.name == "security_attributes" and len(snapshots) == 1:
             with lake.write("second") as write:
                 write.put("daily_bars", bars.with_columns(close=pl.lit(200.0)))
                 write.commit()
         return frame
 
-    monkeypatch.setattr(usequity, "read", interleaved)
+    monkeypatch.setattr(core_lake, "load", interleaved)
     assert lake.load("daily_bars")["close"].to_list() == [100.0]
     assert set(snapshots) == {old}
     assert lake.load("daily_bars")["close"].to_list() == [200.0]

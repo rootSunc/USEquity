@@ -11,7 +11,7 @@ from equitylake_core.extensions import ExtensionUnavailableError
 from usequity import REGISTRY, USLake
 from usequity.datasets.securities import FLOOR, Rename, Ticker, build
 from usequity.datasets.securities.source import (
-    HISTORY_SCHEMA,
+    ATTRIBUTES_SCHEMA,
     SECURITIES_SCHEMA,
     rename,
     retired_records,
@@ -25,10 +25,18 @@ FB_ETF = Ticker("FB", "A Buffer ETF", "ETF", "ARCX", figi="BBG01VRMNFB1")
 TWTR = Ticker("TWTR", "Twitter", "CS", "XNYS", active=False, delisted=date(2022, 10, 31))
 
 
+def _first(value):
+    """A sort key for a start that may be unknown (empty): before every known one."""
+    return (value is not None, value or date.min)
+
+
 def _history(rows):
     return sorted(
-        (row["symbol"], row["start_date"], row["end_date"], row["security_id"], row["basis"])
-        for row in rows
+        (
+            (row["symbol"], row["start_date"], row["end_date"], row["security_id"], row["basis"])
+            for row in rows
+        ),
+        key=lambda item: (item[0], _first(item[1])),
     )
 
 
@@ -40,16 +48,16 @@ def test_exchange_test_issues_never_create_security_intervals():
         retired=[Ticker("NTEST.C", active=False, delisted=RENAMED)],
     )
     assert [row["symbol"] for row in securities] == ["META"]
-    assert _history(history) == [("META", FLOOR, None, "US0000001", "directory")]
+    assert _history(history) == [("META", None, None, "US0000001", "directory")]
 
 
 def test_a_renamed_security_keeps_its_id_and_a_reused_ticker_gets_another():
     securities, history = build([META, FB_ETF, TWTR], [Rename("FB", "META", RENAMED)])
     assert _history(history) == [
-        ("FB", FLOOR, date(2022, 6, 8), "US0000001", "name_change"),
+        ("FB", None, date(2022, 6, 8), "US0000001", "name_change"),
         ("FB", RENAMED, None, "US0000002", "directory"),
         ("META", RENAMED, None, "US0000001", "name_change"),
-        ("TWTR", FLOOR, date(2022, 10, 31), "US0000003", "directory"),
+        ("TWTR", None, date(2022, 10, 31), "US0000003", "directory"),
     ]
     by_id = {row["security_id"]: row for row in securities}
     assert (by_id["US0000001"]["symbol"], by_id["US0000001"]["name"]) == ("META", "Meta Platforms")
@@ -65,7 +73,7 @@ def test_a_delisting_beside_a_name_change_is_the_name_change():
     )
     assert _history(history) == [
         ("NEW", date(2021, 3, 1), None, "US0000001", "name_change"),
-        ("OLD", FLOOR, date(2021, 2, 28), "US0000001", "directory"),
+        ("OLD", None, date(2021, 2, 28), "US0000001", "directory"),
     ]
 
 
@@ -75,7 +83,7 @@ def test_a_chain_of_changes_is_one_security_even_through_a_ticker_no_list_knows(
         [Rename("AAA", "BBB", date(2020, 5, 1)), Rename("BBB", "CCC", date(2021, 5, 1))],
     )
     assert _history(history) == [
-        ("AAA", FLOOR, date(2020, 4, 30), "US0000001", "name_change"),
+        ("AAA", None, date(2020, 4, 30), "US0000001", "name_change"),
         ("BBB", date(2020, 5, 1), date(2021, 4, 30), "US0000001", "name_change"),
         ("CCC", date(2021, 5, 1), None, "US0000001", "name_change"),
     ]
@@ -85,7 +93,7 @@ def test_one_figi_on_a_delisted_and_a_listed_ticker_is_one_security():
     gone = Ticker("AAA", figi="F1", active=False, delisted=date(2018, 5, 1))
     securities, history = build([gone, Ticker("BBB", "Now", figi="F1")], [])
     assert _history(history) == [
-        ("AAA", FLOOR, date(2018, 5, 1), "US0000001", "directory"),
+        ("AAA", None, date(2018, 5, 1), "US0000001", "directory"),
         ("BBB", date(2018, 5, 2), None, "US0000001", "figi"),
     ]
     assert [row["symbol"] for row in securities] == ["BBB"]
@@ -108,7 +116,7 @@ def test_an_open_interval_stops_where_the_tickers_next_one_starts():
 
 def test_a_name_change_given_as_cusips_says_nothing_about_tickers():
     _, history = build([META], [Rename("007975113", "22112H119", date(2024, 8, 12))])
-    assert _history(history) == [("META", FLOOR, None, "US0000001", "directory")]
+    assert _history(history) == [("META", None, None, "US0000001", "directory")]
 
 
 def test_identifiers_survive_a_rebuild_with_new_evidence():
@@ -121,11 +129,11 @@ def test_identifiers_survive_a_rebuild_with_new_evidence():
     _, second = build([META, FB_ETF, TWTR, newcomer], [Rename("FB", "META", RENAMED)], stored)
     now = {(row["symbol"], row["start_date"]): row["security_id"] for row in second}
     assert now[("META", RENAMED)] == ids["META"]
-    assert now[("TWTR", FLOOR)] == ids["TWTR"]
+    assert now[("TWTR", None)] == ids["TWTR"]
     assert now[("FB", RENAMED)] == ids["FB"]
     # The FB of before the change is Meta's; the newcomer gets the next number.
-    assert now[("FB", FLOOR)] == ids["META"]
-    assert now[("ZZZ", FLOOR)] == "US0000004"
+    assert now[("FB", None)] == ids["META"]
+    assert now[("ZZZ", None)] == "US0000004"
 
 
 def test_vendor_records_become_tickers_and_renames():
@@ -165,7 +173,7 @@ def lake(tmp_path):
     )
     with lake.write("seed") as write:
         write.replace("securities", pl.DataFrame(securities, schema=SECURITIES_SCHEMA))
-        write.replace("symbol_history", pl.DataFrame(history, schema=HISTORY_SCHEMA))
+        write.replace("security_attributes", pl.DataFrame(history, schema=ATTRIBUTES_SCHEMA))
         write.put("daily_bars", bars)
         write.commit()
     return lake
@@ -249,7 +257,10 @@ def test_no_interval_ends_before_it_starts():
     tickers = [Ticker("WE", active=False, delisted=date(2023, 11, 8)), Ticker("WEWKQ")]
     renames = [Rename("WE", "WEWKQ", date(2023, 11, 8)), Rename("WE", "WEKWQ", date(2023, 11, 16))]
     _, history = build(tickers, renames)
-    assert all(row["end_date"] is None or row["end_date"] >= row["start_date"] for row in history)
+    assert all(
+        row["end_date"] is None or row["start_date"] is None or row["end_date"] >= row["start_date"]
+        for row in history
+    )
 
 
 def test_a_share_class_figi_is_the_identifier_and_joins_its_tickers():
@@ -286,9 +297,10 @@ def test_a_share_class_figi_does_not_take_the_bars_of_the_tickers_earlier_holder
     securities, history = build([old, new], [], traded=lambda symbol, first, last: symbol == "TCF")
     assert len(securities) == 2
     spans = sorted(
-        (row["start_date"], row["security_id"]) for row in history if row["symbol"] == "TCF"
+        ((row["start_date"], row["security_id"]) for row in history if row["symbol"] == "TCF"),
+        key=lambda item: _first(item[0]),
     )
-    assert spans[0][1].startswith("US") and spans[0][0] == FLOOR
+    assert spans[0][1].startswith("US") and spans[0][0] is None
     assert spans[1] == (date(2019, 8, 2), "BBG001S5PRJ8")
 
 
@@ -367,8 +379,11 @@ def test_a_retired_holder_keeps_its_ticker_until_its_delisting():
     now = Ticker("ANSS", "Leverage Shares 1X Short Anthropic Daily ETF", "ETF")
     previous = [("ANSS", FLOOR, date(2025, 7, 18), "US0000042")]
     securities, history = build([now], [], previous, retired=[gone])
-    spans = sorted((row["start_date"], row["end_date"], row["security_id"]) for row in history)
-    assert spans[0] == (FLOOR, date(2025, 7, 18), "US0000042")
+    spans = sorted(
+        ((row["start_date"], row["end_date"], row["security_id"]) for row in history),
+        key=lambda item: _first(item[0]),
+    )
+    assert spans[0] == (None, date(2025, 7, 18), "US0000042")
     assert spans[1][0] == date(2025, 7, 19) and spans[1][2] != "US0000042"
     assert {row["name"] for row in securities} == {gone.name, now.name}
 

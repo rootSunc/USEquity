@@ -225,7 +225,7 @@ def derive(
 ) -> pl.DataFrame:
     """The change points in *actions*, using *bars* (``symbol``, ``date``, ``close``) for dividends.
 
-    *history* is ``symbol_history``; without it every ticker is its own security.
+    *history* is ``security_attributes``; without it every ticker is its own security.
     An event after the last session in *bars* has not happened yet and is left
     out, so a declared dividend does not move today's price; so is one of a
     ticker whose security has no bars at all.

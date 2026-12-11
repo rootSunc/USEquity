@@ -1,11 +1,11 @@
 """Security identity: what each security is, and which ticker meant it when."""
 
-from usequity.datasets.securities.build import FLOOR, Rename, Ticker, build
-from usequity.datasets.securities.source import fetch, traded_in
-from usequity.datasets.securities.spec import HISTORY, SECURITIES
+from usequity.datasets.securities.build import FLOOR, Rename, Ticker, build, listing_start
+from usequity.datasets.securities.source import fetch, first_bars, traded_in
+from usequity.datasets.securities.spec import ATTRIBUTES, SECURITIES
 from usequity.roles import Use
 
-#: ``securities`` and ``symbol_history`` are built together from the same answers.
+#: ``securities`` and ``security_attributes`` are built together from the same answers.
 ROLES = (
     Use(
         "primary",
@@ -31,13 +31,15 @@ ROLES = (
 )
 
 __all__ = [
+    "ATTRIBUTES",
     "FLOOR",
-    "HISTORY",
     "ROLES",
     "SECURITIES",
     "Rename",
     "Ticker",
     "build",
     "fetch",
+    "first_bars",
+    "listing_start",
     "traded_in",
 ]

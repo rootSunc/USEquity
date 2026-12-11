@@ -8,7 +8,6 @@ from pathlib import Path
 
 import polars as pl
 from duckdb import CatalogException
-from equitylake_core import adjust as adjusting
 from equitylake_core import hooks
 from equitylake_core.lake import Lake
 from equitylake_core.read import as_of_moment, empty, latest
@@ -18,7 +17,8 @@ from usequity.adjust import SplitAdjustment
 from usequity.calendar import EASTERN
 from usequity.datasets import fundamentals
 from usequity.datasets.fundamentals.derive import QUARTER
-from usequity.identity import attach, ciks_for, intervals_for, within
+from usequity.identity import ciks_for
+from usequity.intervals import IDENTITY, SPAN
 from usequity.market import REGISTRY
 from usequity.universe import LIQUID, bar_start
 from usequity.universe import spans as universe_spans
@@ -77,8 +77,8 @@ def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFram
 class USLake(Lake):
     """A lake of US datasets, read by security as well as by ticker."""
 
-    def __init__(self, root, registry, adjustment=None):
-        super().__init__(root, registry, adjustment or SplitAdjustment())
+    def __init__(self, root, registry, adjustment=None, identity=None):
+        super().__init__(root, registry, adjustment or SplitAdjustment(), identity or IDENTITY)
 
     def load(
         self,
@@ -100,7 +100,7 @@ class USLake(Lake):
         company's rows from when it traded as FB too, and none of an earlier
         security that used the ticker META. A symbol means the security that
         holds it now or held it last; with *as_of*, the one that held it on
-        that day. Rows no ``symbol_history`` interval covers have a NULL
+        that day. Rows no ``security_attributes`` interval covers have a NULL
         ``security_id``.
 
         *adjust* adds adjusted ``daily_bars`` prices beside the stored ones
@@ -120,94 +120,90 @@ class USLake(Lake):
         ``fundamentals`` keeps one row per issuer, item and period, from the
         latest filing available to the query.
         """
-        if adjust is not None and not self.registry[dataset].prices:
-            raise ValueError(f"{dataset} has no adjustment")
-        day, moment = _as_of(as_of)
         spec = self.registry[dataset]
-        by_ticker = "symbol" in spec.key and spec.time is not None
+        if adjust is not None and not spec.prices:
+            raise ValueError(f"{dataset} has no adjustment")
+        by_ticker = self.by_security(dataset)
         by_issuer = "cik" in spec.key
         if not (by_ticker or by_issuer) and symbols is not None:
             raise ValueError(f"{dataset} is not keyed by ticker and day")
         if universe is not None and not by_ticker:
             raise ValueError(f"{dataset} is not keyed by ticker and day")
-        with self.catalog() as catalog, catalog.pin_snapshot(snapshot) as version:
+        if by_issuer:
+            day, moment = _as_of(as_of)
+            with self.catalog() as catalog, catalog.pin_snapshot(snapshot) as version:
 
-            def load(name, **options):
-                dataset_spec = self.registry[name]
-                try:
-                    return read(
-                        catalog, dataset_spec, snapshot=version, registry=self.registry, **options
-                    )
-                except CatalogException as exc:
-                    # The engine checks table names at the head before listing the pinned files.
-                    if f"Table with name {name} does not exist at version {version}!" not in str(
-                        exc
-                    ):
-                        raise
-                    frame = empty(catalog, dataset_spec)
-                    selected = options.get("columns")
-                    return frame if selected is None else frame.select(selected)
+                def load(name, **options):
+                    dataset_spec = self.registry[name]
+                    try:
+                        return read(
+                            catalog,
+                            dataset_spec,
+                            snapshot=version,
+                            registry=self.registry,
+                            **options,
+                        )
+                    except CatalogException as exc:
+                        # The engine checks table names at the head before listing the pinned
+                        # files.
+                        if f"Table with name {name} does not exist at version {version}!" not in (
+                            str(exc)
+                        ):
+                            raise
+                        frame = empty(catalog, dataset_spec)
+                        selected = options.get("columns")
+                        return frame if selected is None else frame.select(selected)
 
-            if by_issuer:
                 return self._load_by_issuer(
                     load, dataset, start, end, columns, where, symbols, day, moment
                 )
-            if by_ticker:
-                return self._load_by_ticker(
-                    load, dataset, start, end, columns, where, symbols, day, adjust, universe
-                )
-            return load(dataset, start=start, end=end, columns=columns, where=where)
-
-    def _load_by_ticker(
-        self, load, dataset, start, end, columns, where, symbols, day, adjust, universe
-    ):
-        spec = self.registry[dataset]
-        history = load("symbol_history")
-        spans = None
-        named = None
-        if symbols is not None:
-            spans = intervals_for(history, list(symbols), day)
-            named = pl.col("symbol").is_in(spans["symbol"].unique().to_list())
-            where = named if where is None else named & where
-        frame = load(dataset, start=start, end=end, where=where)
-        if spans is not None:
-            frame = within(frame, spans, spec.time)
-        if universe is not None:
-            frame = within(frame, _universe(load, universe, history, start, end), spec.time)
-        frame = attach(frame, history, spec.time)
-        added: list[str] = []
-        if adjust is not None:
-            if load("adj_factors", columns=["ex_date"]).is_empty():
-                raise ValueError("no adjustment factors: run `usequity update --actions`")
-            before = frame.columns
-
-            def market_read(name, *, start=None, end=None, symbols=None, missing_ok=False):
-                chosen = None if symbols is None else pl.col("symbol").is_in(list(symbols))
-                return load(name, start=start, end=end, where=chosen)
-
-            frame = adjusting.apply(
-                frame,
-                self.adjustment,
-                adjust,
-                prices=spec.prices,
-                time=spec.time,
-                start=_day(start),
-                end=_day(end),
-                read=market_read,
+        if not by_ticker:
+            # A dataset keyed by neither makes no point-in-time claim: *as_of* is not used.
+            return Lake.load(
+                self, dataset, start=start, end=end, columns=columns, snapshot=snapshot, where=where
             )
-            added = [column for column in frame.columns if column not in before]
-        wanted = list(columns) if columns is not None else list(spec.columns)
-        unknown = [column for column in wanted if column not in spec.columns]
-        if unknown:
-            raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
-        return frame.select(*wanted, *added, "security_id")
+        if columns is not None:
+            unknown = [column for column in columns if column not in spec.columns]
+            if unknown:
+                raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
+        version = self.snapshot() if snapshot is None else snapshot
+
+        def load(name, **options):
+            return Lake.load(self, name, snapshot=version, **options)
+
+        if adjust is not None and load("adj_factors", columns=["ex_date"]).is_empty():
+            raise ValueError("no adjustment factors: run `usequity update --actions`")
+        frame = Lake.load(
+            self,
+            dataset,
+            start=start,
+            end=end,
+            columns=columns if universe is None else None,
+            snapshot=version,
+            where=where,
+            as_of=as_of,
+            adjust=adjust,
+            symbols=symbols,
+            identify=True,
+        )
+        if universe is None or spec.time is None:
+            return frame
+        attributes = load("security_attributes")
+        kept = IDENTITY.within(
+            frame, _universe(load, universe, attributes, start, end), SPAN, spec.time
+        )
+        if columns is None:
+            return kept
+        return kept.select(
+            *columns, *(column for column in kept.columns if column not in spec.columns)
+        )
 
     def _load_by_issuer(self, load, dataset, start, end, columns, where, symbols, day, moment):
         spec = self.registry[dataset]
         named = pl.lit(True)
         if symbols is not None:
             ciks = ciks_for(
-                load("symbol_history"),
+                load("security_attributes"),
                 load("securities"),
                 load("issuers"),
                 list(symbols),

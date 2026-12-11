@@ -465,7 +465,7 @@ def test_a_backfill_fetches_the_sessions_without_bars_a_month_at_a_time(lake):
         }
     )
     with lake.write("identity") as write:
-        write.replace("symbol_history", history)
+        write.replace("security_attributes", history)
         write.commit()
     market.asked.clear()
     lines: list[str] = []
@@ -501,7 +501,7 @@ def test_alpaca_switch_waits_for_official_closes_before_publishing(lake):
     update(lake, now=now)
     with lake.write("yahoo") as write:
         write.put(
-            "symbol_history",
+            "security_attributes",
             pl.DataFrame(
                 {"symbol": ["AAA"], "start_date": [date(1970, 1, 1)], "security_id": ["US1"]}
             ),
@@ -564,7 +564,7 @@ def test_uncovered_fetches_tickers_no_interval_covers_on_sessions_already_stored
         }
     )
     with lake.write("seed") as write:
-        write.replace("symbol_history", history)
+        write.replace("security_attributes", history)
         write.put("daily_bars", seeded)
         write.commit()
     market.asked.clear()

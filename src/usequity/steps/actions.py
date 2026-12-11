@@ -17,7 +17,7 @@ from usequity.health import Report, refreshed_label, refreshed_on
 from usequity.roles import Assignment, sources_for
 from usequity.sources import alpaca
 
-FACTOR_INPUTS = {"corporate_actions", "daily_bars", "official_closes", "symbol_history"}
+FACTOR_INPUTS = {"corporate_actions", "daily_bars", "official_closes", "security_attributes"}
 FACTORS_COMPUTED = "computed"
 
 
@@ -42,7 +42,7 @@ def rederive(lake: Lake, report: Report) -> None:
         ):
             return
         actions = Lake.load(lake, "corporate_actions")
-        history = Lake.load(lake, "symbol_history")
+        history = Lake.load(lake, "security_attributes")
         factors = adj_factors.derive(actions, closes(lake, actions, history), history)
         with lake.write("adjustment-factors") as write:
             write.replace("adj_factors", factors)
@@ -69,7 +69,7 @@ def refresh(
     years ahead (one for 2030 was stored), and counting from them asked for
     nothing new.
     """
-    history = Lake.load(lake, "symbol_history")
+    history = Lake.load(lake, "security_attributes")
     stored = Lake.load(lake, "corporate_actions")
     since = None
     last = refreshed_on(lake, "corporate_actions")
@@ -91,7 +91,7 @@ def refresh(
             actions = fresh
         else:
             actions = corporate_actions.merge(Lake.load(lake, "corporate_actions"), fresh, since)
-        history = Lake.load(lake, "symbol_history")
+        history = Lake.load(lake, "security_attributes")
         factors = adj_factors.derive(actions, closes(lake, actions, history), history)
         with lake.write(f"actions-{date.today():%Y%m%d}") as write:
             write.replace("corporate_actions", actions)

@@ -41,7 +41,7 @@ def _bars(day: date, close: float) -> pl.DataFrame:
 def test_superseded_files_go_and_reads_and_refresh_times_stay(lake):
     with lake.write("identity") as write:
         write.put(
-            "symbol_history",
+            "security_attributes",
             pl.DataFrame(
                 {
                     "symbol": ["AAA"],
@@ -60,15 +60,15 @@ def test_superseded_files_go_and_reads_and_refresh_times_stay(lake):
             write.commit()
     files = lambda: sorted((lake.root / "data").rglob("*.parquet"))  # noqa: E731
     before = len(files())
-    refreshed = health.refreshed_on(lake, "symbol_history")
+    refreshed = health.refreshed_on(lake, "security_attributes")
     later = datetime.now(UTC) + timedelta(days=30)
     done = retention.apply(lake, keep_days=7, grace_hours=0, now=later)
     assert done.expired >= 2 and done.skipped is None
     assert len(files()) < before
     assert lake.load("daily_bars")["close"].to_list() == [12.0]
-    assert lake.load("symbol_history")["security_id"].to_list() == ["US1"]
+    assert lake.load("security_attributes")["security_id"].to_list() == ["US1"]
     # Its revision is now read from a later snapshot; its time is its own record's.
-    assert health.refreshed_on(lake, "symbol_history") == refreshed
+    assert health.refreshed_on(lake, "security_attributes") == refreshed
     # Retention settles: once its own bookkeeping is done, a run changes nothing.
     retention.apply(lake, keep_days=7, grace_hours=0, now=later)
     assert retention.apply(lake, keep_days=7, grace_hours=0, now=later).expired == 0

@@ -24,7 +24,7 @@ SPEC = DatasetSpec(
     description=(
         "Unadjusted regular-session daily bars from the consolidated tape, one row per "
         "symbol per session. `symbol` is the ticker the security traded under that day: "
-        "group by security through `symbol_history`, not by `symbol`. `close` is the "
+        "group by security through `security_attributes`, not by `symbol`. `close` is the "
         "listing venue's official close where `official_closes` has one, else the last "
         "sale; `close_basis` says which, and `last` is always the last sale. `open`, "
         "`high` and `low` are the vendor's, so an official close can fall outside them. "

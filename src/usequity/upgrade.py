@@ -21,6 +21,7 @@ from equitylake_core.lake import Lake
 
 from usequity import health
 from usequity.datasets.daily_bars import closes
+from usequity.datasets.securities import attributes
 from usequity.market import REGISTRY
 
 #: What the lake has been through: its format, the version that made it, its migrations.
@@ -51,6 +52,18 @@ def migrations(root: Path) -> tuple[core.Migration, ...]:
             title="Close daily bars on the official close; keep the last sale in `last`",
             run=lambda apply: closes.migrate(Lake(root, REGISTRY), apply=apply),
             needed=lambda: _has_lake(root) and closes.owes_closes(Lake(root, REGISTRY)),
+        ),
+        core.Migration(
+            id=attributes.MIGRATION,
+            title="Replace symbol_history with security_attributes; an unknown start is empty",
+            run=lambda apply: attributes.migrate(Lake(root, REGISTRY), apply=apply),
+            needed=lambda: _has_lake(root) and attributes.owes_attributes(Lake(root, REGISTRY)),
+        ),
+        core.Migration(
+            id=attributes.LINES,
+            title="Give when-issued tickers to the security they traded before its issue",
+            run=lambda apply: attributes.migrate_lines(Lake(root, REGISTRY), apply=apply),
+            needed=lambda: _has_lake(root) and attributes.owes_lines(Lake(root, REGISTRY)),
         ),
     )
 

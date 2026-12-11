@@ -92,7 +92,7 @@ def lake(tmp_path):
             ),
         )
         write.put(
-            "symbol_history",
+            "security_attributes",
             pl.DataFrame(
                 {
                     "symbol": ["AAA", "SPY"],

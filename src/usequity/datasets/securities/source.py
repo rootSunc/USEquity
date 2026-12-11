@@ -9,6 +9,7 @@ from datetime import date, timedelta
 import polars as pl
 from equitylake_core.source import Fetcher, gather
 
+from usequity.datasets.securities import when_issued
 from usequity.datasets.securities.alpaca import NameChanges
 from usequity.datasets.securities.build import FLOOR, Rename, Ticker, build
 from usequity.datasets.securities.massive import ReferenceList
@@ -32,12 +33,18 @@ SECURITIES_SCHEMA = {
     "delisted": pl.Date,
     "source": pl.String,
 }
-HISTORY_SCHEMA = {
+ATTRIBUTES_SCHEMA = {
     "symbol": pl.String,
     "start_date": pl.Date,
     "end_date": pl.Date,
     "security_id": pl.String,
+    "name": pl.String,
+    "type": pl.String,
+    "exchange": pl.String,
     "basis": pl.String,
+    "start_basis": pl.String,
+    "status": pl.String,
+    "line": pl.String,
 }
 
 
@@ -243,16 +250,19 @@ def fetch(
     traded: Callable[[list[str]], Callable[[str, date, date], bool]] | None = None,
     figis: bool | None = None,
     known: pl.DataFrame | None = None,
+    listed: tuple[dict[str, date], date | None] | None = None,
     progress: Callable[[str], None] = lambda _line: None,
     notes: list[str] | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """``securities`` and ``symbol_history`` from the full reference list and every name change.
+    """``securities`` and ``security_attributes`` from the reference list and every name change.
 
     About forty paced requests to Massive, a few minutes on the free plan.
     *renames* says whether to ask Alpaca for name changes, *figis* whether to
     ask OpenFIGI for the FIGIs Massive leaves out; left out, each is asked
     when the fetcher may ask it. *known* is the stored ``securities``, whose
-    OpenFIGI answers are reused. Notes on what OpenFIGI did go to *notes*.
+    OpenFIGI answers are reused. *listed* is each ticker's first stored bar
+    and the lake's first session (:func:`first_bars`), which date listings.
+    Notes on what OpenFIGI did go to *notes*.
     """
     if renames is None:
         renames = alpaca.NAME in fetcher.policies
@@ -275,11 +285,38 @@ def fetch(
     asked = [change.old for change in changes]
     asked += [record.symbol for record in tickers if record.share_class_figi]
     evidence = traded(asked) if traded is not None else None
-    securities, history = build(tickers, changes, stored, evidence, retired_records(known, tickers))
-    return (
-        pl.DataFrame(securities, schema=SECURITIES_SCHEMA),
-        pl.DataFrame(history, schema=HISTORY_SCHEMA),
+    firsts, since = listed if listed is not None else ({}, None)
+    securities, attributes = build(
+        tickers,
+        changes,
+        stored,
+        evidence,
+        retired_records(known, tickers),
+        first_bar=firsts.get,
+        since=since,
     )
+    folded, kept, _ = when_issued.fold(
+        pl.DataFrame(
+            attributes, schema={k: v for k, v in ATTRIBUTES_SCHEMA.items() if k != "line"}
+        ),
+        pl.DataFrame(securities, schema=SECURITIES_SCHEMA),
+    )
+    return kept, folded.select(list(ATTRIBUTES_SCHEMA))
+
+
+def first_bars(lake) -> tuple[dict[str, date], date | None]:
+    """Each ticker's first stored bar, and the first day the lake has bars for."""
+    from equitylake_core.lake import Lake
+
+    firsts = (
+        Lake.load(lake, "daily_bars", columns=["symbol", "date"])
+        .lazy()
+        .group_by("symbol")
+        .agg(pl.col("date").min())
+        .collect()
+    )
+    found: dict[str, date] = dict(firsts.iter_rows())
+    return found, min(found.values(), default=None)
 
 
 def traded_in(lake, symbols) -> Callable[[str, date, date], bool]:

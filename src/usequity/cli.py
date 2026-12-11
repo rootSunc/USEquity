@@ -403,7 +403,7 @@ def _status(args: argparse.Namespace) -> int:
     found = health.coverage(lake)
     roles = access.assignments(lake.root)
     filled = {item.dataset for item in roles if item.use.role == "primary" and item.source}
-    fed = {"symbol_history": "securities", "issuers": "filings"}
+    fed = {"security_attributes": "securities", "issuers": "filings"}
     pending = bar_coverage.pending(lake)
     print(f"{lake.root}  snapshot {lake.snapshot()}")
     print(f"{'dataset':<20}{'rows':>13}{'files':>7}  {'first':<12}{'last':<12}coverage")

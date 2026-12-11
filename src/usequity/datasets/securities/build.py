@@ -10,10 +10,13 @@ The evidence, and what each piece can and cannot say:
 * Two tickers with one FIGI, of which at most one is listed, are one security
   that changed ticker when the earlier one was delisted.
 
-An interval is made only where something says so. A ticker's record starts
-at ``FLOOR`` ("since before anything says otherwise") unless a name change
-or an earlier holder bounds it, so a reused ticker whose earlier holder left
-no trace is attributed to its current holder for the whole past.
+An interval is made only where something says so. While intervals are
+joined, a ticker's record starts at ``FLOOR`` ("since before anything says
+otherwise") unless a name change or an earlier holder bounds it, so a reused
+ticker whose earlier holder left no trace is attributed to its current
+holder for the whole past. On output such a start becomes the ticker's
+first stored bar when that dates a listing inside the lake's span, and is
+otherwise left empty: not known (:func:`listing_start`).
 
 * Records with one share-class FIGI are one class of shares, whatever their
   tickers: they are one security.
@@ -141,11 +144,16 @@ def build(
     previous: list[tuple[str, date, date | None, str]] = (),
     traded: Callable[[str, date, date], bool] | None = None,
     retired: list[Ticker] = (),
+    first_bar: Callable[[str], date | None] | None = None,
+    since: date | None = None,
 ) -> tuple[list[dict], list[dict]]:
-    """The rows of ``securities`` and of ``symbol_history``.
+    """The rows of ``securities`` and of ``security_attributes``.
 
-    *previous* is the stored ``symbol_history`` as (symbol, start, end,
-    security_id): identifiers are taken from it where intervals still overlap.
+    *previous* is the stored ``security_attributes`` as (symbol, start, end,
+    security_id), an unknown start empty: identifiers are taken from it where
+    intervals still overlap. *first_bar* (a ticker's first stored bar) and
+    *since* (the lake's first session) date the first interval of a ticker
+    no change starts (:func:`listing_start`).
     *traded* (whether a ticker has stored bars in a span) settles a change the
     source reports twice (:func:`settle_repeats`). *retired* are delisted
     records the list no longer has, because their ticker went to another
@@ -318,7 +326,7 @@ def build(
     known: dict[str, list[tuple[date, date | None, str]]] = {}
     highest = 0
     for symbol, start, end, security_id in previous:
-        known.setdefault(symbol, []).append((start, end, security_id))
+        known.setdefault(symbol, []).append((start or FLOOR, end, security_id))
         found = _ID.match(security_id or "")
         if found:
             highest = max(highest, int(found[1]))
@@ -400,14 +408,50 @@ def build(
                 "source": "massive",
             }
         )
-        history.extend(
-            {
-                "symbol": item.symbol,
-                "start_date": item.start,
-                "end_date": item.end,
-                "security_id": security_id,
-                "basis": item.basis,
-            }
-            for item in chain
-        )
+        for item in chain:
+            start, start_basis = _start(item, first_bar, since)
+            ticker = item.record
+            history.append(
+                {
+                    "symbol": item.symbol,
+                    "start_date": start,
+                    "end_date": item.end,
+                    "security_id": security_id,
+                    "name": ticker.name if ticker else None,
+                    "type": ticker.type if ticker else None,
+                    "exchange": ticker.exchange if ticker else None,
+                    "basis": item.basis,
+                    "start_basis": start_basis,
+                    "status": "listed"
+                    if item.end is None
+                    else ("delisted" if item is latest else "renamed"),
+                }
+            )
     return securities, history
+
+
+def _start(
+    item: _Interval, first_bar: Callable[[str], date | None] | None, since: date | None
+) -> tuple[date | None, str]:
+    """An interval's start and what says so (see :func:`listing_start`)."""
+    if item.start > FLOOR:
+        return item.start, "stated"
+    return listing_start(item.symbol, item.end, first_bar, since)
+
+
+def listing_start(
+    symbol: str,
+    end: date | None,
+    first_bar: Callable[[str], date | None] | None,
+    since: date | None,
+) -> tuple[date | None, str]:
+    """The start of a ticker's first interval, which no change states.
+
+    Its first stored bar, when that is after the lake's first session *since*
+    and inside the interval: the ticker began trading then. Otherwise the
+    start is not known: it was trading when the bars begin, or never traded.
+    """
+    first = first_bar(symbol) if first_bar is not None else None
+    if first is not None and since is not None and first > since and (end is None or first <= end):
+        return first, "first_bar"
+    return None, "unknown"

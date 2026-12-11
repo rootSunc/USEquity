@@ -22,7 +22,7 @@ def lake(tmp_path):
         pytest.skip(str(exc))
     with made.write("seed") as write:
         write.put(
-            "symbol_history",
+            "security_attributes",
             pl.DataFrame(
                 {
                     "symbol": ["OLD", "NEW"],

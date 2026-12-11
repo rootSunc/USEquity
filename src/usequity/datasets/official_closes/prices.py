@@ -15,7 +15,7 @@ def closes(
 
     A bar's ``close`` is already the official close where one is known
     (:mod:`usequity.datasets.daily_bars.closes`). Given the *actions* to derive
-    factors from (and ``symbol_history``), only the sessions that derivation
+    factors from (and ``security_attributes``), only the sessions that derivation
     reads (:func:`adj_factors.needed_sessions`); the factors come out the same,
     and the whole price history (27 million rows in 2026) is never held at once.
     """

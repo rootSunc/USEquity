@@ -28,6 +28,7 @@ from usequity.datasets.corporate_actions.massive import (
     parse_dividends,
     parse_splits,
 )
+from usequity.intervals import attach
 from usequity.sources import alpaca, massive
 
 #: Dividends before the first stored bar cannot change a price we hold.
@@ -74,7 +75,7 @@ def tickers_on(history: pl.DataFrame, events: pl.DataFrame) -> pl.DataFrame:
     spans = history.select(
         "security_id", pl.col("symbol").alias("at_time"), "start_date", "end_date"
     )
-    covers = (pl.col("start_date") <= pl.col("ex_date")) & (
+    covers = (pl.col("start_date").is_null() | (pl.col("start_date") <= pl.col("ex_date"))) & (
         pl.col("end_date").is_null() | (pl.col("end_date") >= pl.col("ex_date"))
     )
     indexed = events.with_row_index("_row")
@@ -90,6 +91,35 @@ def tickers_on(history: pl.DataFrame, events: pl.DataFrame) -> pl.DataFrame:
         .with_columns(pl.coalesce("at_time", "vendor_symbol").alias("symbol"))
         .drop("_row", "at_time")
     )
+
+
+def refile(actions: pl.DataFrame, history: pl.DataFrame) -> tuple[pl.DataFrame, int, int]:
+    """*actions* with each row no interval covers moved to the ticker its symbol's
+    security used on the ex-date (:func:`tickers_on`), as a fetch files it.
+
+    Rows filed under a security's later ticker stay unidentified once
+    intervals start when the ticker did. A moved row whose key is already
+    stored under the right ticker is a copy of it and is dropped. Returns the
+    actions, how many rows moved and how many copies were dropped.
+    """
+    key = ["ex_date", "symbol", "action", "seq"]
+    owned = attach(actions, history, "ex_date")
+    loose = owned.filter(pl.col("security_id").is_null()).drop("security_id")
+    if loose.is_empty():
+        return actions, 0, 0
+    mapped = tickers_on(history, loose.rename({"symbol": "vendor_symbol"}))
+    moved = mapped.filter(pl.col("symbol") != pl.col("vendor_symbol"))
+    if moved.is_empty():
+        return actions, 0, 0
+    leaving = moved.select(
+        pl.col("vendor_symbol").alias("symbol"), *(c for c in key if c != "symbol")
+    )
+    staying = actions.join(leaving, on=key, how="anti")
+    arriving = moved.drop("vendor_symbol").select(actions.columns)
+    copies = arriving.join(staying, on=key, how="semi").height
+    arriving = arriving.join(staying, on=key, how="anti").unique(key, keep="first")
+    result = pl.concat([staying, arriving]).sort(key)
+    return result, arriving.height, copies
 
 
 def _gathered(fetcher: Fetcher, source) -> pl.DataFrame:

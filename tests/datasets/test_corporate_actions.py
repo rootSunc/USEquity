@@ -172,7 +172,7 @@ NO_HISTORY = HISTORY.clear()
 
 def _adjusted(bars, factors, mode, history=HISTORY):
     """*bars* read with *mode* through the core, from these factor rows."""
-    tables = {"adj_factors": factors, "symbol_history": history}
+    tables = {"adj_factors": factors, "security_attributes": history}
     return adjust.apply(
         bars,
         SplitAdjustment(),
@@ -292,7 +292,7 @@ def lake(tmp_path):
     bars = _bars().with_columns(pl.lit(100.0).alias("volume"))
     with lake.write("seed") as write:
         write.replace(
-            "symbol_history",
+            "security_attributes",
             HISTORY.select("symbol", "start_date", "end_date", "security_id", "basis"),
         )
         write.put("daily_bars", bars)

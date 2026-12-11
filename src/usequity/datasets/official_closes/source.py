@@ -142,7 +142,8 @@ def fetch_session(
 def listing_on(history: pl.DataFrame, securities: pl.DataFrame, day: date) -> dict[str, str | None]:
     """Each ticker's listing exchange on *day*: through the security it meant then."""
     held = history.filter(
-        (pl.col("start_date") <= day) & (pl.col("end_date").is_null() | (pl.col("end_date") >= day))
+        (pl.col("start_date").is_null() | (pl.col("start_date") <= day))
+        & (pl.col("end_date").is_null() | (pl.col("end_date") >= day))
     ).select("symbol", "security_id")
     found = held.join(securities.select("security_id", "exchange"), on="security_id", how="left")
     return dict(found.select("symbol", "exchange").iter_rows())
