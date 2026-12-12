@@ -1,7 +1,8 @@
 """Adjustment factors from corporate actions and the raw closes around them.
 
 Each row is what one ex-date does to every earlier price of the security. A
-split that turns one share into four multiplies earlier prices by 1/4, and
+split, reverse split or stock dividend that turns one share into four
+multiplies earlier prices by 1/4 (``share_factor`` and ``price_factor``), and
 earlier volumes by 4. A cash dividend multiplies earlier prices by
 ``(previous close - cash) / previous close``; the previous close is put into
 post-split terms when the same day also splits, because the cash amount is
@@ -14,9 +15,23 @@ earlier prices are multiplied by ``close / (close + new_shares * new close)``.
 Both prices are from the same moment, so no market move between two days
 enters the factor (the new ticker's when-issued price before the ex-date is
 not in the lake). The new ticker's first close within ``SPIN_OFF_PRICE_DAYS``
-stands in when it starts late. A spin-off moves ``dividend_factor`` and not
-``split_factor``, because the number of shares does not change. One without
+stands in when it starts late. A spin-off moves ``price_factor`` and not
+``share_factor``, because the number of shares does not change. One without
 both prices is left out and flagged.
+
+Massive's (or Yahoo's) splits count. An Alpaca split, reverse split or stock
+dividend counts only where Massive has none (``cross_check`` is
+``alpaca_only``), and then only when the ex-date close against the previous
+close shows it, or when the ratio is under ``SPLIT_VISIBLE`` and too small to
+see in prices. The closes show a split when their move is nearer its ratio
+than no change, on a log scale: a penny stock can move 40% past the ratio on
+the day, so a tolerance around the ratio flags real splits. A counted split
+of a visible ratio the closes do not show is kept and flagged. Measured
+2016-2026 (2026-12-09): of the reverse splits only Alpaca reports, 80 show in the
+prices and 62 do not.
+
+Mergers, rights and worthless removals change no earlier price and are left
+out; delisting returns use them.
 
 The previous close is the security's, not the ticker's: on the first day
 under a new ticker it is the last close under the old one, and a close of
@@ -31,18 +46,23 @@ from usequity.datasets.adj_factors.spec import (
     DIVIDEND_EXCEEDS_PRICE,
     MISSING_PRIOR_CLOSE,
     MISSING_SPIN_OFF_PRICE,
+    SPLIT_NOT_IN_PRICES,
 )
+from usequity.datasets.corporate_actions.spec import CHECKER, SHARE_ACTIONS
 from usequity.intervals import attach
 
 SCHEMA = {
     "ex_date": pl.Date,
     "symbol": pl.String,
-    "split_factor": pl.Float64,
+    "price_factor": pl.Float64,
+    "share_factor": pl.Float64,
     "dividend_factor": pl.Float64,
     "flags": pl.List(pl.String),
 }
 #: How long after the ex-date the new ticker's first close may come.
 SPIN_OFF_PRICE_DAYS = 7
+#: A split ratio (either way) from which the closes around it show it.
+SPLIT_VISIBLE = 1.5
 _NO_FLAG: pl.Expr = pl.lit([], dtype=pl.List(pl.String))
 
 
@@ -136,9 +156,9 @@ def needed_sessions(
     if history is None:
         history = pl.DataFrame(schema=_HISTORY)
     sessions = sessions.select("symbol", "date").sort("symbol", "date")
-    keys = actions.filter(pl.col("action").is_in(["split", "dividend", "spin_off"])).select(
-        "symbol", "ex_date"
-    )
+    keys = actions.filter(
+        pl.col("action").is_in([*SHARE_ACTIONS, "cash_dividend", "spin_off"])
+    ).select("symbol", "ex_date")
     events = attach(keys.unique(), history, "ex_date").with_row_index("_event")
     looked = (
         _lookups(events, history)
@@ -160,6 +180,9 @@ def needed_sessions(
         looked,
         sessions.group_by("symbol").agg(pl.col("date").min()),
         sessions.filter(pl.col("date") == pl.col("date").max()).head(1),
+        actions.filter(pl.col("action").is_in(SHARE_ACTIONS)).select(
+            "symbol", pl.col("ex_date").alias("date")
+        ),
     ]
     if "new_symbol" in actions.columns:
         spins = actions.filter(pl.col("action") == "spin_off").select(
@@ -220,10 +243,51 @@ def _spin_off_values(actions: pl.DataFrame, bars: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _share_steps(actions: pl.DataFrame) -> pl.DataFrame:
+    """``symbol``, ``ex_date``, ``split_m`` (counted rows) and ``alpaca_m`` (Alpaca-only rows)."""
+    schema = {
+        "symbol": pl.String,
+        "ex_date": pl.Date,
+        "split_m": pl.Float64,
+        "alpaca_m": pl.Float64,
+    }
+    if "split_from" not in actions.columns:
+        return pl.DataFrame(schema=schema)
+    shares = actions.filter(pl.col("action").is_in(SHARE_ACTIONS))
+    if "source" not in shares.columns:
+        shares = shares.with_columns(pl.lit(None, dtype=pl.String).alias("source"))
+    if "cross_check" not in shares.columns:
+        shares = shares.with_columns(pl.lit(None, dtype=pl.String).alias("cross_check"))
+    m = pl.col("split_from") / pl.col("split_to")
+    from_alpaca = pl.col("source") == CHECKER
+    alone = from_alpaca & (pl.col("cross_check") == "alpaca_only")
+    return (
+        shares.filter(~from_alpaca.fill_null(False) | alone)
+        .group_by("symbol", "ex_date")
+        .agg(
+            pl.when((~from_alpaca.fill_null(False)).any())
+            .then(m.filter(~from_alpaca.fill_null(False)).product())
+            .alias("split_m"),
+            pl.when(alone.any()).then(m.filter(alone).product()).alias("alpaca_m"),
+        )
+        .select(list(schema))
+        .cast(schema)  # type: ignore[arg-type]
+    )
+
+
+def _shows(move: pl.Expr, m: pl.Expr) -> pl.Expr:
+    """Whether a close-to-close *move* is nearer the price multiplier *m* than 1, in logs."""
+    return (move / m).log().abs() < move.log().abs()
+
+
+def _visible(m: pl.Expr) -> pl.Expr:
+    return pl.max_horizontal(m, 1 / m) >= SPLIT_VISIBLE
+
+
 def derive(
     actions: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFrame | None = None
 ) -> pl.DataFrame:
-    """The change points in *actions*, using *bars* (``symbol``, ``date``, ``close``) for dividends.
+    """The change points in *actions*, using *bars* (``symbol``, ``date``, ``close``) for prices.
 
     *history* is ``security_attributes``; without it every ticker is its own security.
     An event after the last session in *bars* has not happened yet and is left
@@ -245,22 +309,15 @@ def derive(
         return empty
     if history is None:
         history = pl.DataFrame(schema=_HISTORY)
-    no_splits = pl.DataFrame(
-        schema={"symbol": pl.String, "ex_date": pl.Date, "split_m": pl.Float64}
-    )
     no_dividends = pl.DataFrame(
         schema={"symbol": pl.String, "ex_date": pl.Date, "cash": pl.Float64}
     )
-    splits = (
-        actions.filter(pl.col("action") == "split")
-        .group_by("symbol", "ex_date")
-        .agg((pl.col("split_from") / pl.col("split_to")).product().alias("split_m"))
-        if "split_from" in actions.columns
-        else no_splits
-    )
+    splits = _share_steps(actions)
     dividends = (
         actions.filter(
-            (pl.col("action") == "dividend") & (pl.col("currency") == "USD") & (pl.col("cash") > 0)
+            (pl.col("action") == "cash_dividend")
+            & (pl.col("currency") == "USD")
+            & (pl.col("cash") > 0)
         )
         .group_by("symbol", "ex_date")
         .agg(pl.col("cash").sum())
@@ -273,13 +330,16 @@ def derive(
     keys = pl.concat(
         [frame.select("symbol", "ex_date") for frame in (splits, dividends, spins) if frame.height]
     )
+    on_day = bars.select(
+        "symbol", pl.col("date").alias("ex_date"), pl.col("close").alias("ex_close")
+    )
     events = attach(
         keys.unique()
         .join(splits, on=["symbol", "ex_date"], how="left")
         .join(dividends, on=["symbol", "ex_date"], how="left")
         .join(spins, on=["symbol", "ex_date"], how="left")
+        .join(on_day.drop_nulls(), on=["symbol", "ex_date"], how="left")
         .with_columns(
-            pl.col("split_m").fill_null(1.0),
             pl.col("spin_m").fill_null(1.0),
             pl.col("unpriced").fill_null(False),
         ),
@@ -287,13 +347,32 @@ def derive(
         "ex_date",
     ).with_row_index("_event")
     events = events.join(_prior_closes(events, bars, history), on="_event", how="left")
-    basis = pl.col("prev_close") * pl.col("split_m")
+    move = pl.col("ex_close") / pl.col("prev_close")
+    priced = pl.col("ex_close").is_not_null() & pl.col("prev_close").is_not_null()
+    alpaca_counts = pl.col("alpaca_m").is_not_null() & (
+        ~_visible(pl.col("alpaca_m")) | (priced & _shows(move, pl.col("alpaca_m")))
+    )
+    events = events.with_columns(
+        (
+            pl.col("split_m").fill_null(1.0)
+            * pl.when(alpaca_counts).then(pl.col("alpaca_m")).otherwise(1.0)
+        ).alias("share_m"),
+        (
+            pl.col("split_m").is_not_null()
+            & _visible(pl.col("split_m"))
+            & priced
+            & ~_shows(move, pl.col("split_m") * pl.col("spin_m"))
+        )
+        .fill_null(False)
+        .alias("_unseen"),
+    )
+    basis = pl.col("prev_close") * pl.col("share_m")
     paid = pl.col("cash")
     missing = paid.is_not_null() & (pl.col("prev_close").is_null() | (basis <= 0))
     exceeds = paid.is_not_null() & ~missing & (paid >= basis)
     dividend_m = (
         pl.when(paid.is_null() | missing | exceeds).then(1.0).otherwise((basis - paid) / basis)
-    ) * pl.col("spin_m")
+    )
     flags = pl.concat_list(
         pl.when(missing)
         .then(pl.lit([MISSING_PRIOR_CLOSE]))
@@ -301,9 +380,24 @@ def derive(
         .then(pl.lit([DIVIDEND_EXCEEDS_PRICE]))
         .otherwise(_NO_FLAG),
         pl.when(pl.col("unpriced")).then(pl.lit([MISSING_SPIN_OFF_PRICE])).otherwise(_NO_FLAG),
+        pl.when(pl.col("_unseen")).then(pl.lit([SPLIT_NOT_IN_PRICES])).otherwise(_NO_FLAG),
+    )
+    found = events.with_columns(
+        price_factor=pl.col("share_m") * pl.col("spin_m"),
+        share_factor=pl.col("share_m"),
+        dividend_factor=dividend_m,
+        flags=flags,
+    )
+    # An Alpaca-only split the prices do not show, alone on its day, changes nothing.
+    unchanged = (
+        (pl.col("price_factor") == 1.0)
+        & (pl.col("dividend_factor") == 1.0)
+        & (pl.col("flags").list.len() == 0)
+        & pl.col("cash").is_null()
+        & pl.col("split_m").is_null()
     )
     return (
-        events.with_columns(split_factor=pl.col("split_m"), dividend_factor=dividend_m, flags=flags)
+        found.filter(~unchanged)
         .select(list(SCHEMA))
         .cast(SCHEMA)  # type: ignore[arg-type]
         .sort("ex_date", "symbol")

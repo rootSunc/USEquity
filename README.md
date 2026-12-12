@@ -23,7 +23,7 @@
 | `security_events` | 上市、换代码、退市（原因从 SEC 申报分类：并购、交易所摘牌、SPAC 清算、破产等；未知和无 CIK 单列） | 由证券主表、申报和日线推导；输入变了就重算 |
 | `daily_bars` | 未复权日线 | 日更可用；2016-01-04 起已回补 |
 | `official_closes` | 官方收盘价：上市交易所发布的收盘价，没有时取其收盘集合竞价成交价 | 日更可用；历史回补见下 |
-| `corporate_actions`、`adj_factors` | 拆股、分红、拆分（spin-off）及复权因子 | 可用；读取时 `adjust="split"` 或 `"total_return"` |
+| `corporate_actions`、`adj_factors` | 拆股、反向拆股、送股、现金分红（常规/特别）、拆分（spin-off）、并购、配股权、注销；价格、股数、分红三种复权因子 | 可用；读取时 `adjust="split"` 或 `"total_return"` |
 | `issuers`、`filings`、`financial_facts`、`fundamentals` | SEC 发行人、申报（含受理时刻）、XBRL 财务事实、标准化财务科目 | 可用；只需 SEC 联系信息，不需要密钥 |
 
 不做：盘前盘后、分钟线、逐笔、OTC、实时行情。

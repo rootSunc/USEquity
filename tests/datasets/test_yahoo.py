@@ -89,7 +89,7 @@ def test_split_adjusted_prices_and_dividends_are_restored():
     assert bars["flags"].to_list() == [[], [], []]
     split = actions.filter(pl.col("action") == "split").row(0, named=True)
     assert (split["split_from"], split["split_to"], split["kind"]) == (1.0, 4.0, "split")
-    assert actions.filter(pl.col("action") == "dividend")["cash"].to_list() == [0.96]
+    assert actions.filter(pl.col("action") == "cash_dividend")["cash"].to_list() == [0.96]
 
 
 def test_one_chart_request_carries_bars_and_actions():

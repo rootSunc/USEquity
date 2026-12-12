@@ -20,6 +20,7 @@ from equitylake_core.holds import HoldStore
 from equitylake_core.lake import Lake
 
 from usequity import health
+from usequity.datasets.corporate_actions import classes
 from usequity.datasets.daily_bars import closes
 from usequity.datasets.securities import attributes
 from usequity.market import REGISTRY
@@ -64,6 +65,12 @@ def migrations(root: Path) -> tuple[core.Migration, ...]:
             title="Give when-issued tickers to the security they traded before its issue",
             run=lambda apply: attributes.migrate_lines(Lake(root, REGISTRY), apply=apply),
             needed=lambda: _has_lake(root) and attributes.owes_lines(Lake(root, REGISTRY)),
+        ),
+        core.Migration(
+            id=classes.MIGRATION,
+            title="Name reverse splits and regular or special dividends; split price and share factors",
+            run=lambda apply: classes.migrate(Lake(root, REGISTRY), apply=apply),
+            needed=lambda: _has_lake(root) and classes.owes_classes(Lake(root, REGISTRY)),
         ),
     )
 

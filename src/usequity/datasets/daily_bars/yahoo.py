@@ -221,12 +221,13 @@ def parse_chart(body: bytes, symbol: str) -> tuple[pl.DataFrame, pl.DataFrame]:
         {
             "ex_date": when,
             "symbol": symbol,
-            "action": "split",
+            "action": "split" if n > d else "reverse_split",
             "split_from": d,
             "split_to": n,
-            "kind": "split" if _whole(n / d) else "odd_ratio",
+            "kind": ("split" if n > d else "reverse_split") if _whole(n / d) else "odd_ratio",
         }
         for when, n, d in splits
+        if n != d
     ]
     for dividend in (events.get("dividends") or {}).values():
         on = day(dividend["date"])
@@ -235,10 +236,10 @@ def parse_chart(body: bytes, symbol: str) -> tuple[pl.DataFrame, pl.DataFrame]:
             {
                 "ex_date": on,
                 "symbol": symbol,
-                "action": "dividend",
+                "action": "cash_dividend",
                 "cash": round(float(dividend["amount"]) * scale, 6),
                 "currency": "USD",
-                "kind": "CD",
+                "kind": "regular",
             }
         )
     return bars, pl.DataFrame(actions)

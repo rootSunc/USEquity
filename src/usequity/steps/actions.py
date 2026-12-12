@@ -68,6 +68,10 @@ def refresh(
     last refresh, not at the latest stored ex-date: dividends are declared
     years ahead (one for 2030 was stored), and counting from them asked for
     nothing new.
+
+    Alpaca is asked from 2016 once, when the stored actions hold none of its
+    reverse splits or mergers (a lake from before they were taken), and from
+    the same day as Massive after that.
     """
     history = Lake.load(lake, "security_attributes")
     stored = Lake.load(lake, "corporate_actions")
@@ -75,12 +79,17 @@ def refresh(
     last = refreshed_on(lake, "corporate_actions")
     if stored.height and last is not None:
         since = min(last, date.today()) - corporate_actions.OVERLAP
+    asks_alpaca = alpaca.NAME in sources_for(roles, "corporate_actions")
+    alpaca_since = since
+    if since is not None and asks_alpaca and not _has_alpaca_actions(stored):
+        alpaca_since = corporate_actions.ALPACA_FLOOR
     try:
         fresh = corporate_actions.fetch(
             fetcher,
             history,
             since=since,
-            spin_offs=alpaca.NAME in sources_for(roles, "corporate_actions"),
+            alpaca_since=alpaca_since,
+            alpaca_actions=asks_alpaca,
             progress=progress,
         )
     except FetchError as exc:
@@ -90,7 +99,9 @@ def refresh(
         if since is None:
             actions = fresh
         else:
-            actions = corporate_actions.merge(Lake.load(lake, "corporate_actions"), fresh, since)
+            actions = corporate_actions.merge(
+                Lake.load(lake, "corporate_actions"), fresh, since, alpaca_since
+            )
         history = Lake.load(lake, "security_attributes")
         factors = adj_factors.derive(actions, closes(lake, actions, history), history)
         with lake.write(f"actions-{date.today():%Y%m%d}") as write:
@@ -102,3 +113,21 @@ def refresh(
     if commit is not None:
         report.commits.append(commit)
     progress(f"corporate actions: {actions.height:,} events, {factors.height:,} factor rows")
+    checked = corporate_actions.checks(actions)
+    if checked:
+        progress(
+            "split checks: " + ", ".join(f"{name} {count:,}" for name, count in checked.items())
+        )
+
+
+def _has_alpaca_actions(stored: pl.DataFrame) -> bool:
+    """Whether *stored* holds an Alpaca reverse split or merger; older lakes hold neither."""
+    if stored.is_empty() or "source" not in stored.columns:
+        return False
+    return (
+        stored.filter(
+            (pl.col("source") == alpaca.NAME)
+            & pl.col("action").is_in(["reverse_split", *corporate_actions.MERGERS])
+        ).height
+        > 0
+    )

@@ -1,0 +1,42 @@
+{
+  "corporate_actions": {
+    "spin_offs": [
+      {
+        "source_symbol": "GE",
+        "new_symbol": "GEHC",
+        "ex_date": "2023-01-03",
+        "source_rate": 1,
+        "new_rate": 0.2,
+        "id": "sp1",
+        "source_cusip": "000000000",
+        "new_cusip": "000000001",
+        "payable_date": "2023-01-03",
+        "process_date": "2023-01-04",
+        "record_date": "2022-12-16"
+      }
+    ],
+    "forward_splits": [
+      {
+        "symbol": "AAA",
+        "cusip": "000000002",
+        "ex_date": "2020-08-31",
+        "old_rate": 1,
+        "new_rate": 4,
+        "id": "fs1",
+        "process_date": "2020-08-31"
+      }
+    ],
+    "cash_mergers": [
+      {
+        "acquiree_symbol": "BBB",
+        "acquiree_cusip": "000000003",
+        "rate": 11.5,
+        "effective_date": "2023-06-01",
+        "payable_date": "2023-06-01",
+        "process_date": "2023-06-01",
+        "id": "cm1"
+      }
+    ]
+  },
+  "next_page_token": null
+}

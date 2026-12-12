@@ -50,7 +50,8 @@ def lake(tmp_path):
                 {
                     "ex_date": [D2, D3],
                     "symbol": ["OLD", "NEW"],
-                    "split_factor": [1.0, 0.5],
+                    "price_factor": [1.0, 0.5],
+                    "share_factor": [1.0, 0.5],
                     "dividend_factor": [0.9, 1.0],
                     "flags": [[], []],
                 },

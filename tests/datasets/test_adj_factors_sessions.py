@@ -45,21 +45,29 @@ def _universe(seed: int):
     for _ in range(300):
         symbol = rng.choice(tickers)
         ex = START + timedelta(days=rng.randrange(-30, DAYS + 200))  # some after the last session
-        kind = rng.choices(["dividend", "split", "spin_off"], [8, 2, 1])[0]
+        kind = rng.choices(["cash_dividend", "split", "reverse_split", "spin_off"], [8, 2, 1, 1])[0]
+        shares = kind in ("split", "reverse_split")
+        alone = shares and rng.random() < 0.3
         actions.append(
             {
                 "ex_date": ex,
                 "symbol": symbol,
                 "action": kind,
                 "seq": 0,
-                "cash": rng.uniform(0.1, 3) if kind == "dividend" else None,
-                "currency": rng.choice(["USD", "USD", "CAD"]) if kind == "dividend" else None,
-                "split_from": 1.0 if kind == "split" else None,
-                "split_to": float(rng.choice([2, 3, 4])) if kind == "split" else None,
+                "cash": rng.uniform(0.1, 3) if kind == "cash_dividend" else None,
+                "currency": rng.choice(["USD", "USD", "CAD"]) if kind == "cash_dividend" else None,
+                "split_from": (1.0 if kind == "split" else float(rng.choice([5, 10])))
+                if shares
+                else None,
+                "split_to": (float(rng.choice([2, 3, 4])) if kind == "split" else 1.0)
+                if shares
+                else None,
                 "new_symbol": rng.choice(tickers + ["NEW"]) if kind == "spin_off" else None,
                 "new_shares": rng.uniform(0.1, 1) if kind == "spin_off" else None,
                 "kind": kind,
-                "source": "massive",
+                # An Alpaca-only split counts only when the closes around it show it.
+                "source": "alpaca" if alone else "massive",
+                "cross_check": "alpaca_only" if alone else None,
             }
         )
     frame = pl.DataFrame(actions)
@@ -100,7 +108,7 @@ def test_a_ticker_whose_only_event_precedes_its_bars_keeps_its_flagged_row():
     actions, _, _ = _universe(0)
     late = actions.head(1).with_columns(
         symbol=pl.lit("LATE"),
-        action=pl.lit("dividend"),
+        action=pl.lit("cash_dividend"),
         ex_date=pl.lit(date(2020, 1, 5)),
         cash=pl.lit(1.0),
         currency=pl.lit("USD"),

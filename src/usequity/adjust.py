@@ -6,12 +6,13 @@ today's ticker restates the bars stored under an earlier one, and not those
 of another security that used either ticker.
 
 The core asks for the backward-adjusted (``hfq``) factor of each bar, which
-here is the product of the inverse split multipliers on or before the bar's
+here is the product of the inverse price multipliers (splits, reverse
+splits, stock dividends and spin-offs, CRSP's cfacpr) on or before the bar's
 day, so the security's first bar keeps its price. ``qfq`` and
 ``total_return`` are the core's: ``qfq`` anchors that series on the read's
-last bar, and ``total_return`` also folds in cash dividends and spin-offs.
-Splits change the share count too, so the factor doubles as ``share_factor``
-and the read gets ``adj_volume``.
+last bar, and ``total_return`` also folds in cash dividends. The share
+multipliers alone (cfacshr) are ``share_factor``, so the read gets
+``adj_volume``.
 """
 
 from __future__ import annotations
@@ -32,21 +33,25 @@ def _owned(frame: pl.DataFrame) -> pl.DataFrame:
 
 
 def _cumulative(bars: pl.DataFrame, factors: pl.DataFrame) -> pl.DataFrame:
-    """Each bar's key and owner with the products of the inverse split and
-    dividend multipliers on or before its day."""
+    """Each bar's key and owner with the products of the inverse price, share
+    and dividend multipliers on or before its day."""
     steps = (
         _owned(factors)
         .group_by("entity", "ex_date")
-        .agg(pl.col("split_factor").product(), pl.col("dividend_factor").product())
+        .agg(
+            pl.col("price_factor").product(),
+            pl.col("share_factor").product(),
+            pl.col("dividend_factor").product(),
+        )
         .sort("entity", "ex_date")
         .select(
             "entity",
             "ex_date",
-            (1.0 / pl.col("split_factor")).cum_prod().over("entity").alias("factor"),
+            (1.0 / pl.col("price_factor")).cum_prod().over("entity").alias("factor"),
+            (1.0 / pl.col("share_factor")).cum_prod().over("entity").alias("share_factor"),
             (1.0 / pl.col("dividend_factor")).cum_prod().over("entity").alias("_dividend"),
         )
     )
-    split = pl.col("factor").fill_null(1.0)
     return (
         _owned(bars)
         .select("symbol", "date", "entity")
@@ -62,8 +67,8 @@ def _cumulative(bars: pl.DataFrame, factors: pl.DataFrame) -> pl.DataFrame:
         .select(
             "symbol",
             "date",
-            split.alias("factor"),
-            split.alias("share_factor"),
+            pl.col("factor").fill_null(1.0),
+            pl.col("share_factor").fill_null(1.0),
             "entity",
             pl.col("_dividend").fill_null(1.0),
         )
@@ -71,7 +76,7 @@ def _cumulative(bars: pl.DataFrame, factors: pl.DataFrame) -> pl.DataFrame:
 
 
 class SplitAdjustment:
-    """Splits for ``hfq``/``qfq``; cash dividends and spin-offs as well for ``total_return``."""
+    """Splits and spin-offs for ``hfq``/``qfq``; cash dividends as well for ``total_return``."""
 
     def inputs(self, mode: str) -> tuple[str, ...]:
         return ("adj_factors", "security_attributes")

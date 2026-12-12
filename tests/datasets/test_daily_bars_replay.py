@@ -71,7 +71,7 @@ def test_a_saved_chart_replays_bars_and_actions_from_one_request():
     assert actions.filter(pl.col("action") == "split").select("split_from", "split_to").rows() == [
         (1.0, 2.0)
     ]
-    assert actions.filter(pl.col("action") == "dividend")["cash"].to_list() == [0.5]
+    assert actions.filter(pl.col("action") == "cash_dividend")["cash"].to_list() == [0.5]
 
     gaps = pl.DataFrame({"period": [end.isoformat()], "entity": ["BRK.B"]})
     source = YahooChart({"BRK.B": start}, end, actions=True)

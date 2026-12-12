@@ -30,11 +30,11 @@ def lake(tmp_path):
         {
             "ex_date": [date(2026, 11, 2)],
             "symbol": ["AAA"],
-            "action": ["dividend"],
+            "action": ["cash_dividend"],
             "seq": [0],
             "cash": [0.5],
             "currency": ["USD"],
-            "kind": ["CD"],
+            "kind": ["regular"],
             "source": ["massive"],
         }
     )
@@ -139,11 +139,11 @@ def test_a_dividend_declared_years_ahead_does_not_move_the_refresh_window(lake):
         {
             "ex_date": [date(2030, 12, 13)],
             "symbol": ["AAA"],
-            "action": ["dividend"],
+            "action": ["cash_dividend"],
             "seq": [0],
             "cash": [0.1],
             "currency": ["USD"],
-            "kind": ["CD"],
+            "kind": ["regular"],
             "source": ["massive"],
         }
     )
