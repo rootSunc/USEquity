@@ -1,0 +1,323 @@
+"""Daily returns from the bars and the adjustment factors, and delisting returns.
+
+A return runs from the security's previous bar to this one: the previous
+bar under any of its tickers (a rename does not restart it), and when two of
+its tickers traded that day, the one under this bar's ticker. A ticker no
+interval covers is its own security. Every factor row is due on the
+security's first bar on or after its ex-date, and the rows due on one bar
+are multiplied. With ``pf``, ``sf`` and ``df`` their price, share and
+dividend factors and ``P`` the closes:
+
+    ret  = P / (P_prev * pf) - df
+    retx = P / (P_prev * sf) - 1
+
+A dividend's factor is ``(B - D) / B`` with ``B`` the previous close in
+post-split shares, so ``ret`` is CRSP's ``(P + D) / P_prev - 1`` with ``P``
+and ``D`` in post-split shares; a spin-off's share of the value is in ``pf``,
+so it counts in ``ret`` and not ``retx``. A dividend the factors left out
+(no previous close, or more than it) is left out here too.
+
+The delisting return sits on a delisted security's last bar, so a security
+has at most one. Its value, first that applies:
+
+1. an Alpaca cash or stock merger of the last ticker from three days before
+   the last bar to ``MERGER_DAYS`` after the delisting: the cash, plus the
+   shares at the acquirer's first close on or after the merger day (within
+   ``ACQUIRER_DAYS``); an acquirer with no close leaves it missing;
+2. an Alpaca worthless removal in the same window: nothing;
+3. a merger whose target filed no 425 around it (so no stock part is
+   known), a SPAC liquidation, or an exchange-traded fund or note (``FUNDS``)
+   closing: the last close, flagged estimated. E1: a cash merger's last
+   close is within 2% of its price 94% of the time; a SPAC returns its trust
+   and a fund its net asset value, both near the last close;
+4. anything else: missing, flagged.
+
+The ``continues`` reason's successor is not a value: it is another security
+of the same CIK and type, which for a fund trust is a different fund (PASS
+to EDZ) and for a stock may be a class at another ratio. Valued 1:1, only
+307 of 1,087 came within 10% on the clone (2026-12-09).
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import polars as pl
+
+from usequity.datasets.returns.spec import DELISTING_RETURN_ESTIMATED, DELISTING_RETURN_MISSING
+from usequity.intervals import attach
+
+SCHEMA = {
+    "date": pl.Date,
+    "symbol": pl.String,
+    "prev_date": pl.Date,
+    "ret": pl.Float64,
+    "retx": pl.Float64,
+    "delisting_return": pl.Float64,
+    "delisting_basis": pl.String,
+    "flags": pl.List(pl.String),
+}
+#: How long after the delisting an Alpaca merger may take effect.
+MERGER_DAYS = timedelta(days=30)
+#: How long before the last bar it may (Alpaca dates some on the last trading day).
+MERGER_BEFORE = timedelta(days=3)
+#: How long after the merger day the acquirer's first close may come.
+ACQUIRER_DAYS = 10
+#: Exchange-traded funds and notes, which close at about their last price.
+FUNDS = ("ETF", "ETN", "ETS", "ETV")
+#: The window around the delisting in which a 425 by the target means a stock part.
+FILED_BEFORE, FILED_AFTER = timedelta(days=365), timedelta(days=90)
+ESTIMATED_REASONS = ("spac_liquidation",)
+#: Whose return chain a bar is on: its security, else its own ticker.
+OWNER: pl.Expr = pl.coalesce(pl.col("security_id"), pl.lit("ticker:") + pl.col("symbol"))
+
+
+def _owned(frame: pl.DataFrame, history: pl.DataFrame, time: str) -> pl.DataFrame:
+    return attach(frame, history, time).with_columns(OWNER.alias("_entity"))
+
+
+def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
+    """``date``, ``symbol``, ``security_id``, ``close``, ``prev_date``, ``ret``, ``retx``.
+
+    *bars* has ``symbol``, ``date``, ``close``; *factors* is ``adj_factors``.
+    """
+    owned = _owned(bars.select("symbol", "date", "close"), history, "date")
+    days = (
+        owned.select("_entity", "date")
+        .unique()
+        .sort("_entity", "date")
+        .with_columns(pl.col("date").shift(1).over("_entity").alias("prev_date"))
+    )
+    earlier = owned.select(
+        "_entity",
+        pl.col("date").alias("prev_date"),
+        pl.col("symbol").alias("_prev_symbol"),
+        pl.col("close").alias("_prev_close"),
+    )
+    rows = (
+        owned.with_row_index("_row")
+        .join(days, on=["_entity", "date"], how="left")
+        .join(earlier, on=["_entity", "prev_date"], how="left")
+        .sort("_row", pl.col("_prev_symbol") != pl.col("symbol"), "_prev_symbol", nulls_last=True)
+        .unique("_row", keep="first", maintain_order=True)
+    )
+    due = _due(factors, days.select("_entity", "date"), history)
+    rows = rows.join(due, on=["_entity", "date"], how="left").with_columns(
+        pl.col("_pf").fill_null(1.0), pl.col("_sf").fill_null(1.0), pl.col("_df").fill_null(1.0)
+    )
+    prev = pl.col("_prev_close")
+    priced = prev.is_not_null() & (prev > 0)
+    return rows.select(
+        "date",
+        "symbol",
+        "security_id",
+        "close",
+        "_entity",
+        pl.when(priced).then(pl.col("prev_date")).alias("prev_date"),
+        pl.when(priced).then(pl.col("close") / (prev * pl.col("_pf")) - pl.col("_df")).alias("ret"),
+        pl.when(priced).then(pl.col("close") / (prev * pl.col("_sf")) - 1).alias("retx"),
+    )
+
+
+def _due(factors: pl.DataFrame, days: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
+    """``_entity``, ``date`` and the products of the factor rows due on that bar."""
+    schema = {
+        "_entity": pl.String,
+        "date": pl.Date,
+        "_pf": pl.Float64,
+        "_sf": pl.Float64,
+        "_df": pl.Float64,
+    }
+    if factors.is_empty():
+        return pl.DataFrame(schema=schema)
+    owned = _owned(factors, history, "ex_date").sort("_entity", "ex_date")
+    return (
+        owned.join_asof(
+            days.sort("_entity", "date").with_columns(pl.col("date").alias("_bar")),
+            left_on="ex_date",
+            right_on="_bar",
+            by="_entity",
+            strategy="forward",
+            check_sortedness=False,
+        )
+        .filter(pl.col("date").is_not_null())
+        .group_by("_entity", "date")
+        .agg(
+            pl.col("price_factor").product().alias("_pf"),
+            pl.col("share_factor").product().alias("_sf"),
+            pl.col("dividend_factor").product().alias("_df"),
+        )
+        .select(list(schema))
+        .cast(schema)  # type: ignore[arg-type]
+    )
+
+
+def delisting_returns(
+    rows: pl.DataFrame,
+    events: pl.DataFrame,
+    actions: pl.DataFrame,
+    filings: pl.DataFrame,
+    types: pl.DataFrame,
+) -> pl.DataFrame:
+    """``date``, ``symbol``, ``delisting_return``, ``delisting_basis``, ``flags`` of last bars.
+
+    *rows* is :func:`chain`'s output, *events* ``security_events``, *actions*
+    ``corporate_actions``, *filings* the ``cik``, ``form``, ``filed`` of 425s
+    and *types* ``security_id`` and ``type`` from ``securities``.
+    """
+    schema = {
+        "date": pl.Date,
+        "symbol": pl.String,
+        "delisting_return": pl.Float64,
+        "delisting_basis": pl.String,
+        "flags": pl.List(pl.String),
+    }
+    gone = events.filter(pl.col("event") == "delisting", pl.col("last_trade").is_not_null())
+    last = (
+        rows.filter(pl.col("security_id").is_not_null())
+        .join(
+            gone.select(
+                "security_id",
+                pl.col("last_trade").alias("date"),
+                pl.col("date").alias("_delisted"),
+                pl.col("symbol").alias("_last_symbol"),
+                "reason",
+                "cik",
+            ),
+            on=["security_id", "date"],
+        )
+        .sort("security_id", pl.col("symbol") != pl.col("_last_symbol"), "symbol")
+        .unique("security_id", keep="first")
+        .filter(pl.col("close") > 0)
+    )
+    if last.is_empty():
+        return pl.DataFrame(schema=schema)
+    terms = _terms(last, actions, rows)
+    stock_part = _filed_425(last, filings)
+    found = (
+        last.join(terms, on="security_id", how="left")
+        .join(stock_part, on="security_id", how="left")
+        .join(
+            types.select("security_id", "type").unique("security_id"), on="security_id", how="left"
+        )
+        .with_columns(pl.col("_has_425").fill_null(False))
+    )
+    cash_like = (pl.col("reason") == "merger") & ~pl.col("_has_425")
+    estimated = (
+        cash_like
+        | pl.col("reason").is_in(ESTIMATED_REASONS)
+        | pl.col("type").is_in(FUNDS).fill_null(False)
+    )
+    basis = (
+        pl.when(pl.col("_basis").is_not_null())
+        .then(pl.col("_basis"))
+        .when(estimated)
+        .then(pl.lit("last_close"))
+    )
+    value = (
+        pl.when(pl.col("_basis").is_not_null())
+        .then(pl.col("_value"))
+        .when(estimated)
+        .then(pl.col("close"))
+    )
+    result = found.with_columns(basis.alias("delisting_basis"), value.alias("_v")).with_columns(
+        (pl.col("_v") / pl.col("close") - 1).alias("delisting_return")
+    )
+    flags = (
+        pl.when(pl.col("delisting_return").is_null())
+        .then(pl.lit([DELISTING_RETURN_MISSING]))
+        .when(pl.col("delisting_basis") == "last_close")
+        .then(pl.lit([DELISTING_RETURN_ESTIMATED]))
+        .otherwise(pl.lit([], dtype=pl.List(pl.String)))
+    )
+    return (
+        result.with_columns(flags.alias("flags")).select(list(schema)).cast(schema)  # type: ignore[arg-type]
+    )
+
+
+def _terms(last: pl.DataFrame, actions: pl.DataFrame, rows: pl.DataFrame) -> pl.DataFrame:
+    """``security_id``, ``_basis``, ``_value`` from the first Alpaca merger or worthless removal."""
+    schema = {"security_id": pl.String, "_basis": pl.String, "_value": pl.Float64}
+    wanted = actions.filter(pl.col("action").is_in(["cash_merger", "stock_merger", "worthless"]))
+    if wanted.is_empty():
+        return pl.DataFrame(schema=schema)
+    keys = pl.concat(
+        [
+            last.select("security_id", pl.col("symbol").alias("_ticker"), "date", "_delisted"),
+            last.select(
+                "security_id", pl.col("_last_symbol").alias("_ticker"), "date", "_delisted"
+            ).drop_nulls("_ticker"),
+        ]
+    ).unique()
+    matched = (
+        keys.join(wanted, left_on="_ticker", right_on="symbol")
+        .filter(
+            pl.col("ex_date") >= pl.col("date") - MERGER_BEFORE,
+            pl.col("ex_date") <= pl.col("_delisted") + MERGER_DAYS,
+        )
+        .sort("security_id", pl.col("action") == "worthless", "ex_date", "action", "seq")
+        .unique("security_id", keep="first")
+    )
+    closes = (
+        rows.select(pl.col("symbol").alias("new_symbol"), pl.col("date").alias("_on"), "close")
+        .drop_nulls()
+        .sort("new_symbol", "_on")
+    )
+    priced = matched.sort("new_symbol", "ex_date").join_asof(
+        closes,
+        left_on="ex_date",
+        right_on="_on",
+        by="new_symbol",
+        strategy="forward",
+        tolerance=f"{ACQUIRER_DAYS}d",
+        check_sortedness=False,
+    )
+    cash = pl.col("cash").fill_null(0.0)
+    value = (
+        pl.when(pl.col("action") == "cash_merger")
+        .then(pl.col("cash"))
+        .when(pl.col("action") == "stock_merger")
+        .then(pl.col("new_shares") * pl.col("close") + cash)
+        .otherwise(pl.lit(0.0))
+    )
+    return priced.select(
+        "security_id", pl.col("action").alias("_basis"), value.alias("_value")
+    ).cast(schema)  # type: ignore[arg-type]
+
+
+def _filed_425(last: pl.DataFrame, filings: pl.DataFrame) -> pl.DataFrame:
+    """``security_id`` and ``_has_425`` for targets that filed a 425 around their delisting."""
+    return (
+        last.filter(pl.col("cik").is_not_null())
+        .select("security_id", "cik", "_delisted")
+        .join(filings.filter(pl.col("form") == "425").select("cik", "filed"), on="cik")
+        .filter(
+            pl.col("filed") >= pl.col("_delisted") - FILED_BEFORE,
+            pl.col("filed") <= pl.col("_delisted") + FILED_AFTER,
+        )
+        .select("security_id", pl.lit(True).alias("_has_425"))
+        .unique()
+    )
+
+
+def derive(
+    bars: pl.DataFrame,
+    factors: pl.DataFrame,
+    history: pl.DataFrame,
+    events: pl.DataFrame,
+    actions: pl.DataFrame,
+    filings: pl.DataFrame,
+    types: pl.DataFrame,
+) -> pl.DataFrame:
+    """``returns``: one row per row of *bars*, with delisting returns on last bars."""
+    if bars.is_empty():
+        return pl.DataFrame(schema=SCHEMA)
+    rows = chain(bars, factors, history)
+    ends = delisting_returns(rows, events, actions, filings, types)
+    return (
+        rows.join(ends, on=["date", "symbol"], how="left")
+        .with_columns(pl.col("flags").fill_null(pl.lit([], dtype=pl.List(pl.String))))
+        .select(list(SCHEMA))
+        .cast(SCHEMA)  # type: ignore[arg-type]
+        .sort("date", "symbol")
+    )

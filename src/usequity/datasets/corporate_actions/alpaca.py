@@ -178,7 +178,7 @@ def _merger(record: dict, kind: str) -> dict | None:
         day,
         "stock_merger",
         record,
-        new_symbol=record.get("acquirer_symbol"),
+        new_symbol=record.get("acquirer_symbol") or None,
         new_shares=record["acquirer_rate"] / record.get("acquiree_rate", 1),
         cash=None if cash is None else float(cash),
         currency=None if cash is None else "USD",

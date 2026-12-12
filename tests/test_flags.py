@@ -19,7 +19,7 @@ def _vocabulary(dataset: str) -> dict[str, str]:
 
 def test_every_dataset_with_flags_declares_them():
     flagged = [spec for spec in REGISTRY if "flags" in spec.columns]
-    assert {spec.name for spec in flagged} == {"daily_bars", "adj_factors"}
+    assert {spec.name for spec in flagged} == {"daily_bars", "adj_factors", "returns"}
     for spec in flagged:
         rule = flags.declared(_vocabulary(spec.name))
         assert rule in spec.rules, spec.name

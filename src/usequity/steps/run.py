@@ -38,6 +38,7 @@ from usequity.steps.bars import fetch_official_closes
 from usequity.steps.calendar import commit as _derive
 from usequity.steps.events import rederive as _rederive_events
 from usequity.steps.identity import refresh as _refresh_identity
+from usequity.steps.returns import rederive as _rederive_returns
 
 
 def fetcher_for(lake: Lake) -> Fetcher | None:
@@ -96,6 +97,7 @@ def update(
         report.notes.append("no source is configured: only computed datasets were updated")
         _rederive_factors(lake, report)
         _rederive_events(lake, report)
+        _rederive_returns(lake, report)
         return report
     report.notes.extend(lost(roles))
 
@@ -190,6 +192,7 @@ def update(
         ("adjustment factors", lambda: _rederive_factors(lake, report)),
         ("sec", sec_step),
         ("security events", lambda: _rederive_events(lake, report)),
+        ("returns", lambda: _rederive_returns(lake, report)),
     )
     steps = [Step(name, _reported(body, report)) for name, body in fetches]
     steps.append(
