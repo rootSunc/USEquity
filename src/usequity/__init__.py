@@ -20,7 +20,7 @@ from usequity.datasets.fundamentals.derive import QUARTER
 from usequity.identity import ciks_for
 from usequity.intervals import IDENTITY, SPAN
 from usequity.market import REGISTRY
-from usequity.universe import LIQUID, bar_start
+from usequity.universe import CAP_AGE, LIQUID, MARKET_CAP, TRAILING, bar_start
 from usequity.universe import spans as universe_spans
 
 __version__ = "0.2.0"
@@ -60,18 +60,27 @@ def _as_of(value: date | datetime | str | None) -> tuple[date | None, date | dat
 def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFrame:
     """Membership intervals for *name* over the rows being read."""
     securities = load("securities", columns=["security_id", "type"])
-    if name != LIQUID:
+    if name not in (LIQUID, MARKET_CAP):
         return universe_spans(name, securities, history)
     calendar = load("trading_calendar", end=end, columns=["date"]).sort("date")
     sessions = calendar["date"].to_list()
-    first = bar_start(sessions, _day(start))
+    # The market value needs only the session before; the dollar volume a trailing window.
+    first = bar_start(sessions, _day(start), 1 if name == MARKET_CAP else TRAILING)
     bars = load(
         "daily_bars",
         start=first,
         end=end,
-        columns=["date", "symbol", "close", "volume"],
+        columns=["date", "symbol", "close"] + (["volume"] if name == LIQUID else []),
     )
-    return universe_spans(name, securities, history, bars=bars, sessions=sessions)
+    if name == LIQUID:
+        return universe_spans(name, securities, history, bars=bars, sessions=sessions)
+    shares = load(
+        "shares_outstanding",
+        columns=["security_id", "filed", "as_of_date", "shares"],
+        where=pl.col("security_id").is_not_null()
+        & (pl.lit(True) if first is None else pl.col("filed") >= first - timedelta(days=CAP_AGE)),
+    )
+    return universe_spans(name, securities, history, bars=bars, sessions=sessions, shares=shares)
 
 
 class USLake(Lake):
@@ -110,8 +119,10 @@ class USLake(Lake):
         USD cash dividends and spin-offs, on the first bar's scale.
 
         *universe* keeps rows whose ticker was in that pool on the row's day:
-        ``listed_common``, ``listed_etf``, or ``liquid`` (the 1,000 symbols
-        with the largest dollar volume over the previous 21 sessions).
+        ``listed_common``, ``listed_etf``, ``liquid`` (the 1,000 symbols
+        with the largest dollar volume over the previous 21 sessions), or
+        ``market_cap`` (the 1,000 common stocks with the largest previous close
+        times the share count filed before the day).
 
         The SEC datasets are keyed by CIK. There *symbols* names issuers
         (through the securities' CIKs, else SEC's ticker list) and *as_of*

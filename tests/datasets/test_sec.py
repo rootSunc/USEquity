@@ -18,6 +18,7 @@ from usequity.datasets import fundamentals
 from usequity.datasets.filings import sec as filings_sec
 from usequity.datasets.financial_facts import sec as facts_sec
 from usequity.sources import sec
+from usequity.steps import sec as sec_step
 from usequity.steps.run import update
 
 CIK = "0000320193"
@@ -351,6 +352,16 @@ def test_a_fill_then_a_day_brings_everything_up_to_date(lake, monkeypatch):
     ].sort().to_list() == ["A-K", "A-OLD", "A-Q1", "A-Q2", "A-Q3"]
     again = update(lake, now=datetime(2025, 11, 4, 12, tzinfo=UTC), fetcher=fetcher, identity=False)
     assert not [c for c in again.commits if set(c.rows) & {"filings", "financial_facts"}]
+
+
+def test_a_fill_keeps_an_issuer_no_longer_followed_whose_filings_stay(lake):
+    edgar = Edgar()
+    fetcher = edgar.fetcher(lake.root)
+    sec_step.fill(lake, fetcher, {CIK, OTHER}, include_facts=False, download=edgar.download)
+    assert OTHER in lake.load("filings")["cik"].to_list()
+    # OTHER is no longer followed; its filings stay, so its issuer row does too.
+    sec_step.fill(lake, fetcher, {CIK}, include_facts=False, download=edgar.download)
+    assert sorted(lake.load("issuers")["cik"].to_list()) == [CIK, OTHER]
 
 
 def test_without_a_contact_sec_is_not_asked(lake):

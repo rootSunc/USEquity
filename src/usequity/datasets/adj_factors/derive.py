@@ -25,10 +25,15 @@ dividend counts only where Massive has none (``cross_check`` is
 close shows it, or when the ratio is under ``SPLIT_VISIBLE`` and too small to
 see in prices. The closes show a split when their move is nearer its ratio
 than no change, on a log scale: a penny stock can move 40% past the ratio on
-the day, so a tolerance around the ratio flags real splits. A counted split
-of a visible ratio the closes do not show is kept and flagged. Measured
-2016-2026 (2026-12-09): of the reverse splits only Alpaca reports, 80 show in the
-prices and 62 do not.
+the day, so a tolerance around the ratio flags real splits. Any other split
+of a visible ratio the closes do not show is left out and flagged too: the
+bars are not in pre-split shares, so it would only put its ratio into that
+day's return. Measured 2016-2026 (2026-12-09): of the reverse splits only
+Alpaca reports, 80 show in the prices and 62 do not. Of the 33 other splits
+the closes do not show, 26 Massive alone reports, among them TotalEnergies'
+scrip dividends as 1:74 to 1:92 splits and 1:1000 to 1:5000 ones of flat
+penny stocks (returns of 74x to 5009x), and 7 both report, whose bars are
+already restated (Badger Meter's 2016 2:1).
 
 Mergers, rights and worthless removals change no earlier price and are left
 out; delisting returns use them.
@@ -354,10 +359,6 @@ def derive(
     )
     events = events.with_columns(
         (
-            pl.col("split_m").fill_null(1.0)
-            * pl.when(alpaca_counts).then(pl.col("alpaca_m")).otherwise(1.0)
-        ).alias("share_m"),
-        (
             pl.col("split_m").is_not_null()
             & _visible(pl.col("split_m"))
             & priced
@@ -365,6 +366,11 @@ def derive(
         )
         .fill_null(False)
         .alias("_unseen"),
+    ).with_columns(
+        (
+            pl.when(pl.col("_unseen")).then(1.0).otherwise(pl.col("split_m").fill_null(1.0))
+            * pl.when(alpaca_counts).then(pl.col("alpaca_m")).otherwise(1.0)
+        ).alias("share_m"),
     )
     basis = pl.col("prev_close") * pl.col("share_m")
     paid = pl.col("cash")

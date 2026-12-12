@@ -18,6 +18,7 @@ from usequity.datasets.corporate_actions.alpaca import parse_actions
 from usequity.datasets.corporate_actions.massive import parse_dividends, parse_splits
 from usequity.datasets.corporate_actions.source import SCHEMA, merge, number, reconcile
 from usequity.datasets.daily_bars.spec import SPEC as BARS
+from usequity.datasets.returns.derive import chain
 from usequity.identity import attach
 
 HISTORY = pl.DataFrame(
@@ -550,7 +551,27 @@ def test_an_alpaca_only_split_counts_when_the_prices_show_it():
     assert factors.select("symbol", "price_factor", "share_factor", "flags").sort(
         "symbol"
     ).rows() == [
-        ("FLAT", 10.0, 10.0, ["split_not_in_prices"]),
+        ("FLAT", 1.0, 1.0, ["split_not_in_prices"]),
         ("SEEN", 10.0, 10.0, []),
         ("SMALL", pytest.approx(1 / 1.05), pytest.approx(1 / 1.05), []),
     ]
+
+
+def test_a_split_the_prices_do_not_show_stays_out_of_the_returns():
+    # TotalEnergies' 2016 scrip dividend reached Massive as a 1:74 split; the close barely moved.
+    actions = reconcile(_shares([(date(2024, 5, 1), "SCRIP", "split", 1.0, 74.28833, "massive")]))
+    bars = _split_prices("SCRIP", 47.14, 47.59)
+    factors = derive(actions, bars)
+    assert factors.select("symbol", "price_factor", "share_factor", "flags").rows() == [
+        ("SCRIP", 1.0, 1.0, ["split_not_in_prices"])
+    ]
+    history = pl.DataFrame(
+        schema={
+            "symbol": pl.String,
+            "start_date": pl.Date,
+            "end_date": pl.Date,
+            "security_id": pl.String,
+        }
+    )
+    found = chain(bars, factors, history)
+    assert found["ret"].to_list()[1] == pytest.approx(47.59 / 47.14 - 1)

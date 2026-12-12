@@ -17,7 +17,7 @@ FLAGS = {
     ),
     MISSING_SPIN_OFF_PRICE: "a spin-off's new shares have no price: the spin-off is left out",
     SPLIT_NOT_IN_PRICES: (
-        "the closes around the ex-date do not move by the split's ratio: the split is kept"
+        "the closes around the ex-date do not move by the split's ratio: the split is left out"
     ),
 }
 
@@ -31,9 +31,10 @@ SPEC = DatasetSpec(
         "are divided by it). `price_factor` is the same for earlier prices and adds spin-offs, "
         "by the parent's share of the combined value at the ex-date close. `dividend_factor` "
         "is cash dividends, for total returns. A price is restated by the product of the rows "
-        "after it, through every ticker the security had. A split only Alpaca reports counts "
-        "when the closes around it move by its ratio, or when its ratio is too small to tell "
-        "(under 1.5). A row is absent when nothing changes."
+        "after it, through every ticker the security had. A split counts when the closes "
+        "around it move by its ratio, or when its ratio is too small to tell (under 1.5); "
+        "one the closes do not show is left out and flagged. A row is absent when nothing "
+        "changes."
     ),
     columns={
         "ex_date": "DATE",

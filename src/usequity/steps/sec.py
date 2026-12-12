@@ -123,6 +123,18 @@ def _issuers(rows: list[dict]) -> pl.DataFrame:
     return pl.DataFrame(rows, schema=ISSUER_SCHEMA).with_columns(source=pl.lit(sec.NAME))
 
 
+def _with_filers_kept(lake: Lake, issuers: pl.DataFrame) -> pl.DataFrame:
+    """*issuers*, plus the stored issuers no longer followed whose filings stay in the lake."""
+    stored = Lake.load(lake, "issuers")
+    if stored.is_empty():
+        return issuers
+    filers = Lake.load(lake, "filings", columns=["cik"])["cik"].unique()
+    kept = stored.filter(
+        ~pl.col("cik").is_in(issuers["cik"].implode()) & pl.col("cik").is_in(filers.implode())
+    )
+    return pl.concat([issuers, kept.select(issuers.columns)], how="vertical")
+
+
 def _sourced(frames: list[pl.DataFrame], schema: dict) -> pl.DataFrame:
     frame = pl.concat(frames, how="vertical") if frames else pl.DataFrame(schema=schema)
     return frame.with_columns(source=pl.lit(sec.NAME))
@@ -357,7 +369,7 @@ def fill(
         if include_facts:
             _stage_facts(staging, ciks, progress)
         with lake.write("sec-issuers-fill") as write:
-            write.replace("issuers", _issuers(issuer_rows))
+            write.replace("issuers", _with_filers_kept(lake, _issuers(issuer_rows)))
             commit = write.commit(message="issuers (fill)")
         if commit is not None:
             report.commits.append(commit)

@@ -9,7 +9,7 @@ from datetime import date, timedelta
 import polars as pl
 from equitylake_core.source import Fetcher, gather
 
-from usequity.datasets.securities import ids, overlaps, when_issued
+from usequity.datasets.securities import ids, overlaps, types, when_issued
 from usequity.datasets.securities.alpaca import NameChanges
 from usequity.datasets.securities.build import FLOOR, Rename, Ticker, build
 from usequity.datasets.securities.massive import ReferenceList
@@ -34,6 +34,7 @@ SECURITIES_SCHEMA = {
     "source": pl.String,
     "cik_check": pl.String,
     "vendor_cik": pl.String,
+    "type_basis": pl.String,
 }
 ATTRIBUTES_SCHEMA = {
     "symbol": pl.String,
@@ -320,6 +321,7 @@ def fetch(
             "identity: {trimmed} overlapping intervals trimmed, {dropped} left empty, "
             "{split} side-by-side lines made securities of their own".format(**settled)
         )
+    kept = types.infer(kept)
     if refine is not None:
         kept, folded = refine(kept, folded)
     return ids.assign(kept, folded, previous=previous, aliases=aliases, today=today)

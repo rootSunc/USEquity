@@ -24,6 +24,9 @@ SECURITIES = DatasetSpec(
         "name": "VARCHAR",
         # The reference source's type code: CS, ADRC, ETF, FUND, PFD, WARRANT, ...
         "type": "VARCHAR",
+        # vendor; or name, where the vendor gave none and the name and ticker read as common
+        # stock (usequity.datasets.securities.types).
+        "type_basis": "VARCHAR",
         "exchange": "VARCHAR",
         "cik": "VARCHAR",
         "figi": "VARCHAR",
@@ -48,6 +51,7 @@ SECURITIES = DatasetSpec(
             "cik_check IS NULL OR cik_check IN "
             "('ok', 'name_only', 'mismatch', 'sec_ticker', 'unknown', 'none')",
         ),
+        Rule("type_basis_known", "type_basis IS NULL OR type_basis IN ('vendor', 'name')"),
         Rule("mismatch_has_no_cik", "cik_check IS DISTINCT FROM 'mismatch' OR cik IS NULL"),
     ),
 )
