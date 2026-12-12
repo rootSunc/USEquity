@@ -1,0 +1,5 @@
+[
+  {"cik": "320193", "companyName": "Apple Inc.", "formType": "10-Q", "dateFiled": "20261207", "fileName": "edgar/data/320193/A-Q4.txt", "url": "http://www.sec.gov/Archives/edgar/data/320193/A-Q4-index.htm"},
+  {"cik": "320193", "companyName": "Apple Inc.", "formType": "SCHEDULE 13G/A", "dateFiled": "20261204", "fileName": "edgar/data/320193/A-13G.txt", "url": "http://www.sec.gov/Archives/edgar/data/320193/A-13G-index.htm"},
+  {"cik": "1234567", "companyName": "Someone Else", "formType": "4", "dateFiled": "20261207", "fileName": "edgar/data/1234567/X-4.txt", "url": "http://www.sec.gov/Archives/edgar/data/1234567/X-4-index.htm"}
+]

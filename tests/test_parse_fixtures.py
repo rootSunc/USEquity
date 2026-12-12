@@ -59,6 +59,10 @@ CASES: dict[tuple[str, str], tuple[str, str]] = {
     ("usequity.datasets.filings.sec", "parse_filings"): ("sec/older-filings.json", "filings"),
     ("usequity.datasets.filings.sec", "parse_submissions"): ("sec/submissions.json", "submissions"),
     ("usequity.datasets.filings.sec", "parse_daily_index"): ("sec/form.20251103.idx", "index"),
+    ("usequity.datasets.filings.sec", "parse_daily_index_json"): (
+        "sec/index.20261207.json",
+        "index",
+    ),
     ("usequity.datasets.financial_facts.sec", "parse_companyfacts"): (
         "sec/companyfacts.json",
         "facts",

@@ -263,6 +263,9 @@ class Edgar:
             return Response(200, INDEX.split(b"10-Q ")[0] + row.encode())
         if "/daily-index/" in url:
             return Response(404, b"")
+        if "financial-statement-notes" in url:
+            # The Notes data sets listing, with no package on it.
+            return Response(200, b"<html></html>")
         if url.endswith(f"submissions/CIK{CIK}.json"):
             return Response(
                 200,

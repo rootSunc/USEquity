@@ -10,6 +10,7 @@ from usequity.calendar import EASTERN
 from usequity.datasets import (
     adj_factors,
     corporate_actions,
+    cover_pages,
     daily_bars,
     filings,
     financial_facts,
@@ -19,6 +20,7 @@ from usequity.datasets import (
     returns,
     securities,
     security_events,
+    shares_outstanding,
     trading_calendar,
 )
 from usequity.roles import Use
@@ -39,6 +41,8 @@ REGISTRY = Registry(
         filings.SPEC,
         financial_facts.SPEC,
         fundamentals.SPEC,
+        cover_pages.SPEC,
+        shares_outstanding.SPEC,
     ],
     zone=EASTERN,
 )
@@ -57,6 +61,7 @@ ROLES: dict[str, tuple[Use, ...]] = {
     corporate_actions.SPEC.name: corporate_actions.ROLES,
     filings.SPEC.name: filings.ROLES,
     financial_facts.SPEC.name: financial_facts.ROLES,
+    cover_pages.SPEC.name: cover_pages.ROLES,
 }
 
 

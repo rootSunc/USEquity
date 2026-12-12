@@ -28,7 +28,7 @@ from usequity.datasets.official_closes.prices import closes
 from usequity.health import Report, due, final_session, refreshed_label
 from usequity.market import ROLES, VENDORS
 from usequity.roles import Assignment, lost, primary, resolve
-from usequity.sources import alpaca, massive, yahoo
+from usequity.sources import alpaca, massive, sec, yahoo
 from usequity.steps import bars as bar_refresh
 from usequity.steps import sec as sec_lake
 from usequity.steps.actions import FACTORS_COMPUTED as _FACTORS_COMPUTED
@@ -36,9 +36,11 @@ from usequity.steps.actions import rederive as _rederive_factors
 from usequity.steps.actions import refresh as _refresh_actions
 from usequity.steps.bars import fetch_official_closes
 from usequity.steps.calendar import commit as _derive
+from usequity.steps.cover import refresh as _refresh_cover
 from usequity.steps.events import rederive as _rederive_events
 from usequity.steps.identity import refresh as _refresh_identity
 from usequity.steps.returns import rederive as _rederive_returns
+from usequity.steps.shares import rederive as _rederive_shares
 
 
 def fetcher_for(lake: Lake) -> Fetcher | None:
@@ -98,6 +100,7 @@ def update(
         _rederive_factors(lake, report)
         _rederive_events(lake, report)
         _rederive_returns(lake, report)
+        _rederive_shares(lake, report)
         return report
     report.notes.extend(lost(roles))
 
@@ -166,6 +169,12 @@ def update(
             _refresh_actions(lake, fetcher, report, roles, progress)
             return None
 
+    def cover_step() -> str | None:
+        if primary(roles, "cover_pages") is None or sec.NAME not in fetcher.policies:
+            return "no_source"
+        _refresh_cover(lake, fetcher, report, progress=progress)
+        return None
+
     def sec_step() -> str | None:
         if primary(roles, "filings") is None:
             return "no_source"
@@ -193,6 +202,8 @@ def update(
         ("sec", sec_step),
         ("security events", lambda: _rederive_events(lake, report)),
         ("returns", lambda: _rederive_returns(lake, report)),
+        ("cover pages", cover_step),
+        ("shares outstanding", lambda: _rederive_shares(lake, report)),
     )
     steps = [Step(name, _reported(body, report)) for name, body in fetches]
     steps.append(

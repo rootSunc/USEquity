@@ -25,6 +25,7 @@
 | `official_closes` | 官方收盘价：上市交易所发布的收盘价，没有时取其收盘集合竞价成交价 | 日更可用；历史回补见下 |
 | `corporate_actions`、`adj_factors` | 拆股、反向拆股、送股、现金分红（常规/特别）、拆分（spin-off）、并购、配股权、注销；价格、股数、分红三种复权因子 | 可用；读取时 `adjust="split"` 或 `"total_return"` |
 | `returns` | 日收益（含分红和拆分的总收益、不含分配的价格收益，CRSP 口径），退市证券最后一根日线上的退市收益（并购对价、换股、注销；估算和缺失有标记） | 由日线、复权因子、公司行动、退市事件推导；输入变了就重算 |
+| `cover_pages`、`shares_outstanding` | 申报封面页的流通股数（按股类，带封面上的交易代码），对到证券；对不上的（发行人合计、未上市股类等）保留并标记 | 来自 SEC Financial Statement and Notes 数据集（2015 年起）和 companyfacts；每月新包，输入变了就重算 |
 | `issuers`、`filings`、`financial_facts`、`fundamentals` | SEC 发行人、申报（含受理时刻）、XBRL 财务事实、标准化财务科目 | 可用；只需 SEC 联系信息，不需要密钥 |
 
 不做：盘前盘后、分钟线、逐笔、OTC、实时行情。

@@ -23,12 +23,17 @@ def submissions_page_request(name: str) -> Request:
     return Request(NAME, f"submissions/{name}", f"{DATA}/submissions/{name}", archive=False)
 
 
+#: The first day EDGAR published its daily index as ``index.YYYYMMDD.json``.
+#: From then on it stopped writing ``form.YYYYMMDD.idx`` (asking for it gets
+#: HTTP 403), and no JSON index exists for an earlier day.
+JSON_INDEX_FROM = date(2026, 12, 7)
+
+
 def daily_index_request(day: date) -> Request:
     quarter = (day.month - 1) // 3 + 1
+    name = f"index.{day:%Y%m%d}.json" if day >= JSON_INDEX_FROM else f"form.{day:%Y%m%d}.idx"
     return Request(
-        NAME,
-        f"form-index/{day:%Y%m%d}",
-        f"{ARCHIVES}/daily-index/{day.year}/QTR{quarter}/form.{day:%Y%m%d}.idx",
+        NAME, f"form-index/{day:%Y%m%d}", f"{ARCHIVES}/daily-index/{day.year}/QTR{quarter}/{name}"
     )
 
 
@@ -99,7 +104,7 @@ def parse_filings(cik: str, block: dict) -> pl.DataFrame:
 
 
 class DailyIndex:
-    """One day's EDGAR form index."""
+    """One day's EDGAR daily index: the fixed-width form index, or JSON from ``JSON_INDEX_FROM``."""
 
     def __init__(self, day: date):
         self.day = day
@@ -109,7 +114,8 @@ class DailyIndex:
         return [daily_index_request(self.day)]
 
     def parse(self, request: Request, body: bytes) -> pl.DataFrame:
-        rows = parse_daily_index(body)
+        json_index = request.url.endswith(".json")
+        rows = parse_daily_index_json(body) if json_index else parse_daily_index(body)
         schema = {"form": pl.String, "cik": pl.String, "accession": pl.String}
         if not rows:
             return pl.DataFrame(schema=schema)
@@ -218,3 +224,15 @@ def parse_daily_index(body: bytes) -> list[tuple[str, str, str]]:
         accession = parts[-1].rsplit("/", 1)[-1].removesuffix(".txt")
         found.append((form, cik10(parts[-3]), accession))
     return found
+
+
+def parse_daily_index_json(body: bytes) -> list[tuple[str, str, str]]:
+    """``(form, cik, accession)`` for every entry of a daily JSON index."""
+    return [
+        (
+            entry["formType"],
+            cik10(entry["cik"]),
+            entry["fileName"].rsplit("/", 1)[-1].removesuffix(".txt"),
+        )
+        for entry in json.loads(body)
+    ]

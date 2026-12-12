@@ -44,6 +44,17 @@ def test_the_ticker_list_index_submissions_and_facts_replay():
         ("4", "0001234567", "X-4"),
     ]
 
+    # From 2026-12-07 EDGAR publishes the day as JSON and no longer as form.idx.
+    day = date(2026, 12, 7)
+    assert DailyIndex(day).plan(GAPS)[0].url.endswith("/2026/QTR4/index.20261207.json")
+    assert DailyIndex(date(2026, 12, 4)).plan(GAPS)[0].url.endswith("/form.20261204.idx")
+    index = _one(DailyIndex(day), f"form-index/{day:%Y%m%d}", "index.20261207.json")
+    assert index.rows() == [
+        ("10-Q", CIK, "A-Q4"),
+        ("SCHEDULE 13G/A", CIK, "A-13G"),
+        ("4", "0001234567", "X-4"),
+    ]
+
     submissions = _one(Submissions([CIK]), f"submissions/{CIK}", "submissions.json")
     issuers, filings, older = split_submissions(submissions)
     assert issuers[0]["name"] == "Example Inc." and issuers[0]["tickers"] == ["EX"]
