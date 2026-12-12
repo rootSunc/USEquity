@@ -216,3 +216,31 @@ def test_the_step_writes_returns_once_per_change_of_its_inputs(lake):
     ]
     rederive(lake, report)
     assert len(report.commits) == 1
+
+
+def test_a_return_after_a_long_run_without_trades_is_empty_and_flagged():
+    from datetime import timedelta
+
+    from usequity.datasets.returns.derive import STALE_BARS
+
+    days = [date(2020, 1, 1) + timedelta(days=i) for i in range(STALE_BARS + 3)]
+    # A trade, STALE_BARS repeats of its price with no volume, then a new listing at 30.
+    closes = [0.5] * (STALE_BARS + 1) + [30.0, 31.0]
+    volumes = [100.0] + [0.0] * STALE_BARS + [500.0, 400.0]
+    bars = pl.DataFrame({"symbol": "T", "date": days, "close": closes, "volume": volumes})
+    found = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, NO_FILINGS, TYPES)
+    jump, after = found.row(-2, named=True), found.row(-1, named=True)
+    assert (jump["ret"], jump["retx"], jump["prev_date"]) == (None, None, days[-3])
+    assert jump["flags"] == ["stale_prev"]
+    assert after["ret"] == pytest.approx(31 / 30 - 1) and after["flags"] == []
+    # One bar fewer without a trade keeps the return.
+    short = derive(
+        bars.filter(pl.col("date") != days[1]),
+        _factors([]),
+        HISTORY,
+        NO_EVENTS,
+        NO_ACTIONS,
+        NO_FILINGS,
+        TYPES,
+    )
+    assert short.row(-2, named=True)["ret"] == pytest.approx(59.0)

@@ -140,3 +140,44 @@ def test_load_keeps_the_rows_in_the_pool_on_that_day(lake):
     assert sorted(liquid["symbol"].to_list()) == ["AAA", "SPY"]
     with pytest.raises(ValueError, match="not keyed by ticker and day"):
         lake.load("securities", universe="listed_common")
+
+
+def test_liquid_load_warms_up_before_start_and_excludes_the_current_session(lake):
+    symbols = [f"T{index:04}" for index in range(1001)]
+    rows = (
+        pl.DataFrame({"date": [D1, D2]})
+        .join(pl.DataFrame({"symbol": symbols}), how="cross")
+        .with_columns(
+            close=pl.when((pl.col("date") == D2) & (pl.col("symbol") == symbols[-1]))
+            .then(10000.0)
+            .otherwise(100.0),
+            volume=pl.lit(1000.0),
+        )
+    )
+    with lake.write("liquidity") as write:
+        write.put("daily_bars", rows)
+        write.commit()
+
+    result = lake.load("daily_bars", universe="liquid", start=D2, end=D2, columns=["symbol"])
+    assert set(result["symbol"]) == set(symbols[:-1])
+
+
+def test_universe_membership_uses_the_same_snapshot_as_the_facts(lake):
+    with lake.write("reclassify") as write:
+        write.put(
+            "securities",
+            pl.DataFrame(
+                {"security_id": ["S1"], "symbol": ["AAA"], "type": ["ETF"], "active": [True]}
+            ),
+        )
+        commit = write.commit()
+
+    assert lake.load("daily_bars", universe="listed_common", start=D2).is_empty()
+    prior = lake.load(
+        "daily_bars",
+        universe="listed_common",
+        start=D2,
+        columns=["close"],
+        snapshot=commit.snapshot - 1,
+    )
+    assert prior["close"].to_list() == [11.0]

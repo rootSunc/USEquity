@@ -44,7 +44,11 @@ from datetime import timedelta
 
 import polars as pl
 
-from usequity.datasets.returns.spec import DELISTING_RETURN_ESTIMATED, DELISTING_RETURN_MISSING
+from usequity.datasets.returns.spec import (
+    DELISTING_RETURN_ESTIMATED,
+    DELISTING_RETURN_MISSING,
+    STALE_PREV,
+)
 from usequity.intervals import attach
 
 SCHEMA = {
@@ -68,6 +72,9 @@ FUNDS = ("ETF", "ETN", "ETS", "ETV")
 #: The window around the delisting in which a 425 by the target means a stock part.
 FILED_BEFORE, FILED_AFTER = timedelta(days=365), timedelta(days=90)
 ESTIMATED_REASONS = ("spac_liquidation",)
+#: Bars without a trade before a bar after which its previous close is too old (measured
+#: 2026-12-09: before a jump over 10x there are either 0-4 such bars or 20 and more).
+STALE_BARS = 20
 #: Whose return chain a bar is on: its security, else its own ticker.
 OWNER: pl.Expr = pl.coalesce(pl.col("security_id"), pl.lit("ticker:") + pl.col("symbol"))
 
@@ -79,14 +86,26 @@ def _owned(frame: pl.DataFrame, history: pl.DataFrame, time: str) -> pl.DataFram
 def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
     """``date``, ``symbol``, ``security_id``, ``close``, ``prev_date``, ``ret``, ``retx``.
 
-    *bars* has ``symbol``, ``date``, ``close``; *factors* is ``adj_factors``.
+    *bars* has ``symbol``, ``date``, ``close`` and may have ``volume``; *factors* is
+    ``adj_factors``. ``_stale`` is set where :data:`STALE_BARS` or more bars without a trade
+    come right before the bar.
     """
-    owned = _owned(bars.select("symbol", "date", "close"), history, "date")
+    volume = pl.col("volume").fill_null(0) > 0 if "volume" in bars.columns else pl.lit(True)
+    owned = _owned(bars.select("symbol", "date", "close", volume.alias("_traded")), history, "date")
+    traded = pl.col("_traded")
+    run = traded.cast(pl.Int32).cum_sum().over("_entity")
+    idle = (~traded).cast(pl.Int32).cum_sum().over("_entity", run)
     days = (
-        owned.select("_entity", "date")
-        .unique()
+        owned.group_by("_entity", "date")
+        .agg(traded.any())
         .sort("_entity", "date")
         .with_columns(pl.col("date").shift(1).over("_entity").alias("prev_date"))
+        .with_columns(run.alias("_run"))
+        .with_columns(idle.alias("_idle"))
+        .with_columns(
+            (pl.col("_idle").shift(1).over("_entity").fill_null(0) >= STALE_BARS).alias("_stale")
+        )
+        .drop("_traded", "_run", "_idle")
     )
     earlier = owned.select(
         "_entity",
@@ -107,6 +126,7 @@ def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> p
     )
     prev = pl.col("_prev_close")
     priced = prev.is_not_null() & (prev > 0)
+    fresh = priced & ~pl.col("_stale")
     return rows.select(
         "date",
         "symbol",
@@ -114,8 +134,9 @@ def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> p
         "close",
         "_entity",
         pl.when(priced).then(pl.col("prev_date")).alias("prev_date"),
-        pl.when(priced).then(pl.col("close") / (prev * pl.col("_pf")) - pl.col("_df")).alias("ret"),
-        pl.when(priced).then(pl.col("close") / (prev * pl.col("_sf")) - 1).alias("retx"),
+        pl.when(fresh).then(pl.col("close") / (prev * pl.col("_pf")) - pl.col("_df")).alias("ret"),
+        pl.when(fresh).then(pl.col("close") / (prev * pl.col("_sf")) - 1).alias("retx"),
+        (priced & pl.col("_stale")).alias("_stale"),
     )
 
 
@@ -317,6 +338,12 @@ def derive(
     return (
         rows.join(ends, on=["date", "symbol"], how="left")
         .with_columns(pl.col("flags").fill_null(pl.lit([], dtype=pl.List(pl.String))))
+        .with_columns(
+            pl.when(pl.col("_stale"))
+            .then(pl.col("flags").list.concat(pl.lit([STALE_PREV], dtype=pl.List(pl.String))))
+            .otherwise(pl.col("flags"))
+            .alias("flags")
+        )
         .select(list(SCHEMA))
         .cast(SCHEMA)  # type: ignore[arg-type]
         .sort("date", "symbol")

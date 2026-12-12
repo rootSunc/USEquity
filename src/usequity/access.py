@@ -1,9 +1,6 @@
 """Which vendors a lake may ask, with which credentials, and who fills each role.
 
-The lake's ``lake.toml`` and the person's credentials (:mod:`usequity.config`)
-meet the market's vendors and roles (:mod:`usequity.market`) here. Nothing in
-it is particular to the US market; it moves into the core with the source
-declarations.
+Combine the lake's settings, separately stored credentials, and market registry.
 """
 
 from __future__ import annotations

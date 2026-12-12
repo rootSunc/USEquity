@@ -41,7 +41,7 @@ def compute(lake: Lake) -> pl.DataFrame:
         where=pl.col("cik").is_in(ciks) & (pl.col("form") == "425"),
     )
     return returns.derive(
-        Lake.load(lake, "daily_bars", columns=["symbol", "date", "close"]),
+        Lake.load(lake, "daily_bars", columns=["symbol", "date", "close", "volume"]),
         _load(lake, "adj_factors"),
         Lake.load(lake, "security_attributes"),
         events,

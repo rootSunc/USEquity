@@ -133,6 +133,28 @@ def test_only_symbols_every_source_spells_alike_are_plain():
     ]
 
 
+def test_structural_errors_are_rejected_but_price_warnings_are_kept(lake):
+    bars = pl.DataFrame(
+        {
+            "date": [FRIDAY, FRIDAY],
+            "symbol": ["FLAGGED", "BROKEN"],
+            "open": [10.0, 10.0],
+            "high": [12.0, 9.0],
+            "low": [9.0, 11.0],
+            "close": [10.0, 10.0],
+            "source": ["alpaca", "alpaca"],
+            "flags": [[DIVERGENCE], []],
+        }
+    )
+    with lake.write("bar-quality") as write:
+        assert write.put("daily_bars", bars) == 1
+        commit = write.commit()
+
+    assert commit.rejected["daily_bars"]
+    stored = lake.load("daily_bars", columns=["symbol", "source", "flags"])
+    assert stored.rows() == [("FLAGGED", "alpaca", [DIVERGENCE])]
+
+
 def test_alpaca_bars_plan_the_window_and_name_each_symbol():
     from usequity.datasets.daily_bars.alpaca import AlpacaBars
 
@@ -157,28 +179,6 @@ def test_grouped_daily_plans_one_request_per_session():
         "grouped/2026-11-16",
     ]
     assert planned[0].cells == (("2026-11-13", ""),)
-
-
-def test_daily_bars_are_gathered_rather_than_fetched():
-    """Planning and parsing stay in the dataset; the core sends the requests."""
-    import ast
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[2] / "src" / "usequity"
-    paths = [
-        *(root / "datasets" / "daily_bars").glob("*.py"),
-        root / "steps" / "bars.py",
-        root / "steps" / "run.py",
-    ]
-    banned = {"fetch", "pages", "fetch_all", "walk"}
-    for path in paths:
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            func = getattr(node, "func", None)
-            if not isinstance(func, ast.Attribute) or func.attr not in banned:
-                continue
-            if isinstance(func.value, ast.Name) and func.value.id == "fetcher":
-                raise AssertionError(f"{path.name}:{node.lineno} calls fetcher.{func.attr}")
 
 
 def test_bars_are_asked_for_under_the_ticker_of_the_day():

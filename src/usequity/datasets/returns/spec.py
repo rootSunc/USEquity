@@ -6,7 +6,12 @@ from usequity.datasets import flags
 
 DELISTING_RETURN_ESTIMATED = "delisting_return_estimated"
 DELISTING_RETURN_MISSING = "delisting_return_missing"
+STALE_PREV = "stale_prev"
 FLAGS = {
+    STALE_PREV: (
+        "the bars before this one had no trades for 20 sessions or more (the vendor repeats the "
+        "last price): the previous close is too old for a daily return, so ret and retx are empty"
+    ),
     DELISTING_RETURN_ESTIMATED: (
         "the delisting value is the last close (a merger without known terms that looks like "
         "cash, a SPAC returning its trust, or a fund closing): the delisting return is 0"
@@ -27,7 +32,8 @@ SPEC = DatasetSpec(
         "(the security's previous bar, under whatever ticker it had) to this close, cash "
         "dividends and spin-offs included: (close + dividend + distribution) / previous close "
         "- 1, in post-split shares. `retx` leaves the distributions out. Both are empty on a "
-        "security's first bar. On a delisted security's last bar, `delisting_return` is the "
+        "security's first bar, and flagged `stale_prev` after 20 or more bars without a trade "
+        "(the vendor repeats the last price on a day nothing trades). On a delisted security's last bar, `delisting_return` is the "
         "return from that close to what a holder got: an Alpaca merger's cash, or its shares at "
         "the acquirer's close (plus cash); nothing for a worthless removal. A merger without "
         "Alpaca's terms where the target filed no 425 (cash-like), a SPAC that liquidated, or "
@@ -49,7 +55,10 @@ SPEC = DatasetSpec(
     time="date",
     partition="month",
     rules=(
-        Rule("returns_have_a_previous_close", "(ret IS NULL) = (prev_date IS NULL)"),
+        Rule(
+            "returns_have_a_previous_close",
+            f"(ret IS NULL) = (prev_date IS NULL OR list_contains(flags, '{STALE_PREV}'))",
+        ),
         Rule("previous_close_is_earlier", "prev_date IS NULL OR prev_date < date"),
         Rule(
             "basis_known",

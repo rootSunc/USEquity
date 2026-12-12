@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from importlib import import_module
+from pathlib import Path
+
 import pytest
+from equitylake_core.spec import DatasetSpec
 
 from usequity import config
 from usequity.cli import main
-from usequity.market import ROLES, VENDORS
+from usequity.datasets import __path__ as datasets_path
+from usequity.market import REGISTRY, ROLES, VENDORS
 from usequity.roles import RoleError, Use, lost, primary, resolve, sources_for
 
 BARS = (
@@ -60,9 +65,29 @@ def test_settings_that_do_not_fit_are_refused(settings, message):
 
 def test_every_declared_candidate_is_a_known_vendor_and_every_dataset_has_one_primary():
     for dataset, uses in ROLES.items():
+        assert dataset in REGISTRY
         assert [use.role for use in uses].count("primary") == 1, dataset
         for use in uses:
             assert set(use.candidates) <= set(VENDORS), (dataset, use.role)
+
+
+def test_every_dataset_spec_is_registered():
+    declared = set()
+    for root in datasets_path:
+        for path in sorted(Path(root).glob("*/spec.py")):
+            module = import_module(f"usequity.datasets.{path.parent.name}.spec")
+            for value in vars(module).values():
+                if isinstance(value, DatasetSpec):
+                    declared.add(value.name)
+                    assert value.name in REGISTRY, f"register {value.name} in usequity.market"
+                    assert REGISTRY[value.name] is value
+    assert declared == set(REGISTRY.names())
+
+
+def test_ticker_date_facts_resolve_security_ids_at_read_time():
+    for spec in REGISTRY:
+        if "symbol" in spec.key and spec.time in spec.key:
+            assert "security_id" not in spec.columns, spec.name
 
 
 def test_sources_lists_vendors_and_roles(tmp_path, monkeypatch, capsys):

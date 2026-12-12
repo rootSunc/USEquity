@@ -1,30 +1,11 @@
-"""Imports may only point down the layer stack, a ratchet over today's violations.
-
-The layers are code-free helpers, vendor lines (``sources``), datasets (spec, request
-and parse per vendor, pure derivations), the four market interfaces, the
-assembled market, the steps that run it, and the entry points. Every module
-gets a rank (``RANKS``, longest prefix wins); importing a module of a higher
-rank is a violation, at module level or inside a function alike.
-
-``import_layer_baseline.txt`` lists the violations that existed when the rule
-came in, one ``importer -> imported`` pair per line. The test fails on a pair
-not listed (a new upward import) and on a listed pair that no longer occurs,
-so the file only shrinks. CNEquity keeps the same rule in its own
-``tests/unit/test_import_layers.py``.
-
-Regenerate the file only after a deliberate change to ``RANKS``::
-
-    uv run python tests/test_import_layers.py > tests/import_layer_baseline.txt
-"""
+"""Check import direction and the boundaries between transport and datasets."""
 
 from __future__ import annotations
 
 import ast
-import sys
 from pathlib import Path
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "src" / "usequity"
-BASELINE = Path(__file__).with_name("import_layer_baseline.txt")
 
 RANKS: dict[str, int] = {
     # Helpers with no lake knowledge.
@@ -34,7 +15,6 @@ RANKS: dict[str, int] = {
     "usequity.versions": 0,
     # Pure frame joins. Not a market interface: it does not read a lake.
     "usequity.intervals": 0,
-    # Market-free; moves into the core (design §9.2, K3).
     "usequity.roles": 5,
     # One file per vendor: host, credentials, limits, paging.
     "usequity.sources": 10,
@@ -47,7 +27,6 @@ RANKS: dict[str, int] = {
     "usequity.universe": 30,
     # The market assembled for the core: registry, roles, vendors.
     "usequity.market": 35,
-    # Which vendors this lake may ask and who fills each role; moves into the core (K3).
     "usequity.access": 35,
     # When to fetch, which range, how to write; and what reports on it.
     "usequity.steps": 40,
@@ -66,7 +45,7 @@ RANKS: dict[str, int] = {
 
 def rank(module: str) -> int:
     parts = module.split(".")
-    for end in range(len(parts), 0, -1):
+    for end in range(len(parts), 1 if len(parts) > 1 else 0, -1):
         found = RANKS.get(".".join(parts[:end]))
         if found is not None:
             return found
@@ -107,46 +86,33 @@ def imports(path: Path) -> set[str]:
                 target = node.module or ""
             for alias in node.names:
                 child = f"{target}.{alias.name}"
-                found.add(child if _is_module(child) else target)
-    return {name for name in found if name == "usequity" or name.startswith("usequity.")}
-
-
-def violations() -> set[str]:
-    found: set[str] = set()
-    for path in sorted(PACKAGE_ROOT.rglob("*.py")):
-        importer = module_name(path)
-        for imported in imports(path):
-            if rank(importer) < rank(imported):
-                found.add(f"{importer} -> {imported}")
+                is_local = target.partition(".")[0] == "usequity"
+                found.add(target if is_local and not _is_module(child) else child)
     return found
 
 
-def baseline() -> set[str]:
-    lines = BASELINE.read_text(encoding="utf-8").splitlines()
-    return {line.strip() for line in lines if line.strip() and not line.startswith("#")}
-
-
-def test_every_module_has_a_layer():
-    for path in PACKAGE_ROOT.rglob("*.py"):
-        rank(module_name(path))
-
-
-def test_no_new_upward_imports():
-    new = sorted(violations() - baseline())
-    assert new == [], (
+def test_imports_only_point_down():
+    violations = []
+    for path in sorted(PACKAGE_ROOT.rglob("*.py")):
+        importer = module_name(path)
+        importer_rank = rank(importer)
+        for imported in sorted(imports(path)):
+            if imported.partition(".")[0] == "usequity" and importer_rank < rank(imported):
+                violations.append(f"{importer} -> {imported}")
+    assert violations == [], (
         "these imports point up the layer stack (see RANKS); move the code or invert "
-        "the dependency instead:\n  " + "\n  ".join(new)
+        "the dependency instead:\n  " + "\n  ".join(violations)
     )
 
 
 def test_a_vendor_module_is_a_line_not_a_parser():
-    """A vendor builds no request and parses nothing; a dataset does (design U3)."""
     offenders = []
     for path in sorted((PACKAGE_ROOT / "sources").glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef) and (
-                node.name.startswith("parse_")
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
+                node.name == "parse"
+                or node.name.startswith("parse_")
                 or node.name.endswith("_request")
                 or node.name.endswith("_requests")
             ):
@@ -157,15 +123,40 @@ def test_a_vendor_module_is_a_line_not_a_parser():
     )
 
 
-def test_the_baseline_only_shrinks():
-    gone = sorted(baseline() - violations())
-    assert gone == [], (
-        f"these violations no longer occur; delete them from {BASELINE.name}:\n  "
-        + "\n  ".join(gone)
-    )
+def test_dataset_requests_go_through_gather():
+    direct_methods = {"fetch", "pages", "fetch_all", "walk"}
+    # The windowed splits and dividends source reports progress while paging.
+    driven_paging = PACKAGE_ROOT / "datasets" / "corporate_actions" / "massive.py"
+    offenders = []
+    for path in sorted(PACKAGE_ROOT.rglob("*.py")):
+        if path.is_relative_to(PACKAGE_ROOT / "sources"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Attribute) or node.attr not in direct_methods:
+                continue
+            if not isinstance(node.value, ast.Name) or node.value.id != "fetcher":
+                continue
+            if path != driven_paging or node.attr != "pages":
+                offenders.append(f"{path.relative_to(PACKAGE_ROOT)}:{node.lineno}")
+    assert offenders == [], "call gather with the dataset source:\n  " + "\n  ".join(offenders)
 
 
-if __name__ == "__main__":
-    sys.stdout.write("# importer -> imported pairs that point up the layer stack\n")
-    for line in sorted(violations()):
-        sys.stdout.write(line + "\n")
+def test_derivations_do_not_import_storage_or_transport():
+    forbidden = {
+        "duckdb",
+        "equitylake_core.catalog",
+        "equitylake_core.lake",
+        "equitylake_core.raw",
+        "equitylake_core.read",
+        "equitylake_core.source",
+        "equitylake_core.write",
+        "usequity.sources",
+    }
+    offenders = [
+        f"{path.relative_to(PACKAGE_ROOT)} -> {imported}"
+        for path in sorted((PACKAGE_ROOT / "datasets").rglob("derive.py"))
+        for imported in sorted(imports(path))
+        if any(imported == name or imported.startswith(name + ".") for name in forbidden)
+    ]
+    assert offenders == [], "pass frames into the derivation:\n  " + "\n  ".join(offenders)
