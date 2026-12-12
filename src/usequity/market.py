@@ -31,6 +31,7 @@ REGISTRY = Registry(
         trading_calendar.SPEC,
         securities.SECURITIES,
         securities.ATTRIBUTES,
+        securities.ALIASES,
         security_events.SPEC,
         corporate_actions.SPEC,
         adj_factors.SPEC,

@@ -1,5 +1,8 @@
 """When-issued lines: a ticker with a ``w`` suffix trades a security before it is issued.
 
+Name changes write the same line ``.WI`` (when issued) or ``.WD`` (when
+distributed): ``BBWI.WI`` before ``BBWI``, ``ENOV.WI`` before ``ENOV``.
+
 ``AFIw`` trades the shares a spin-off, a merger or a split will issue, beside
 ``AFI``'s regular-way trading, until the issue. The reference list gives each
 such ticker a record of its own, so it was a security of its own that was
@@ -17,8 +20,10 @@ from datetime import date, timedelta
 import polars as pl
 
 #: A when-issued ticker: an issue's ticker (upper case, maybe a class or rights suffix)
-#: followed by ``w``.
-PATTERN = r"^[A-Z][A-Z.]*[a-z]?w$"
+#: followed by ``w``, or by ``.WI`` or ``.WD`` as name changes write it.
+PATTERN = r"^[A-Z][A-Z.]*[a-z]?w$|^[A-Z][A-Z.]*\.W[ID]$"
+#: What the regular ticker is without.
+SUFFIX = r"(w|\.W[ID])$"
 REGULAR, WHEN_ISSUED = "regular", "when_issued"
 _NEVER = date(9999, 12, 31)
 
@@ -51,7 +56,7 @@ def fold(
     )
     asked = issued.select(
         "_row",
-        pl.col("symbol").str.strip_suffix("w").alias("_base"),
+        pl.col("symbol").str.replace(SUFFIX, "").alias("_base"),
         (pl.col("end_date") + timedelta(days=1)).alias("_day"),
     )
     candidates = asked.join(regular, on="_base")

@@ -64,4 +64,7 @@ def parse_issuer(document: dict) -> dict:
         row[column] = str(value) if value not in (None, "") else None
     row["tickers"] = [str(t) for t in document.get("tickers") or []]
     row["exchanges"] = [str(e) for e in document.get("exchanges") or [] if e]
+    row["former_names"] = [
+        str(f["name"]) for f in document.get("formerNames") or [] if f.get("name")
+    ]
     return row

@@ -9,7 +9,7 @@ from datetime import date, timedelta
 import polars as pl
 from equitylake_core.source import Fetcher, gather
 
-from usequity.datasets.securities import when_issued
+from usequity.datasets.securities import ids, overlaps, when_issued
 from usequity.datasets.securities.alpaca import NameChanges
 from usequity.datasets.securities.build import FLOOR, Rename, Ticker, build
 from usequity.datasets.securities.massive import ReferenceList
@@ -32,6 +32,8 @@ SECURITIES_SCHEMA = {
     "active": pl.Boolean,
     "delisted": pl.Date,
     "source": pl.String,
+    "cik_check": pl.String,
+    "vendor_cik": pl.String,
 }
 ATTRIBUTES_SCHEMA = {
     "symbol": pl.String,
@@ -251,10 +253,13 @@ def fetch(
     figis: bool | None = None,
     known: pl.DataFrame | None = None,
     listed: tuple[dict[str, date], date | None] | None = None,
+    aliases: pl.DataFrame | None = None,
+    refine: Callable[[pl.DataFrame, pl.DataFrame], tuple[pl.DataFrame, pl.DataFrame]] | None = None,
     progress: Callable[[str], None] = lambda _line: None,
     notes: list[str] | None = None,
-) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """``securities`` and ``security_attributes`` from the reference list and every name change.
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """``securities``, ``security_attributes`` and ``security_aliases`` from the reference
+    list and every name change.
 
     About forty paced requests to Massive, a few minutes on the free plan.
     *renames* says whether to ask Alpaca for name changes, *figis* whether to
@@ -262,6 +267,10 @@ def fetch(
     when the fetcher may ask it. *known* is the stored ``securities``, whose
     OpenFIGI answers are reused. *listed* is each ticker's first stored bar
     and the lake's first session (:func:`first_bars`), which date listings.
+    *refine* takes and gives ``securities`` and ``security_attributes`` before
+    identifiers are final (the step checks CIKs and cuts breaks there).
+    *aliases* are the stored ``security_aliases``; identifiers *previous* used
+    that no security has now are added to them (:func:`~.ids.assign`).
     Notes on what OpenFIGI did go to *notes*.
     """
     if renames is None:
@@ -301,7 +310,19 @@ def fetch(
         ),
         pl.DataFrame(securities, schema=SECURITIES_SCHEMA),
     )
-    return kept, folded.select(list(ATTRIBUTES_SCHEMA))
+    folded = folded.select(list(ATTRIBUTES_SCHEMA))
+    crossed = overlaps.involved(folded)
+    folded, kept, settled = overlaps.settle(
+        folded, kept, traded(crossed) if traded is not None and crossed else None
+    )
+    if notes is not None and any(settled.values()):
+        notes.append(
+            "identity: {trimmed} overlapping intervals trimmed, {dropped} left empty, "
+            "{split} side-by-side lines made securities of their own".format(**settled)
+        )
+    if refine is not None:
+        kept, folded = refine(kept, folded)
+    return ids.assign(kept, folded, previous=previous, aliases=aliases, today=today)
 
 
 def first_bars(lake) -> tuple[dict[str, date], date | None]:

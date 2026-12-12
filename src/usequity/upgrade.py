@@ -22,7 +22,7 @@ from equitylake_core.lake import Lake
 from usequity import health
 from usequity.datasets.corporate_actions import classes
 from usequity.datasets.daily_bars import closes
-from usequity.datasets.securities import attributes
+from usequity.datasets.securities import attributes, rekey
 from usequity.market import REGISTRY
 
 #: What the lake has been through: its format, the version that made it, its migrations.
@@ -71,6 +71,12 @@ def migrations(root: Path) -> tuple[core.Migration, ...]:
             title="Name reverse splits and regular or special dividends; split price and share factors",
             run=lambda apply: classes.migrate(Lake(root, REGISTRY), apply=apply),
             needed=lambda: _has_lake(root) and classes.owes_classes(Lake(root, REGISTRY)),
+        ),
+        core.Migration(
+            id=rekey.MIGRATION,
+            title="Call securities without a FIGI by a hash of their first ticker and start",
+            run=lambda apply: rekey.migrate(Lake(root, REGISTRY), apply=apply),
+            needed=lambda: _has_lake(root) and rekey.owes_ids(Lake(root, REGISTRY)),
         ),
     )
 

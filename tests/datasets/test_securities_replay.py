@@ -23,7 +23,7 @@ from pathlib import Path
 import polars as pl
 from equitylake_core.source import ReplayFetcher, gather
 
-from usequity.datasets.securities import Ticker
+from usequity.datasets.securities import Ticker, ids
 from usequity.datasets.securities.alpaca import NameChanges
 from usequity.datasets.securities.massive import tickers_request
 from usequity.datasets.securities.openfigi import FigiLookup
@@ -47,19 +47,22 @@ def test_a_build_replays_the_reference_list_and_joins_one_share_class():
             inactive.key: [_body("massive", "tickers_inactive.json")],
         }
     )
-    securities, history = fetch(
+    securities, history, aliases = fetch(
         replay,
         TODAY,
         pl.DataFrame(),
         renames=False,
         figis=False,
     )
-    assert sorted(securities["security_id"].to_list()) == ["BBG001S5N8V8", "US0000001"]
+    # No FIGI: a hash of the first ticker and its start, which no source dates here.
+    zzz = ids.mint("ZZZ", "unknown")
+    assert sorted(securities["security_id"].to_list()) == ["BBG001S5N8V8", zzz]
     assert {row["symbol"]: row["security_id"] for row in history.iter_rows(named=True)} == {
         "HDI": "BBG001S5N8V8",
         "HOG": "BBG001S5N8V8",
-        "ZZZ": "US0000001",
+        "ZZZ": zzz,
     }
+    assert aliases.is_empty()
     hog = history.filter(pl.col("symbol") == "HOG")
     assert hog["start_date"].to_list() == [date(2020, 1, 2)]
     assert replay.requests == {"massive": 3}

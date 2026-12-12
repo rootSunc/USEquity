@@ -165,6 +165,7 @@ def submissions_frame(body: bytes) -> pl.DataFrame:
         "older_files": [older],
         "tickers": [issuer["tickers"]],
         "exchanges": [issuer["exchanges"]],
+        "former_names": [issuer["former_names"]],
     }
     for column in ISSUER_FIELDS:
         header[column] = [issuer[column]]
@@ -186,7 +187,7 @@ def split_submissions(frame: pl.DataFrame) -> tuple[list[dict], pl.DataFrame, li
     filed = empty if filings.is_empty() else filings.select(list(FILING_SCHEMA))
     issuers: list[dict] = []
     older: list[str] = []
-    keys = ("cik", *ISSUER_FIELDS, "tickers", "exchanges")
+    keys = ("cik", *ISSUER_FIELDS, "tickers", "exchanges", "former_names")
     for row in frame.filter(pl.col("row_kind") == "issuer").iter_rows(named=True):
         issuers.append({key: row.get(key) for key in keys})
         for name in row.get("older_files") or []:
@@ -194,6 +195,7 @@ def split_submissions(frame: pl.DataFrame) -> tuple[list[dict], pl.DataFrame, li
         # A null list column arrives as None; an empty one as [].
         issuers[-1]["tickers"] = issuers[-1]["tickers"] or []
         issuers[-1]["exchanges"] = issuers[-1]["exchanges"] or []
+        issuers[-1]["former_names"] = issuers[-1]["former_names"] or []
     return issuers, filed, older
 
 

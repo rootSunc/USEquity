@@ -68,6 +68,7 @@ ISSUER_SCHEMA = {
     "ein": pl.String,
     "tickers": pl.List(pl.String),
     "exchanges": pl.List(pl.String),
+    "former_names": pl.List(pl.String),
 }
 
 

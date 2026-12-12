@@ -28,6 +28,8 @@ SPEC = DatasetSpec(
         "ein": "VARCHAR",
         "tickers": "VARCHAR[]",
         "exchanges": "VARCHAR[]",
+        # The names the registrant filed under before, most recent first.
+        "former_names": "VARCHAR[]",
         "source": "VARCHAR",
     },
     key=("cik",),

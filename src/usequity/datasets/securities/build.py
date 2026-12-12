@@ -24,10 +24,10 @@ otherwise left empty: not known (:func:`listing_start`).
 A security's ``security_id`` is its share-class FIGI. A FIGI is in the public
 domain, stays with the share class through ticker and exchange changes and is
 never given to another security, so two lakes built apart give a security the
-same identifier. A security no record gives a FIGI gets one of the lake's own,
-``US`` and seven digits, which means nothing outside this lake; it is kept
-across builds: an interval that overlaps one of the previous build under the
-same ticker takes that build's identifier.
+same identifier. A security no record gives a FIGI gets a provisional one
+here, ``US`` and seven digits, which :func:`~usequity.datasets.securities.ids.assign`
+replaces with a hash of its first ticker and start once when-issued lines
+have joined their securities.
 """
 
 from __future__ import annotations

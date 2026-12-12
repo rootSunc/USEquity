@@ -12,8 +12,10 @@ SECURITIES = DatasetSpec(
     description=(
         "One row per security the lake knows of, listed or delisted, with the attributes "
         "of its latest ticker. `security_id` stays with the security through ticker "
-        "changes. It is the share-class FIGI (BBG...) when one is known, the same in every "
-        "lake; otherwise it is this lake's own (US and seven digits)."
+        "changes. It is the share-class FIGI (BBG...) when one is known; otherwise US and ten "
+        "hexadecimal digits of a hash of the first ticker and the day it started. Both are "
+        "the same in every lake built from the same sources; an identifier the sources no "
+        "longer support is kept in `security_aliases`."
     ),
     columns={
         "security_id": "VARCHAR",
@@ -31,9 +33,23 @@ SECURITIES = DatasetSpec(
         "active": "BOOLEAN",
         "delisted": "DATE",
         "source": "VARCHAR",
+        # Whether `cik` is the issuer's, checked against SEC (usequity.datasets.securities.ciks):
+        # ok, name_only, mismatch (`cik` removed), sec_ticker (SEC's list gives the listed
+        # ticker to another registrant, whose CIK it takes), unknown or none.
+        "cik_check": "VARCHAR",
+        # The reference list's CIK where `cik` is not it.
+        "vendor_cik": "VARCHAR",
     },
     key=("security_id",),
     coverage=WEEKLY,
+    rules=(
+        Rule(
+            "cik_check_known",
+            "cik_check IS NULL OR cik_check IN "
+            "('ok', 'name_only', 'mismatch', 'sec_ticker', 'unknown', 'none')",
+        ),
+        Rule("mismatch_has_no_cik", "cik_check IS DISTINCT FROM 'mismatch' OR cik IS NULL"),
+    ),
 )
 
 ATTRIBUTES = DatasetSpec(
@@ -77,5 +93,31 @@ ATTRIBUTES = DatasetSpec(
         Rule("status_known", "status IN ('listed', 'renamed', 'delisted')"),
         Rule("line_known", "line IN ('regular', 'when_issued')"),
         Rule("start_known_or_said", "(start_date IS NULL) = (start_basis = 'unknown')"),
+    ),
+)
+
+ALIASES = DatasetSpec(
+    name="security_aliases",
+    description=(
+        "Identifiers the lake no longer uses, each with the security that holds its "
+        "intervals now: a security that gained, changed or lost its share-class FIGI, or "
+        "whose first ticker or start the sources changed, and the lake's own identifiers "
+        "from before the hashed ones (`id_rule`). `since` is the day the alias was made."
+    ),
+    columns={
+        "alias": "VARCHAR",
+        "security_id": "VARCHAR",
+        "since": "DATE",
+        # figi_gained, figi_changed, figi_lost, key_changed or id_rule.
+        "reason": "VARCHAR",
+    },
+    key=("alias",),
+    coverage=WEEKLY,
+    rules=(
+        Rule(
+            "reason_known",
+            "reason IN ('figi_gained', 'figi_changed', 'figi_lost', 'key_changed', 'id_rule')",
+        ),
+        Rule("alias_is_not_its_holder", "alias <> security_id"),
     ),
 )
