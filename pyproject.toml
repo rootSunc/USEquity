@@ -8,10 +8,13 @@ version = "0.2.0"
 description = "Open, self-hosted US equity data lake for personal research: the US market package of EquityLake Core"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = [
     "click>=8.1",
     "duckdb>=2.0",
-    "equitylake-core",
+    # Pinned exactly while both are 0.x: an engine release may change its API.
+    "equitylake-core==0.1.0",
     "polars>=1.32",
     # zoneinfo has no time zone database of its own on Windows.
     "tzdata; sys_platform == 'win32'",
@@ -28,11 +31,11 @@ dev = [
     "ruff>=0.15,<0.16",
 ]
 
-# Until Core is released separately, install its package from a fixed CNEquity commit.
-# The commit is not pushed yet, so it comes from the local checkout; switch back to
-# https://github.com/rootSunc/CNEquity.git once it is.
+# Until equitylake-core is on PyPI, take it from a fixed commit of the repository it
+# is developed in (its src/equitylake_core directory). The commit is not pushed yet,
+# so it comes from the local checkout; drop this once the release is published.
 [tool.uv.sources]
-equitylake-core = { git = "https://github.com/rootSunc/CNEquity", rev = "8455fb705aae764f9923c0fa9a9678c9d96a139b", subdirectory = "src/equitylake_core" }
+equitylake-core = { git = "https://github.com/rootSunc/CNEquity", rev = "176891a4039d2b43973f6d28d9497859ae76a261", subdirectory = "src/equitylake_core" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/usequity"]

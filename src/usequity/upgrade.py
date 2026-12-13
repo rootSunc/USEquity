@@ -41,7 +41,7 @@ def migrations(root: Path) -> tuple[core.Migration, ...]:
     """Every migration this version knows, in the order they apply."""
     root = Path(root)
     return (
-        *core.format_migrations(root),
+        *core.format_migrations(root, REGISTRY),
         core.Migration(
             id="run-log-table",
             title="Move logs/runs.jsonl into the run table, logs/runs.sqlite",
