@@ -147,7 +147,7 @@ def _by_type(
     empty = pl.DataFrame(schema=_SPANS)
     if securities.is_empty() or history.is_empty():
         return empty
-    ids = securities.filter(pl.col("type").is_in(list(types)))["security_id"].to_list()
+    ids = securities.filter(pl.col("asset_type").is_in(list(types)))["security_id"].to_list()
     return (
         _regular(history)
         .filter(pl.col("security_id").is_in(ids))
@@ -162,9 +162,9 @@ def _liquid(bars: pl.DataFrame, sessions: list[date], trailing: int, count: int)
     days = sorted(set(sessions))
     index = {day: i for i, day in enumerate(days)}
     dollars = (
-        bars.select("date", "symbol", (pl.col("close") * pl.col("volume")).alias("dollar"))
-        .drop_nulls(["date", "symbol", "dollar"])
-        .filter(pl.col("date").is_in(days))
+        bars.select("trade_date", "symbol", (pl.col("close") * pl.col("volume")).alias("dollar"))
+        .drop_nulls(["trade_date", "symbol", "dollar"])
+        .filter(pl.col("trade_date").is_in(days))
     )
     if dollars.is_empty():
         return empty
@@ -174,7 +174,7 @@ def _liquid(bars: pl.DataFrame, sessions: list[date], trailing: int, count: int)
         if not window:
             continue
         top = (
-            dollars.filter(pl.col("date").is_in(window))
+            dollars.filter(pl.col("trade_date").is_in(window))
             .group_by("symbol")
             .agg(pl.col("dollar").sum())
             .sort(["dollar", "symbol"], descending=[True, False])
@@ -183,7 +183,7 @@ def _liquid(bars: pl.DataFrame, sessions: list[date], trailing: int, count: int)
         chosen.extend((symbol, day) for symbol in top["symbol"].to_list())
     if not chosen:
         return empty
-    picked = pl.DataFrame({"symbol": [s for s, _ in chosen], "date": [d for _, d in chosen]})
+    picked = pl.DataFrame({"symbol": [s for s, _ in chosen], "trade_date": [d for _, d in chosen]})
     return _runs(picked, index)
 
 
@@ -207,20 +207,20 @@ def _market_cap(
     if len(days) < 2 or bars.is_empty() or shares.is_empty() or count < 1:
         return empty
     index = {day: i for i, day in enumerate(days)}
-    common = securities.filter(pl.col("type") == "CS").select("security_id")
+    common = securities.filter(pl.col("asset_type") == "CS").select("security_id")
     held = (
         _regular(history)
         .join(common, on="security_id")
         .select("symbol", "security_id", "start_date", "end_date")
     )
-    pairs = pl.DataFrame({"date": days[1:], "prev": days[:-1]})
+    pairs = pl.DataFrame({"trade_date": days[1:], "prev": days[:-1]})
     closes = (
-        bars.select("symbol", pl.col("date").alias("prev"), "close")
+        bars.select("symbol", pl.col("trade_date").alias("prev"), "close")
         .drop_nulls()
         .join(pairs, on="prev")
         .join(held, on="symbol")
         .filter(_covers("prev"))
-        .select("date", "security_id", "close")
+        .select("trade_date", "security_id", "close")
     )
     counts = (
         shares.drop_nulls(["security_id", "filed", "shares"])
@@ -230,37 +230,37 @@ def _market_cap(
         .sort("filed")
     )
     valued = (
-        closes.sort("date")
+        closes.sort("trade_date")
         .join_asof(
             counts,
-            left_on="date",
+            left_on="trade_date",
             right_on="filed",
             by="security_id",
             strategy="backward",
             allow_exact_matches=False,
             check_sortedness=False,
         )
-        .filter((pl.col("date") - pl.col("filed")).dt.total_days() <= CAP_AGE)
+        .filter((pl.col("trade_date") - pl.col("filed")).dt.total_days() <= CAP_AGE)
         .with_columns(cap=pl.col("close") * pl.col("shares"))
         # The ticker it trades under on the session itself (a rename can fall on it).
         .join(held, on="security_id")
-        .filter(_covers("date"))
+        .filter(_covers("trade_date"))
     )
     if valued.is_empty():
         return empty
     picked = (
-        valued.sort(["date", "cap", "symbol"], descending=[False, True, False])
-        .group_by("date", maintain_order=True)
+        valued.sort(["trade_date", "cap", "symbol"], descending=[False, True, False])
+        .group_by("trade_date", maintain_order=True)
         .head(count)
-        .select("symbol", "date")
+        .select("symbol", "trade_date")
     )
     return _runs(picked, index)
 
 
 def _runs(picked: pl.DataFrame, index: dict[date, int]) -> pl.DataFrame:
-    """Sessions in a pool, ``symbol`` and ``date``, as runs of consecutive sessions."""
-    ordered = picked.sort("symbol", "date").with_columns(
-        pl.col("date").replace_strict(index).alias("idx")
+    """Sessions in a pool, ``symbol`` and ``trade_date``, as runs of consecutive sessions."""
+    ordered = picked.sort("symbol", "trade_date").with_columns(
+        pl.col("trade_date").replace_strict(index).alias("idx")
     )
     opened = (pl.col("symbol") != pl.col("symbol").shift(1)) | (
         pl.col("idx") != pl.col("idx").shift(1) + 1
@@ -268,6 +268,9 @@ def _runs(picked: pl.DataFrame, index: dict[date, int]) -> pl.DataFrame:
     return (
         ordered.with_columns(opened.fill_null(True).cum_sum().alias("run"))
         .group_by("symbol", "run", maintain_order=True)
-        .agg(pl.col("date").min().alias("start_date"), pl.col("date").max().alias("end_date"))
+        .agg(
+            pl.col("trade_date").min().alias("start_date"),
+            pl.col("trade_date").max().alias("end_date"),
+        )
         .select("symbol", "start_date", "end_date")
     )

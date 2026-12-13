@@ -1,6 +1,6 @@
 """A type for the delisted securities the reference list gives none.
 
-The vendor leaves ``type`` empty on about 6,600 delisted securities, so a pool
+The vendor leaves ``asset_type`` empty on about 6,600 delisted securities, so a pool
 by type would leave them out and keep only the survivors. A security with no
 type is common stock (``CS``) when its name reads like an issuer's (INC, CORP,
 COM, LTD, ...), nothing in it names another kind of security (%, NOTES, PFD,
@@ -34,17 +34,17 @@ _TICKER = r"^[A-Z]{1,4}(\.[A-Z])?$|^[A-Z]{4}[A-OQSTVXY]$"
 
 
 def infer(securities: pl.DataFrame) -> pl.DataFrame:
-    """*securities* with ``type`` filled where the name says common stock, and ``type_basis``."""
+    """*securities* with ``asset_type`` filled where the name says common stock, and ``type_basis``."""
     common = (
-        pl.col("type").is_null()
+        pl.col("asset_type").is_null()
         & pl.col("name").str.contains(_ISSUER).fill_null(False)
         & ~pl.col("name").str.contains(_OTHER).fill_null(True)
         & pl.col("symbol").str.contains(_TICKER).fill_null(False)
     )
     return securities.with_columns(
-        type_basis=pl.when(pl.col("type").is_not_null())
+        type_basis=pl.when(pl.col("asset_type").is_not_null())
         .then(pl.lit("vendor"))
         .when(common)
         .then(pl.lit("name")),
-        type=pl.when(common).then(pl.lit(COMMON)).otherwise(pl.col("type")),
+        asset_type=pl.when(common).then(pl.lit(COMMON)).otherwise(pl.col("asset_type")),
     )

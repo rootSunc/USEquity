@@ -48,7 +48,7 @@ def daily_bars(lake: Lake, *, coverage_only: bool = False) -> Repair:
 
 def _repair(lake: Lake, coverage_only: bool) -> Repair:
     found = Repair()
-    archive = RawArchive(lake.root / "raw")
+    archive = RawArchive(lake.root)
     answers: dict[date, dict] = {}
     for entry in archive.entries(massive.NAME):
         if entry["key"].startswith("grouped/") and entry["status"] == 200:
@@ -61,7 +61,7 @@ def _repair(lake: Lake, coverage_only: bool) -> Repair:
             "daily_bars",
             start=min(answers),
             end=max(answers),
-            columns=["date", "symbol", "source"],
+            columns=["trade_date", "symbol", "source"],
         )
     else:
         bars = Lake.load(lake, "daily_bars")
@@ -75,14 +75,14 @@ def _repair(lake: Lake, coverage_only: bool) -> Repair:
     references = []
     for day, entry in answers.items():
         rows = parse_grouped(archive.body(massive.NAME, entry))
-        references.append(rows.with_columns(date=pl.lit(day)))
+        references.append(rows.with_columns(trade_date=pl.lit(day)))
     changes: dict[date, set[str] | None] = {}
     prior = coverage.pending(lake)
     if references:
-        reference = pl.concat(references).unique(["date", "symbol"], keep="last")
-        dates = reference["date"].unique().to_list()
-        replay = (pl.col("source") == alpaca.NAME) & pl.col("date").is_in(dates)
-        stored = coverage.symbols_by_day(kept.filter(replay).select("date", "symbol"))
+        reference = pl.concat(references).unique(["trade_date", "symbol"], keep="last")
+        dates = reference["trade_date"].unique().to_list()
+        replay = (pl.col("source") == alpaca.NAME) & pl.col("trade_date").is_in(dates)
+        stored = coverage.symbols_by_day(kept.filter(replay).select("trade_date", "symbol"))
         expected = coverage.symbols_by_day(
             reference.filter(pl.col("symbol").map_elements(plain, return_dtype=pl.Boolean))
         )
@@ -96,7 +96,7 @@ def _repair(lake: Lake, coverage_only: bool) -> Repair:
         if not coverage_only:
             joined = kept.join(
                 reference,
-                on=["date", "symbol"],
+                on=["trade_date", "symbol"],
                 how="left",
                 suffix="_reference",
                 maintain_order="left",
@@ -108,7 +108,7 @@ def _repair(lake: Lake, coverage_only: bool) -> Repair:
                 .then(others.list.concat(recomputed))
                 .otherwise(pl.col("flags"))
             ).select(bars.columns)
-            found.reflagged_sessions = reference["date"].n_unique()
+            found.reflagged_sessions = reference["trade_date"].n_unique()
     if not coverage_only:
         found.flags_after = kept.filter(pl.col("flags").list.contains(DIVERGENCE)).height
     with lake.write("repair-daily-bars") as write:

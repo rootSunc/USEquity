@@ -62,7 +62,7 @@ def test_from_history_dates_placeholders_and_describes_latest_tickers():
             "security_id": ["S1", "S2", "S3"],
             "symbol": ["META", "GONE", "IPO"],
             "name": ["Meta", "Gone Inc", "Newco"],
-            "type": ["CS", "CS", "CS"],
+            "asset_type": ["CS", "CS", "CS"],
             "exchange": ["XNAS", "XNYS", "XNYS"],
         }
     )
@@ -115,7 +115,11 @@ def test_migration_replaces_symbol_history(tmp_path):
         write.put(
             "daily_bars",
             pl.DataFrame(
-                {"date": [SINCE, date(2016, 1, 5)], "symbol": ["ZZZ", "AAA"], "close": [1.0, 2.0]}
+                {
+                    "trade_date": [SINCE, date(2016, 1, 5)],
+                    "symbol": ["ZZZ", "AAA"],
+                    "close": [1.0, 2.0],
+                }
             ),
         )
         write.empty("symbol_history", ["2026-12-01"])
@@ -177,7 +181,7 @@ def test_refile_moves_actions_filed_under_a_later_ticker():
         {
             "ex_date": [date(2018, 2, 21), date(2018, 5, 1), date(2018, 5, 1), date(2020, 1, 2)],
             "symbol": ["NLOK", "NLOK", "SYMC", "NLOK"],
-            "action": ["dividend"] * 4,
+            "action_type": ["dividend"] * 4,
             "seq": [1, 1, 1, 1],
             "cash": [0.075, 0.075, 0.075, 0.125],
         }

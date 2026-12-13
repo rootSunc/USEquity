@@ -81,15 +81,15 @@ def test_split_adjusted_prices_and_dividends_are_restored():
         [(D1, 400.0), (D2, 404.0), (D3, 101.0)], splits=[(D3, 4, 1)], dividends=[(D2, 0.96)]
     )
     bars, actions = parse_chart(body, "BRK.B")
-    assert bars.select("date", "close", "volume").rows() == [
+    assert bars.select("trade_date", "close", "volume").rows() == [
         (D1, 400.0, 1000.0),
         (D2, 404.0, 1000.0),
         (D3, 101.0, 1000.0),
     ]
     assert bars["flags"].to_list() == [[], [], []]
-    split = actions.filter(pl.col("action") == "split").row(0, named=True)
+    split = actions.filter(pl.col("action_type") == "split").row(0, named=True)
     assert (split["split_from"], split["split_to"], split["kind"]) == (1.0, 4.0, "split")
-    assert actions.filter(pl.col("action") == "cash_dividend")["cash"].to_list() == [0.96]
+    assert actions.filter(pl.col("action_type") == "cash_dividend")["cash"].to_list() == [0.96]
 
 
 def test_one_chart_request_carries_bars_and_actions():
@@ -111,11 +111,11 @@ def test_one_chart_request_carries_bars_and_actions():
     assert [exc.status for exc in gathered.failed] == [404]
     bars, actions = split_chart(gathered.rows)
     direct_bars, direct_actions = parse_chart(body, "BRK.B")
-    assert bars.select("date", "symbol", "close", "volume", "flags").rows() == (
-        direct_bars.select("date", "symbol", "close", "volume", "flags").rows()
+    assert bars.select("trade_date", "symbol", "close", "volume", "flags").rows() == (
+        direct_bars.select("trade_date", "symbol", "close", "volume", "flags").rows()
     )
-    assert actions.select("ex_date", "symbol", "action", "kind", "cash").rows() == (
-        direct_actions.select("ex_date", "symbol", "action", "kind", "cash").rows()
+    assert actions.select("ex_date", "symbol", "action_type", "kind", "cash").rows() == (
+        direct_actions.select("ex_date", "symbol", "action_type", "kind", "cash").rows()
     )
 
 
@@ -213,7 +213,9 @@ def test_a_source_switch_publishes_replacement_rows_together(lake):
     with lake.write("alpaca") as write:
         write.put(
             "daily_bars",
-            pl.DataFrame({"date": [D1], "symbol": ["AAA"], "close": [100.0], "source": ["alpaca"]}),
+            pl.DataFrame(
+                {"trade_date": [D1], "symbol": ["AAA"], "close": [100.0], "source": ["alpaca"]}
+            ),
         )
         before = write.commit().snapshot
     replaced = replace_sources(lake, market.fetcher(), YAHOO, D1, now=NOW)
@@ -227,7 +229,9 @@ def test_a_source_switch_publishes_replacement_rows_together(lake):
 
 def test_yahoo_switch_rejects_provider_errors_and_incomplete_history_before_retry(lake):
     update(lake, now=NOW)
-    rows = pl.DataFrame({"date": [D1, D2], "symbol": ["BRK.B", "BRK.B"], "close": [100.0, 101.0]})
+    rows = pl.DataFrame(
+        {"trade_date": [D1, D2], "symbol": ["BRK.B", "BRK.B"], "close": [100.0, 101.0]}
+    )
     with lake.write("alpaca") as write:
         write.put("daily_bars", rows.with_columns(source=pl.lit("alpaca")))
         before = write.commit().snapshot
@@ -245,12 +249,17 @@ def test_yahoo_switch_rejects_provider_errors_and_incomplete_history_before_retr
     market.answers["BRK-B"] = chart([(D1, 400.0), (D2, 404.0), (D3, 411.0)])
     retry = replace_sources(lake, market.fetcher(), YAHOO, D1, D2, now=NOW)
     assert not retry.failures and len(retry.commits) == 1
-    assert lake.load("daily_bars").select("date", "close").rows() == [(D1, 400.0), (D2, 404.0)]
+    assert lake.load("daily_bars").select("trade_date", "close").rows() == [
+        (D1, 400.0),
+        (D2, 404.0),
+    ]
 
 
 def test_source_switch_checks_that_the_serving_snapshot_has_not_changed(lake):
     update(lake, now=NOW)
-    bars = pl.DataFrame({"date": [D1], "symbol": ["BRK.B"], "close": [100.0], "source": ["alpaca"]})
+    bars = pl.DataFrame(
+        {"trade_date": [D1], "symbol": ["BRK.B"], "close": [100.0], "source": ["alpaca"]}
+    )
     with lake.write("alpaca") as write:
         write.put("daily_bars", bars)
         write.commit()

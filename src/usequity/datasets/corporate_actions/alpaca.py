@@ -36,7 +36,7 @@ TYPES = (
 PAGE = {
     "symbol": pl.String,
     "ex_date": pl.Date,
-    "action": pl.String,
+    "action_type": pl.String,
     "split_from": pl.Float64,
     "split_to": pl.Float64,
     "cash": pl.Float64,
@@ -99,7 +99,7 @@ def _row(symbol: str, ex_date: date | None, action: str, record: dict, **fields)
     return {
         "symbol": symbol,
         "ex_date": ex_date,
-        "action": action,
+        "action_type": action,
         "kind": fields.pop("kind", action),
         "action_id": record.get("id"),
         **fields,

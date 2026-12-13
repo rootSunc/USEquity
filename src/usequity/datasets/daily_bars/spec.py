@@ -31,7 +31,7 @@ SPEC = DatasetSpec(
         "Preferred shares, warrants, rights and units are not covered."
     ),
     columns={
-        "date": "DATE",
+        "trade_date": "DATE",
         "symbol": "VARCHAR",
         "open": "DOUBLE",
         "high": "DOUBLE",
@@ -39,7 +39,7 @@ SPEC = DatasetSpec(
         # The official close where known, else the last sale (``close_basis``).
         "close": "DOUBLE",
         # Shares; a source that counts fractional shares gives a fractional volume.
-        "volume": "DOUBLE",
+        "volume": "BIGINT",
         "vwap": "DOUBLE",
         "trades": "BIGINT",
         "source": "VARCHAR",
@@ -50,10 +50,10 @@ SPEC = DatasetSpec(
         # official_close, closing_auction or last_sale.
         "close_basis": "VARCHAR",
     },
-    key=("date", "symbol"),
-    time="date",
+    key=("trade_date", "symbol"),
+    time="trade_date",
     partition="month",
-    sort=("symbol", "date"),
+    sort=("symbol", "trade_date"),
     prices=("open", "high", "low", "close", "last", "vwap"),
     # Owed for every session from the first one the source serves.
     coverage=Coverage("session", start=date(2016, 1, 4)),

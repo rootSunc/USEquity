@@ -40,7 +40,7 @@ CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 SETTLED = timedelta(days=120)
 
 BARS_SCHEMA = {
-    "date": pl.Date,
+    "trade_date": pl.Date,
     "symbol": pl.String,
     "open": pl.Float64,
     "high": pl.Float64,
@@ -76,7 +76,7 @@ class YahooChart:
     ``asks`` maps a ticker to the first day wanted. ``gather`` returns one
     frame per source, and this answer is the source of two datasets, so
     ``parse`` puts both kinds of row in that frame when ``actions`` is set.
-    A row with ``date`` is a bar; a row with ``ex_date`` is a corporate
+    A row with ``trade_date`` is a bar; a row with ``ex_date`` is a corporate
     action. The step splits them (:func:`split_chart`) and writes each
     dataset. One request, whether or not the answer was archived.
     """
@@ -106,7 +106,7 @@ class YahooChart:
         symbol, start, end = _window(request)
         bars, actions = parse_chart(body, symbol)
         if bars.height:
-            bars = bars.filter(pl.col("date").is_between(start, end))
+            bars = bars.filter(pl.col("trade_date").is_between(start, end))
         if not self.actions:
             return bars
         if actions.height:
@@ -121,10 +121,10 @@ class YahooChart:
 def split_chart(frame: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
     """The bars and the corporate actions in a :class:`YahooChart` answer."""
     empty_bars = pl.DataFrame(schema=BARS_SCHEMA)
-    if frame.is_empty() or "date" not in frame.columns:
+    if frame.is_empty() or "trade_date" not in frame.columns:
         bars = empty_bars
     else:
-        bars = frame.filter(pl.col("date").is_not_null()).select(list(BARS_SCHEMA))
+        bars = frame.filter(pl.col("trade_date").is_not_null()).select(list(BARS_SCHEMA))
     if frame.is_empty() or "ex_date" not in frame.columns:
         actions = pl.DataFrame()
     else:
@@ -204,7 +204,7 @@ def parse_chart(body: bytes, symbol: str) -> tuple[pl.DataFrame, pl.DataFrame]:
         scale, guessed = factor(on)
         rows.append(
             {
-                "date": on,
+                "trade_date": on,
                 "symbol": symbol,
                 **{
                     field: round(quote[field][i] * scale, 4)
@@ -221,7 +221,7 @@ def parse_chart(body: bytes, symbol: str) -> tuple[pl.DataFrame, pl.DataFrame]:
         {
             "ex_date": when,
             "symbol": symbol,
-            "action": "split" if n > d else "reverse_split",
+            "action_type": "split" if n > d else "reverse_split",
             "split_from": d,
             "split_to": n,
             "kind": ("split" if n > d else "reverse_split") if _whole(n / d) else "odd_ratio",
@@ -236,7 +236,7 @@ def parse_chart(body: bytes, symbol: str) -> tuple[pl.DataFrame, pl.DataFrame]:
             {
                 "ex_date": on,
                 "symbol": symbol,
-                "action": "cash_dividend",
+                "action_type": "cash_dividend",
                 "cash": round(float(dividend["amount"]) * scale, 6),
                 "currency": "USD",
                 "kind": "regular",

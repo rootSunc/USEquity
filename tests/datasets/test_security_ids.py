@@ -18,7 +18,7 @@ def _securities(rows: list[tuple]) -> pl.DataFrame:
             {
                 "security_id": sid,
                 "symbol": symbol,
-                "type": kind,
+                "asset_type": kind,
                 "exchange": exchange,
                 "share_class_figi": figi,
                 "active": True,
@@ -181,14 +181,14 @@ def test_the_migration_hashes_lake_only_identifiers_everywhere(tmp_path):
     events = pl.DataFrame(
         {
             "security_id": ["US0000001", "BBG000000001"],
-            "date": [date(2021, 3, 1), date(2022, 1, 3)],
-            "event": ["rename", "delisting"],
+            "event_date": [date(2021, 3, 1), date(2022, 1, 3)],
+            "event_type": ["rename", "delisting"],
             "symbol": ["OLD", "FIG"],
             "new_symbol": ["NEW", None],
             "reason": [None, "continues"],
             "successor": [None, "US0000001"],
         },
-        schema_overrides={"date": pl.Date},
+        schema_overrides={"event_date": pl.Date},
     )
     with lake.write() as write:
         write.put("securities", securities)
@@ -206,7 +206,7 @@ def test_the_migration_hashes_lake_only_identifiers_everywhere(tmp_path):
         [new, "BBG000000001"]
     )
     assert set(Lake.load(lake, "security_attributes")["security_id"]) == {new, "BBG000000001"}
-    stored = Lake.load(lake, "security_events").sort("date")
+    stored = Lake.load(lake, "security_events").sort("event_date")
     assert stored["security_id"].to_list() == [new, "BBG000000001"]
     assert stored["successor"].to_list() == [None, new]
     aliases = Lake.load(lake, "security_aliases")

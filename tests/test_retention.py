@@ -22,7 +22,7 @@ def lake(tmp_path):
 def _bars(day: date, close: float) -> pl.DataFrame:
     return pl.DataFrame(
         {
-            "date": [day],
+            "trade_date": [day],
             "symbol": ["AAA"],
             "open": [close],
             "high": [close],

@@ -39,5 +39,6 @@ def record(
 
 def symbols_by_day(bars: pl.DataFrame) -> dict[date, set[str]]:
     return {
-        day: set(part["symbol"]) for (day,), part in bars.partition_by("date", as_dict=True).items()
+        day: set(part["symbol"])
+        for (day,), part in bars.partition_by("trade_date", as_dict=True).items()
     }

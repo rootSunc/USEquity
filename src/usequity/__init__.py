@@ -59,18 +59,18 @@ def _as_of(value: date | datetime | str | None) -> tuple[date | None, date | dat
 
 def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFrame:
     """Membership intervals for *name* over the rows being read."""
-    securities = load("securities", columns=["security_id", "type"])
+    securities = load("securities", columns=["security_id", "asset_type"])
     if name not in (LIQUID, MARKET_CAP):
         return universe_spans(name, securities, history)
-    calendar = load("trading_calendar", end=end, columns=["date"]).sort("date")
-    sessions = calendar["date"].to_list()
+    calendar = load("trading_calendar", end=end, columns=["trade_date"]).sort("trade_date")
+    sessions = calendar["trade_date"].to_list()
     # The market value needs only the session before; the dollar volume a trailing window.
     first = bar_start(sessions, _day(start), 1 if name == MARKET_CAP else TRAILING)
     bars = load(
         "daily_bars",
         start=first,
         end=end,
-        columns=["date", "symbol", "close"] + (["volume"] if name == LIQUID else []),
+        columns=["trade_date", "symbol", "close"] + (["volume"] if name == LIQUID else []),
     )
     if name == LIQUID:
         return universe_spans(name, securities, history, bars=bars, sessions=sessions)

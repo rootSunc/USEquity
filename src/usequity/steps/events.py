@@ -34,7 +34,7 @@ def compute(lake: Lake) -> pl.DataFrame:
     bars = Lake.load(
         lake,
         "daily_bars",
-        columns=["symbol", "date"],
+        columns=["symbol", "trade_date"],
         where=pl.col("symbol").is_in(symbols["symbol"].unique().to_list()),
     )
     return security_events.derive(

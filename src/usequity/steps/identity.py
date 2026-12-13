@@ -79,19 +79,19 @@ def _refiner(
                 + ", ".join(f"{name} {checked[name]:,}" for name in ciks.CHECKS if name in checked)
             )
         if {"filings", "daily_bars"} <= has:
-            common = found.filter(pl.col("type") == "CS")["security_id"].implode()
+            common = found.filter(pl.col("asset_type") == "CS")["security_id"].implode()
             symbols = history.filter(pl.col("security_id").is_in(common))["symbol"].unique()
             bars = Lake.load(
                 lake,
                 "daily_bars",
-                columns=["symbol", "date", "close"],
+                columns=["symbol", "trade_date", "close"],
                 where=pl.col("symbol").is_in(symbols.to_list()),
             )
             actions = (
                 Lake.load(
                     lake,
                     "corporate_actions",
-                    where=pl.col("action").is_in(["split", "reverse_split"]),
+                    where=pl.col("action_type").is_in(["split", "reverse_split"]),
                 )
                 if "corporate_actions" in has
                 else pl.DataFrame()

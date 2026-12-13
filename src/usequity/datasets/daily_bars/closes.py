@@ -21,14 +21,14 @@ from equitylake_core.read import load as read
 #: What ``close`` can be, in the order it is chosen.
 BASES = ("official_close", "closing_auction", "last_sale")
 
-_KEY = ["date", "symbol"]
+_KEY = ["trade_date", "symbol"]
 
 
 def priced(bars: pl.DataFrame, official: pl.DataFrame | None = None) -> pl.DataFrame:
     """*bars* as a vendor gives them (``close`` its last sale) with ``close``,
     ``last`` and ``close_basis`` as stored.
 
-    *official* has ``date``, ``symbol``, ``price`` and ``basis`` rows of
+    *official* has ``trade_date``, ``symbol``, ``price`` and ``basis`` rows of
     ``official_closes``; a bar without one closes on its last sale.
     """
     sale = bars.with_columns(pl.col("close").alias("last"))
@@ -74,15 +74,15 @@ def reprice(write, lake: Lake, official: pl.DataFrame) -> int:
 
 
 def _stored(lake: Lake, dataset: str, keys: pl.DataFrame) -> pl.DataFrame:
-    """*dataset*'s rows at the ``date``/``symbol`` pairs of *keys*."""
+    """*dataset*'s rows at the ``trade_date``/``symbol`` pairs of *keys*."""
     if keys.is_empty():
         return pl.DataFrame()
     try:
         found = Lake.load(
             lake,
             dataset,
-            start=keys["date"].min(),
-            end=keys["date"].max(),
+            start=keys["trade_date"].min(),
+            end=keys["trade_date"].max(),
             where=pl.col("symbol").is_in(keys["symbol"].unique().to_list()),
         )
     except CatalogException as exc:
@@ -123,7 +123,7 @@ def migrate(lake: Lake, *, apply: bool) -> dict[str, int]:
         months = [
             row[0]
             for row in catalog.execute(
-                "SELECT DISTINCT date_trunc('month', date)::DATE FROM daily_bars ORDER BY 1"
+                "SELECT DISTINCT date_trunc('month', trade_date)::DATE FROM daily_bars ORDER BY 1"
             ).fetchall()
         ]
     old = replace(

@@ -22,7 +22,7 @@ from usequity.sources.alpaca import NAME, PAGE_ROWS, SYMBOLS_PER_REQUEST, next_p
 BARS_URL = "https://data.alpaca.markets/v2/stocks/bars"
 
 BARS_SCHEMA = {
-    "date": pl.Date,
+    "trade_date": pl.Date,
     "symbol": pl.String,
     "open": pl.Float64,
     "high": pl.Float64,

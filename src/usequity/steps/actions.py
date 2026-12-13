@@ -127,7 +127,7 @@ def _has_alpaca_actions(stored: pl.DataFrame) -> bool:
     return (
         stored.filter(
             (pl.col("source") == alpaca.NAME)
-            & pl.col("action").is_in(["reverse_split", *corporate_actions.MERGERS])
+            & pl.col("action_type").is_in(["reverse_split", *corporate_actions.MERGERS])
         ).height
         > 0
     )

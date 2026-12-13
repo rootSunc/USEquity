@@ -56,9 +56,9 @@ class Report:
 
 def final_session(lake: Lake, now: datetime) -> date | None:
     """The last session whose bars can be had at *now*: closed, and settled for ``SETTLE``."""
-    calendar = Lake.load(lake, "trading_calendar", columns=["date", "close_at"])
+    calendar = Lake.load(lake, "trading_calendar", columns=["trade_date", "close_at"])
     closed = calendar.filter(pl.col("close_at") + SETTLE <= now)
-    return closed["date"].max() if closed.height else None
+    return closed["trade_date"].max() if closed.height else None
 
 
 def coverage(

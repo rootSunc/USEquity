@@ -23,7 +23,7 @@ SECURITIES = DatasetSpec(
         "symbol": "VARCHAR",
         "name": "VARCHAR",
         # The reference source's type code: CS, ADRC, ETF, FUND, PFD, WARRANT, ...
-        "type": "VARCHAR",
+        "asset_type": "VARCHAR",
         # vendor; or name, where the vendor gave none and the name and ticker read as common
         # stock (usequity.datasets.securities.types).
         "type_basis": "VARCHAR",
@@ -34,7 +34,7 @@ SECURITIES = DatasetSpec(
         # Who gave the FIGIs: the reference list's vendor, or openfigi.
         "figi_source": "VARCHAR",
         "active": "BOOLEAN",
-        "delisted": "DATE",
+        "delist_date": "DATE",
         "source": "VARCHAR",
         # Whether `cik` is the issuer's, checked against SEC (usequity.datasets.securities.ciks):
         # ok, name_only, mismatch (`cik` removed), sec_ticker (SEC's list gives the listed
@@ -64,7 +64,7 @@ ATTRIBUTES = DatasetSpec(
         "running; an empty `start_date` means the start is not known (the security was "
         "trading when the lake's bars begin, or has no bars). One ticker never means two "
         "securities on one day; a ticker on a day outside every interval is not identified. "
-        "`name`, `type` and `exchange` are the ticker's current or last values from the "
+        "`name`, `asset_type` and `exchange` are the ticker's current or last values from the "
         "reference list (it keeps no history of them), empty for a ticker it no longer lists."
     ),
     columns={
@@ -73,7 +73,7 @@ ATTRIBUTES = DatasetSpec(
         "end_date": "DATE",
         "security_id": "VARCHAR",
         "name": "VARCHAR",
-        "type": "VARCHAR",
+        "asset_type": "VARCHAR",
         "exchange": "VARCHAR",
         # What ties the interval to its security: directory, name_change, figi, retired
         # or earlier_holder.

@@ -116,28 +116,28 @@ def _prior_closes(events: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFram
     interval. An event no interval covers takes the last earlier bar under its
     ticker, when no interval covers that bar either.
     """
-    closes = bars.select("symbol", "date", "close").drop_nulls().sort("symbol", "date")
+    closes = bars.select("symbol", "trade_date", "close").drop_nulls().sort("symbol", "trade_date")
     found = (
         _lookups(events, history)
         .sort("symbol", "_look")
         .join_asof(
             closes,
             left_on="_look",
-            right_on="date",
+            right_on="trade_date",
             by="symbol",
             strategy="backward",
             check_sortedness=False,
         )
         .filter(
-            pl.col("date").is_not_null()
-            & (pl.col("start_date").is_null() | (pl.col("date") >= pl.col("start_date")))
+            pl.col("trade_date").is_not_null()
+            & (pl.col("start_date").is_null() | (pl.col("trade_date") >= pl.col("start_date")))
         )
     )
-    found = attach(found, history, "date").filter(
+    found = attach(found, history, "trade_date").filter(
         pl.col("_known") | pl.col("security_id").is_null()
     )
     return (
-        found.sort("date")
+        found.sort("trade_date")
         .unique("_event", keep="last")
         .select("_event", pl.col("close").alias("prev_close"))
     )
@@ -146,7 +146,7 @@ def _prior_closes(events: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFram
 def needed_sessions(
     actions: pl.DataFrame, sessions: pl.DataFrame, history: pl.DataFrame | None = None
 ) -> pl.DataFrame:
-    """The ``symbol``, ``date`` rows of *sessions* that :func:`derive` reads for *actions*.
+    """The ``symbol``, ``trade_date`` rows of *sessions* that :func:`derive` reads for *actions*.
 
     *sessions* are the days with a close, each ticker's in date order. Derive
     given only these closes returns what it returns given them all: the last
@@ -155,14 +155,14 @@ def needed_sessions(
     Taken over every split, dividend and spin-off, a superset of the events
     derive keeps, so more is kept than read, never less.
     """
-    schema = {"symbol": pl.String, "date": pl.Date}
+    schema = {"symbol": pl.String, "trade_date": pl.Date}
     if actions.is_empty() or sessions.is_empty():
         return pl.DataFrame(schema=schema)
     if history is None:
         history = pl.DataFrame(schema=_HISTORY)
-    sessions = sessions.select("symbol", "date").sort("symbol", "date")
+    sessions = sessions.select("symbol", "trade_date").sort("symbol", "trade_date")
     keys = actions.filter(
-        pl.col("action").is_in([*SHARE_ACTIONS, "cash_dividend", "spin_off"])
+        pl.col("action_type").is_in([*SHARE_ACTIONS, "cash_dividend", "spin_off"])
     ).select("symbol", "ex_date")
     events = attach(keys.unique(), history, "ex_date").with_row_index("_event")
     looked = (
@@ -171,38 +171,41 @@ def needed_sessions(
         .unique()
         .sort("symbol", "_look")
         .join_asof(
-            sessions.with_columns(pl.col("date").alias("_at")),
+            sessions.with_columns(pl.col("trade_date").alias("_at")),
             left_on="_look",
             right_on="_at",
             by="symbol",
             strategy="backward",
             check_sortedness=False,
         )
-        .select("symbol", "date")
+        .select("symbol", "trade_date")
         .drop_nulls()
     )
     parts = [
         looked,
-        sessions.group_by("symbol").agg(pl.col("date").min()),
-        sessions.filter(pl.col("date") == pl.col("date").max()).head(1),
-        actions.filter(pl.col("action").is_in(SHARE_ACTIONS)).select(
-            "symbol", pl.col("ex_date").alias("date")
+        sessions.group_by("symbol").agg(pl.col("trade_date").min()),
+        sessions.filter(pl.col("trade_date") == pl.col("trade_date").max()).head(1),
+        actions.filter(pl.col("action_type").is_in(SHARE_ACTIONS)).select(
+            "symbol", pl.col("ex_date").alias("trade_date")
         ),
     ]
     if "new_symbol" in actions.columns:
-        spins = actions.filter(pl.col("action") == "spin_off").select(
+        spins = actions.filter(pl.col("action_type") == "spin_off").select(
             "symbol", "ex_date", "new_symbol"
         )
-        parts.append(spins.select("symbol", pl.col("ex_date").alias("date")))
+        parts.append(spins.select("symbol", pl.col("ex_date").alias("trade_date")))
         parts.append(
             spins.select(pl.col("new_symbol").alias("symbol"), "ex_date")
             .drop_nulls()
             .join(sessions, on="symbol")
             .filter(
-                (pl.col("date") >= pl.col("ex_date"))
-                & (pl.col("date") <= pl.col("ex_date") + pl.duration(days=SPIN_OFF_PRICE_DAYS))
+                (pl.col("trade_date") >= pl.col("ex_date"))
+                & (
+                    pl.col("trade_date")
+                    <= pl.col("ex_date") + pl.duration(days=SPIN_OFF_PRICE_DAYS)
+                )
             )
-            .select("symbol", "date")
+            .select("symbol", "trade_date")
         )
     return pl.concat([part.select(schema.keys()).cast(schema) for part in parts]).unique()
 
@@ -212,17 +215,17 @@ def _spin_off_values(actions: pl.DataFrame, bars: pl.DataFrame) -> pl.DataFrame:
     schema = {"symbol": pl.String, "ex_date": pl.Date, "spin_m": pl.Float64, "unpriced": pl.Boolean}
     if "new_symbol" not in actions.columns:
         return pl.DataFrame(schema=schema)
-    spins = actions.filter(pl.col("action") == "spin_off")
+    spins = actions.filter(pl.col("action_type") == "spin_off")
     if spins.is_empty():
         return pl.DataFrame(schema=schema)
-    closes = bars.select("symbol", "date", "close").drop_nulls()
+    closes = bars.select("symbol", "trade_date", "close").drop_nulls()
     new = closes.select(
-        pl.col("symbol").alias("new_symbol"), "date", pl.col("close").alias("new_close")
-    ).sort("new_symbol", "date")
+        pl.col("symbol").alias("new_symbol"), "trade_date", pl.col("close").alias("new_close")
+    ).sort("new_symbol", "trade_date")
     priced = (
         spins.select("symbol", "ex_date", "new_symbol", "new_shares")
         .join(
-            closes.rename({"date": "ex_date", "close": "ex_close"}),
+            closes.rename({"trade_date": "ex_date", "close": "ex_close"}),
             on=["symbol", "ex_date"],
             how="left",
         )
@@ -230,7 +233,7 @@ def _spin_off_values(actions: pl.DataFrame, bars: pl.DataFrame) -> pl.DataFrame:
         .join_asof(
             new,
             left_on="ex_date",
-            right_on="date",
+            right_on="trade_date",
             by="new_symbol",
             strategy="forward",
             tolerance=f"{SPIN_OFF_PRICE_DAYS}d",
@@ -258,7 +261,7 @@ def _share_steps(actions: pl.DataFrame) -> pl.DataFrame:
     }
     if "split_from" not in actions.columns:
         return pl.DataFrame(schema=schema)
-    shares = actions.filter(pl.col("action").is_in(SHARE_ACTIONS))
+    shares = actions.filter(pl.col("action_type").is_in(SHARE_ACTIONS))
     if "source" not in shares.columns:
         shares = shares.with_columns(pl.lit(None, dtype=pl.String).alias("source"))
     if "cross_check" not in shares.columns:
@@ -292,7 +295,7 @@ def _visible(m: pl.Expr) -> pl.Expr:
 def derive(
     actions: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFrame | None = None
 ) -> pl.DataFrame:
-    """The change points in *actions*, using *bars* (``symbol``, ``date``, ``close``) for prices.
+    """The change points in *actions*, using *bars* (``symbol``, ``trade_date``, ``close``) for prices.
 
     *history* is ``security_attributes``; without it every ticker is its own security.
     An event after the last session in *bars* has not happened yet and is left
@@ -302,7 +305,7 @@ def derive(
     empty = pl.DataFrame(schema=SCHEMA)
     if actions.is_empty() or bars.is_empty():
         return empty
-    actions = actions.filter(pl.col("ex_date") <= bars["date"].max())
+    actions = actions.filter(pl.col("ex_date") <= bars["trade_date"].max())
     # A factor restates stored prices; a ticker of no security with bars has none
     # to restate (mutual funds, OTC lines and preferreds pay most of the dividends).
     held = set(bars["symbol"].unique().to_list())
@@ -320,7 +323,7 @@ def derive(
     splits = _share_steps(actions)
     dividends = (
         actions.filter(
-            (pl.col("action") == "cash_dividend")
+            (pl.col("action_type") == "cash_dividend")
             & (pl.col("currency") == "USD")
             & (pl.col("cash") > 0)
         )
@@ -336,7 +339,7 @@ def derive(
         [frame.select("symbol", "ex_date") for frame in (splits, dividends, spins) if frame.height]
     )
     on_day = bars.select(
-        "symbol", pl.col("date").alias("ex_date"), pl.col("close").alias("ex_close")
+        "symbol", pl.col("trade_date").alias("ex_date"), pl.col("close").alias("ex_close")
     )
     events = attach(
         keys.unique()

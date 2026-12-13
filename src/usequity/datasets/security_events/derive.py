@@ -62,8 +62,8 @@ def derive(
     ]
     return (
         pl.concat([frame.select(list(SPEC.columns)) for frame in frames], how="vertical_relaxed")
-        .unique(["security_id", "date", "event"], keep="first", maintain_order=True)
-        .sort("date", "security_id", "event")
+        .unique(["security_id", "event_date", "event_type"], keep="first", maintain_order=True)
+        .sort("event_date", "security_id", "event_type")
     )
 
 
@@ -88,8 +88,8 @@ def _listings(regular: pl.DataFrame) -> pl.DataFrame:
     return _with_nulls(
         first.filter(pl.col("start_date").is_not_null()).select(
             "security_id",
-            pl.col("start_date").alias("date"),
-            pl.lit(LISTING).alias("event"),
+            pl.col("start_date").alias("event_date"),
+            pl.lit(LISTING).alias("event_type"),
             "symbol",
             pl.col("start_basis").alias("basis"),
         )
@@ -99,17 +99,17 @@ def _listings(regular: pl.DataFrame) -> pl.DataFrame:
 def _renames(regular: pl.DataFrame) -> pl.DataFrame:
     ordered = regular.sort("security_id", "start_date", nulls_last=False).with_columns(
         pl.col("symbol").shift(-1).over("security_id").alias("new_symbol"),
-        pl.col("start_date").shift(-1).over("security_id").alias("date"),
+        pl.col("start_date").shift(-1).over("security_id").alias("event_date"),
     )
     return _with_nulls(
         ordered.filter(
             (pl.col("status") == "renamed")
-            & pl.col("date").is_not_null()
+            & pl.col("event_date").is_not_null()
             & pl.col("new_symbol").is_not_null()
         ).select(
             "security_id",
-            "date",
-            pl.lit(RENAME).alias("event"),
+            "event_date",
+            pl.lit(RENAME).alias("event_type"),
             "symbol",
             "new_symbol",
             pl.col("basis"),
@@ -127,34 +127,40 @@ def _delistings(
 ) -> pl.DataFrame:
     gone = securities.filter(
         ~pl.col("active").fill_null(False)
-        & pl.col("delisted").is_not_null()
+        & pl.col("delist_date").is_not_null()
         & pl.col("security_id").is_in(regular["security_id"].unique().to_list())
-    ).select("security_id", "symbol", "type", "cik", pl.col("delisted").alias("date"))
+    ).select(
+        "security_id", "symbol", "asset_type", "cik", pl.col("delist_date").alias("event_date")
+    )
     if gone.is_empty():
         return _empty()
-    later = securities.filter(pl.col("cik").is_not_null() & pl.col("type").is_not_null()).select(
+    later = securities.filter(
+        pl.col("cik").is_not_null() & pl.col("asset_type").is_not_null()
+    ).select(
         "cik",
-        "type",
+        "asset_type",
         pl.col("security_id").alias("successor"),
-        pl.col("delisted").alias("_until"),
+        pl.col("delist_date").alias("_until"),
     )
     continues = (
-        gone.join(later, on=["cik", "type"])
+        gone.join(later, on=["cik", "asset_type"])
         .filter(
             (pl.col("successor") != pl.col("security_id"))
-            & (pl.col("_until").is_null() | (pl.col("_until") > pl.col("date") + CONTINUES))
+            & (pl.col("_until").is_null() | (pl.col("_until") > pl.col("event_date") + CONTINUES))
         )
         .sort("successor")
         .group_by("security_id", maintain_order=True)
         .first()
         .select("security_id", "successor")
     )
-    in_window = (pl.col("filed") >= pl.col("date") - BEFORE) & (
-        pl.col("filed") <= pl.col("date") + AFTER
+    in_window = (pl.col("filed") >= pl.col("event_date") - BEFORE) & (
+        pl.col("filed") <= pl.col("event_date") + AFTER
     )
-    window = gone.select("security_id", "cik", "date").join(filings, on="cik").filter(in_window)
+    window = (
+        gone.select("security_id", "cik", "event_date").join(filings, on="cik").filter(in_window)
+    )
     counted = (
-        gone.select("security_id", "cik", "date")
+        gone.select("security_id", "cik", "event_date")
         .join((filed if filed is not None else filings).select("cik", "filed"), on="cik")
         .filter(in_window)
         .group_by("security_id")
@@ -216,8 +222,8 @@ def _delistings(
     return _with_nulls(
         decided.select(
             "security_id",
-            "date",
-            pl.lit(DELISTING).alias("event"),
+            "event_date",
+            pl.lit(DELISTING).alias("event_type"),
             "symbol",
             "last_trade",
             "reason",
@@ -232,16 +238,16 @@ def _delistings(
 def last_bars(attributes: pl.DataFrame, bars: pl.DataFrame) -> pl.DataFrame:
     """``security_id`` and ``last_trade``: the last bar under any of its regular tickers.
 
-    *bars* has ``symbol`` and ``date``.
+    *bars* has ``symbol`` and ``trade_date``.
     """
     regular = attributes.filter(pl.col("line").is_null() | (pl.col("line") != "when_issued"))
     spans = regular.select("symbol", "start_date", "end_date", "security_id")
     return (
         bars.join(spans, on="symbol")
         .filter(
-            (pl.col("start_date").is_null() | (pl.col("date") >= pl.col("start_date")))
-            & (pl.col("end_date").is_null() | (pl.col("date") <= pl.col("end_date")))
+            (pl.col("start_date").is_null() | (pl.col("trade_date") >= pl.col("start_date")))
+            & (pl.col("end_date").is_null() | (pl.col("trade_date") <= pl.col("end_date")))
         )
         .group_by("security_id")
-        .agg(pl.col("date").max().alias("last_trade"))
+        .agg(pl.col("trade_date").max().alias("last_trade"))
     )

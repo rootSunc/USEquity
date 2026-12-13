@@ -1,0 +1,48 @@
+usequity
+usequity --root
+usequity --version
+usequity backfill
+usequity backfill --end
+usequity backfill --official-closes
+usequity backfill --replace
+usequity backfill --start
+usequity backfill --uncovered
+usequity clean
+usequity clean --dry-run
+usequity clean --keep
+usequity clean --keep-days
+usequity config
+usequity doctor
+usequity init
+usequity init --profile
+usequity load
+usequity load --adjust
+usequity load --as-of
+usequity load --columns
+usequity load --end
+usequity load --out
+usequity load --snapshot
+usequity load --start
+usequity load --symbols
+usequity load <dataset>
+usequity repair
+usequity repair --coverage-only
+usequity schedule
+usequity schedule --at
+usequity schedule <action>
+usequity sources
+usequity status
+usequity update
+usequity update --actions
+usequity update --identity
+usequity update --sec-fill
+usequity update --since
+usequity upgrade
+usequity upgrade --apply
+usequity.DEFAULT_ROOT
+usequity.REGISTRY
+usequity.ROOT_ENV
+usequity.USLake
+usequity.__version__
+usequity.lake_root
+usequity.open_lake

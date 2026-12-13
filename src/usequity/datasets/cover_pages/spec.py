@@ -23,7 +23,7 @@ SPEC = DatasetSpec(
         "accepted_at": "TIMESTAMPTZ",
         "share_class": "VARCHAR",
         # The date the count is as of; null on the empty class when only symbols are tagged.
-        "as_of": "DATE",
+        "as_of_date": "DATE",
         "shares": "DOUBLE",
         "symbols": "VARCHAR[]",
         "titles": "VARCHAR[]",
@@ -36,7 +36,7 @@ SPEC = DatasetSpec(
     sort=("cik", "filed", "accession", "share_class"),
     rules=(
         Rule("cik_is_ten_digits", "length(cik) = 10"),
-        Rule("count_has_a_date", "(shares IS NULL) = (as_of IS NULL)"),
+        Rule("count_has_a_date", "(shares IS NULL) = (as_of_date IS NULL)"),
         Rule("shares_not_negative", "shares IS NULL OR shares >= 0"),
     ),
     available="accepted_at",

@@ -56,7 +56,14 @@ def test_a_window_replays_from_saved_pages_and_reports_each_one():
         "dividends page 1: 2 rows, through 2020-11-06",
     ]
     assert found.select(
-        "ex_date", "symbol", "action", "split_to", "cash", "new_symbol", "source", "cross_check"
+        "ex_date",
+        "symbol",
+        "action_type",
+        "split_to",
+        "cash",
+        "new_symbol",
+        "source",
+        "cross_check",
     ).rows() == [
         (date(2020, 8, 31), "AAA", "split", 4.0, None, None, "alpaca", "both"),
         (date(2020, 8, 31), "AAA", "split", 4.0, None, None, "massive", "both"),

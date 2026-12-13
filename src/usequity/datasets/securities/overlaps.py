@@ -99,14 +99,14 @@ def settle(
                     "security_id": new_id,
                     "symbol": head["symbol"],
                     "name": head["name"],
-                    "type": head["type"],
+                    "asset_type": head["asset_type"],
                     "exchange": head["exchange"],
                     "cik": None,  # the CIK described the security it was split from
                     "figi": None,
                     "share_class_figi": None,
                     "figi_source": None,
                     "active": head["end_date"] is None,
-                    "delisted": head["end_date"],
+                    "delist_date": head["end_date"],
                 }
             )
         kept = [row for row in rows if not row["security_id"].startswith(SPLIT_PREFIX)]

@@ -34,6 +34,7 @@ RANKS: dict[str, int] = {
     "usequity.health": 40,
     "usequity.retention": 40,
     "usequity.upgrade": 40,
+    "usequity.shared_names": 40,
     "usequity.schedule": 40,
     # Entry points.
     "usequity": 50,

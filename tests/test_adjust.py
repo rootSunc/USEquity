@@ -37,7 +37,7 @@ def lake(tmp_path):
             "daily_bars",
             pl.DataFrame(
                 {
-                    "date": [D1, D2, D3],
+                    "trade_date": [D1, D2, D3],
                     "symbol": ["OLD", "OLD", "NEW"],
                     "close": [10.0, 10.0, 5.0],
                     "volume": [100.0, 100.0, 200.0],
@@ -78,9 +78,9 @@ def test_qfq_anchors_on_the_last_bar_of_the_read(lake):
 
 
 def test_hfq_keeps_the_first_bars_scale(lake):
-    out = lake.load("daily_bars", adjust="hfq", symbols=["NEW"], columns=["date", "close"])
+    out = lake.load("daily_bars", adjust="hfq", symbols=["NEW"], columns=["trade_date", "close"])
     assert out.columns == [
-        "date",
+        "trade_date",
         "close",
         "adj_is_exact",
         "adj_open",

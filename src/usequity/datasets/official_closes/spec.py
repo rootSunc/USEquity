@@ -17,7 +17,7 @@ SPEC = DatasetSpec(
         "took a print from after the auction. A security with neither print has no row."
     ),
     columns={
-        "date": "DATE",
+        "trade_date": "DATE",
         "symbol": "VARCHAR",
         "price": "DOUBLE",
         # official_close (an M print of the listing venue) or closing_auction (the cross).
@@ -29,10 +29,10 @@ SPEC = DatasetSpec(
         "at": "TIMESTAMPTZ",
         "source": "VARCHAR",
     },
-    key=("date", "symbol"),
-    time="date",
+    key=("trade_date", "symbol"),
+    time="trade_date",
     partition="month",
-    sort=("symbol", "date"),
+    sort=("symbol", "trade_date"),
     coverage=Coverage("session", start=date(2016, 1, 4)),
     rules=(
         Rule("price_positive", "price > 0"),

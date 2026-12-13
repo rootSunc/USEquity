@@ -48,7 +48,7 @@ def lake(tmp_path):
 def test_a_row_with_an_undeclared_flag_is_refused(lake):
     def bar(symbol, row_flags):
         return {
-            "date": date(2025, 1, 2),
+            "trade_date": date(2025, 1, 2),
             "symbol": symbol,
             "open": 10.0,
             "high": 11.0,

@@ -20,7 +20,7 @@ def _calendar(days: int = 1) -> pl.DataFrame:
     sessions = [date(2024, 1, 2) + timedelta(days=n) for n in range(days)]
     return pl.DataFrame(
         {
-            "date": sessions,
+            "trade_date": sessions,
             "open_at": [datetime.combine(d, time(14, 30), UTC) for d in sessions],
             "close_at": [datetime.combine(d, time(21), UTC) for d in sessions],
             "early_close": [False] * days,

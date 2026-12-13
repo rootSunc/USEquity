@@ -112,7 +112,7 @@ def fetch_day(
         notes.append(f"{day}: no symbols to ask for")
     try:
         bars = _fetch(fetcher, wanted, day, day).filter(
-            (pl.col("date") == day) & pl.col("symbol").is_in(wanted)
+            (pl.col("trade_date") == day) & pl.col("symbol").is_in(wanted)
         )
     except FetchError as exc:
         notes.append(f"{day}: not fetched ({exc})")

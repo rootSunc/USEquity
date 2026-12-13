@@ -111,7 +111,7 @@ def _actions():
         {
             "ex_date": [date(2020, 8, 31), date(2020, 11, 6), date(2020, 11, 6)],
             "symbol": ["A", "A", "A"],
-            "action": ["split", "cash_dividend", "cash_dividend"],
+            "action_type": ["split", "cash_dividend", "cash_dividend"],
             "seq": [0, 0, 1],
             "split_from": [1.0, None, None],
             "split_to": [4.0, None, None],
@@ -127,7 +127,12 @@ def _bars():
     return pl.DataFrame(
         {
             "symbol": ["A", "A", "A", "A"],
-            "date": [date(2020, 8, 28), date(2020, 8, 31), date(2020, 11, 5), date(2020, 11, 6)],
+            "trade_date": [
+                date(2020, 8, 28),
+                date(2020, 8, 31),
+                date(2020, 11, 5),
+                date(2020, 11, 6),
+            ],
             "close": [400.0, 100.0, 118.0, 117.0],
         }
     )
@@ -149,7 +154,7 @@ def _renamed():
         {
             "ex_date": [date(2022, 6, 9), date(2022, 6, 10), date(2024, 1, 2)],
             "symbol": ["META", "FB", "META"],
-            "action": ["cash_dividend", "cash_dividend", "split"],
+            "action_type": ["cash_dividend", "cash_dividend", "split"],
             "seq": [0, 0, 0],
             "split_from": [None, None, 1.0],
             "split_to": [None, None, 2.0],
@@ -162,7 +167,7 @@ def _renamed():
     bars = pl.DataFrame(
         {
             "symbol": ["FB", "META", "FB", "META"],
-            "date": [date(2022, 6, 8), date(2022, 6, 9), date(2022, 6, 10), date(2024, 1, 2)],
+            "trade_date": [date(2022, 6, 8), date(2022, 6, 9), date(2022, 6, 10), date(2024, 1, 2)],
             "close": [100.0, 99.0, 40.0, 50.0],
             "volume": [10.0, 10.0, 10.0, 20.0],
         }
@@ -181,7 +186,7 @@ def _adjusted(bars, factors, mode, history=HISTORY):
         SplitAdjustment(),
         mode,
         prices=BARS.prices,
-        time="date",
+        time="trade_date",
         start=None,
         end=None,
         read=lambda name, **options: tables[name],
@@ -201,7 +206,7 @@ def test_the_prior_close_is_the_securitys_across_a_rename_and_not_a_reused_ticke
 def test_adjustment_follows_the_security_through_a_rename_and_leaves_a_reused_ticker():
     actions, bars = _renamed()
     factors = derive(actions, bars, HISTORY)
-    owned = attach(bars, HISTORY, "date")
+    owned = attach(bars, HISTORY, "trade_date")
     qfq = _adjusted(owned, factors, "qfq")
     assert qfq.select(owned.columns).equals(owned)
     assert qfq["adj_close"].to_list() == pytest.approx([50.0, 49.5, 40.0, 50.0])
@@ -213,7 +218,7 @@ def test_adjustment_follows_the_security_through_a_rename_and_leaves_a_reused_ti
 
 def test_a_declared_dividend_after_the_last_session_is_left_out():
     future = _actions().with_columns(
-        pl.when(pl.col("action") == "cash_dividend")
+        pl.when(pl.col("action_type") == "cash_dividend")
         .then(pl.lit(date(2020, 11, 9)))
         .otherwise(pl.col("ex_date"))
         .alias("ex_date")
@@ -226,13 +231,13 @@ def test_a_dividend_without_a_prior_close_is_flagged_and_not_applied():
         {
             "ex_date": [date(2020, 11, 6)],
             "symbol": ["B"],
-            "action": ["cash_dividend"],
+            "action_type": ["cash_dividend"],
             "cash": [1.0],
             "currency": ["USD"],
         }
     )
     # B is held, but its first bar comes after the ex-date.
-    later = pl.DataFrame({"symbol": ["B"], "date": [date(2020, 11, 9)], "close": [10.0]})
+    later = pl.DataFrame({"symbol": ["B"], "trade_date": [date(2020, 11, 9)], "close": [10.0]})
     factors = derive(actions, pl.concat([_bars(), later], how="diagonal_relaxed"))
     assert factors["flags"].to_list() == [["missing_prior_close"]]
     assert factors["dividend_factor"].to_list() == [1.0]
@@ -243,7 +248,7 @@ def test_a_ticker_with_no_bars_gets_no_factor():
         {
             "ex_date": [date(2020, 11, 6)],
             "symbol": ["FUNDX"],
-            "action": ["cash_dividend"],
+            "action_type": ["cash_dividend"],
             "cash": [1.0],
             "currency": ["USD"],
         }
@@ -271,7 +276,7 @@ def test_numbering_counts_only_events_that_share_a_key():
             {
                 "ex_date": [date(2020, 11, 6), date(2020, 11, 6)],
                 "symbol": ["A", "A"],
-                "action": ["cash_dividend", "cash_dividend"],
+                "action_type": ["cash_dividend", "cash_dividend"],
                 "split_from": [None, None],
                 "split_to": [None, None],
                 "cash": [0.5, 0.5],
@@ -306,7 +311,7 @@ def lake(tmp_path):
 
 def test_load_adjusts_daily_bars_and_refuses_it_for_anything_else(lake):
     adjusted = lake.load(
-        "daily_bars", symbols=["A"], adjust="qfq", columns=["date", "close", "volume"]
+        "daily_bars", symbols=["A"], adjust="qfq", columns=["trade_date", "close", "volume"]
     )
     assert adjusted["close"].to_list() == pytest.approx([400.0, 100.0, 118.0, 117.0])
     assert adjusted["adj_close"].to_list() == pytest.approx([100.0, 100.0, 118.0, 117.0])
@@ -315,7 +320,7 @@ def test_load_adjusts_daily_bars_and_refuses_it_for_anything_else(lake):
         lake.load("trading_calendar", adjust="qfq")
     bare = USLake(lake.root, REGISTRY)
     with bare.write("drop") as write:
-        write.replace("adj_factors", derive(pl.DataFrame({"action": []}), _bars()))
+        write.replace("adj_factors", derive(pl.DataFrame({"action_type": []}), _bars()))
         write.commit()
     with pytest.raises(ValueError, match="no adjustment factors"):
         bare.load("daily_bars", adjust="total_return")
@@ -326,7 +331,7 @@ def test_a_spin_off_replaces_the_split_massive_restates_it_as():
         {
             "ex_date": [date(2023, 1, 4), date(2023, 1, 4), date(2021, 8, 2)],
             "symbol": ["GE", "GE", "GE"],
-            "action": ["split", "spin_off", "reverse_split"],
+            "action_type": ["split", "spin_off", "reverse_split"],
             "split_from": [1000.0, None, 8.0],
             "split_to": [1281.0, None, 1.0],
             "new_symbol": [None, "GEHC", None],
@@ -336,7 +341,7 @@ def test_a_spin_off_replaces_the_split_massive_restates_it_as():
         }
     )
     kept = number(events)
-    assert kept.select("ex_date", "action", "source").rows() == [
+    assert kept.select("ex_date", "action_type", "source").rows() == [
         (date(2021, 8, 2), "reverse_split", "massive"),
         (date(2023, 1, 4), "spin_off", "alpaca"),
     ]
@@ -347,7 +352,7 @@ def test_a_spin_off_moves_only_the_price_factor_by_the_parents_share_of_the_valu
         {
             "ex_date": [date(2023, 1, 4), date(2023, 1, 4)],
             "symbol": ["P", "Q"],
-            "action": ["spin_off", "spin_off"],
+            "action_type": ["spin_off", "spin_off"],
             "new_symbol": ["N", "GONE"],
             "new_shares": [0.5, 1.0],
             "kind": ["spin_off", "spin_off"],
@@ -357,7 +362,7 @@ def test_a_spin_off_moves_only_the_price_factor_by_the_parents_share_of_the_valu
     bars = pl.DataFrame(
         {
             "symbol": ["P", "P", "N", "Q", "Q"],
-            "date": [
+            "trade_date": [
                 date(2023, 1, 3),
                 date(2023, 1, 4),
                 date(2023, 1, 5),
@@ -428,7 +433,14 @@ def test_alpaca_actions_parse_into_the_lakes_classes():
         }
     ).encode()
     assert parse_actions(body).select(
-        "symbol", "action", "split_from", "split_to", "cash", "new_symbol", "new_shares", "kind"
+        "symbol",
+        "action_type",
+        "split_from",
+        "split_to",
+        "cash",
+        "new_symbol",
+        "new_shares",
+        "kind",
     ).rows() == [
         ("R", "reverse_split", 10.0, 1.0, None, None, None, "reverse_split"),
         ("D", "stock_dividend", 1.0, 1.05, None, None, None, "stock_dividend"),
@@ -446,7 +458,7 @@ def _shares(rows: list[tuple]) -> pl.DataFrame:
         {
             "ex_date": [row[0] for row in rows],
             "symbol": [row[1] for row in rows],
-            "action": [row[2] for row in rows],
+            "action_type": [row[2] for row in rows],
             "seq": [0] * len(rows),
             "split_from": [row[3] for row in rows],
             "split_to": [row[4] for row in rows],
@@ -471,7 +483,7 @@ def test_reconcile_pairs_the_two_sources_splits():
         ]
     )
     checked = reconcile(events)
-    assert checked.select("symbol", "source", "action", "cross_check").sort(
+    assert checked.select("symbol", "source", "action_type", "cross_check").sort(
         "symbol", "source"
     ).rows() == [
         ("A", "alpaca", "reverse_split", "alpaca_only"),
@@ -488,7 +500,7 @@ def test_reconcile_pairs_the_two_sources_splits():
     # Without Alpaca's split-family rows there is nothing to check against.
     alone = reconcile(events.filter(pl.col("source") == "massive"))
     assert alone["cross_check"].is_null().all()
-    assert "stock_dividend" not in alone["action"].to_list()
+    assert "stock_dividend" not in alone["action_type"].to_list()
 
 
 def test_merge_keeps_each_sources_rows_before_its_own_window():
@@ -522,7 +534,7 @@ def _split_prices(symbol: str, before: float, on: float) -> pl.DataFrame:
     return pl.DataFrame(
         {
             "symbol": [symbol, symbol],
-            "date": [date(2024, 4, 30), date(2024, 5, 1)],
+            "trade_date": [date(2024, 4, 30), date(2024, 5, 1)],
             "close": [before, on],
         }
     )

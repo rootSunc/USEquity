@@ -58,7 +58,7 @@ REGULAR = ("CD", "recurring")
 SCHEMA = {
     "ex_date": pl.Date,
     "symbol": pl.String,
-    "action": pl.String,
+    "action_type": pl.String,
     "seq": pl.Int32,
     "split_from": pl.Float64,
     "split_to": pl.Float64,
@@ -118,7 +118,7 @@ def refile(actions: pl.DataFrame, history: pl.DataFrame) -> tuple[pl.DataFrame, 
     stored under the right ticker is a copy of it and is dropped. Returns the
     actions, how many rows moved and how many copies were dropped.
     """
-    key = ["ex_date", "symbol", "action", "seq"]
+    key = ["ex_date", "symbol", "action_type", "seq"]
     owned = attach(actions, history, "ex_date")
     loose = owned.filter(pl.col("security_id").is_null()).drop("security_id")
     if loose.is_empty():
@@ -164,7 +164,7 @@ def _splits(page: pl.DataFrame) -> pl.DataFrame:
     return kept.select(
         "vendor_symbol",
         "ex_date",
-        action.alias("action"),
+        action.alias("action_type"),
         "split_from",
         "split_to",
         pl.lit(None, dtype=pl.Float64).alias("cash"),
@@ -189,7 +189,7 @@ def _dividends(page: pl.DataFrame) -> pl.DataFrame:
     return kept.select(
         "vendor_symbol",
         "ex_date",
-        pl.lit("cash_dividend").alias("action"),
+        pl.lit("cash_dividend").alias("action_type"),
         pl.lit(None, dtype=pl.Float64).alias("split_from"),
         pl.lit(None, dtype=pl.Float64).alias("split_to"),
         "cash",
@@ -202,7 +202,7 @@ def _dividends(page: pl.DataFrame) -> pl.DataFrame:
 
 def drop_restated_spin_offs(events: pl.DataFrame) -> pl.DataFrame:
     """*events* without the Massive splits that restate a spin-off of the same ticker."""
-    spins = events.filter(pl.col("action") == "spin_off").select(
+    spins = events.filter(pl.col("action_type") == "spin_off").select(
         "symbol", pl.col("ex_date").alias("_spun")
     )
     if spins.is_empty():
@@ -210,7 +210,7 @@ def drop_restated_spin_offs(events: pl.DataFrame) -> pl.DataFrame:
     window = SPIN_OFF_WINDOW.days
     restated = (
         events.with_row_index("_event")
-        .filter(pl.col("action") == "split", pl.col("source") != alpaca.NAME)
+        .filter(pl.col("action_type") == "split", pl.col("source") != alpaca.NAME)
         .join(spins, on="symbol")
         .filter(((pl.col("ex_date") - pl.col("_spun")).dt.total_days().abs()) <= window)
         .select("_event")
@@ -232,15 +232,15 @@ def reconcile(events: pl.DataFrame) -> pl.DataFrame:
     every row when Alpaca reports no split-family row, have none. Computed afresh from
     the rows, so it gives the same answer run again.
     """
-    family = pl.col("action").is_in(SHARE_ACTIONS)
+    family = pl.col("action_type").is_in(SHARE_ACTIONS)
     ratio = pl.col("split_to") / pl.col("split_from")
     base = (
         pl.when(family & (pl.col("source") != alpaca.NAME))
         .then(share_action(pl.col("split_from"), pl.col("split_to")))
-        .otherwise(pl.col("action"))
+        .otherwise(pl.col("action_type"))
     )
     events = events.with_columns(
-        base.alias("action"),
+        base.alias("action_type"),
         pl.when(family & pl.col("kind").is_in(SHARE_ACTIONS))
         .then(base)
         .otherwise(pl.col("kind"))
@@ -263,7 +263,7 @@ def reconcile(events: pl.DataFrame) -> pl.DataFrame:
                 pl.col("ex_date").alias("_other_date"),
                 pl.col("_ratio").alias("_other_ratio"),
                 pl.col("_alpaca").alias("_other_alpaca"),
-                pl.col("action").alias("_other_action"),
+                pl.col("action_type").alias("_other_action"),
             ),
             on="symbol",
         )
@@ -298,8 +298,8 @@ def reconcile(events: pl.DataFrame) -> pl.DataFrame:
             pl.col("_check").alias("cross_check"),
             pl.when(pl.col("_stock_dividend"))
             .then(pl.lit("stock_dividend"))
-            .otherwise(pl.col("action"))
-            .alias("action"),
+            .otherwise(pl.col("action_type"))
+            .alias("action_type"),
         )
         .with_columns(
             pl.when(pl.col("_stock_dividend") & pl.col("kind").is_in(["split", "reverse_split"]))
@@ -317,7 +317,7 @@ def number(events: pl.DataFrame) -> pl.DataFrame:
         if column not in events.columns and column != "seq":
             events = events.with_columns(pl.lit(None, dtype=dtype).alias(column))
     events = reconcile(drop_restated_spin_offs(events))
-    order = ["ex_date", "symbol", "action"]
+    order = ["ex_date", "symbol", "action_type"]
     if "action_id" in events.columns:
         order.append("action_id")
     distinct = events.unique(
@@ -325,7 +325,10 @@ def number(events: pl.DataFrame) -> pl.DataFrame:
     ).sort(order)
     return (
         distinct.with_columns(
-            pl.int_range(pl.len()).over("ex_date", "symbol", "action").cast(pl.Int32).alias("seq"),
+            pl.int_range(pl.len())
+            .over("ex_date", "symbol", "action_type")
+            .cast(pl.Int32)
+            .alias("seq"),
         )
         .select(list(SCHEMA))
         .cast(SCHEMA)  # type: ignore[arg-type]
@@ -361,7 +364,7 @@ def fetch(
         end = date.today() + timedelta(days=90)
         found = _or_empty(_gathered(fetcher, Actions(start, end)), parse_actions)
         frames.append(found.with_columns(pl.lit(alpaca.NAME).alias("source")))
-        counts = found.group_by("action").len().sort("action").rows()
+        counts = found.group_by("action_type").len().sort("action_type").rows()
         progress(
             f"Alpaca actions from {start}: "
             + (", ".join(f"{count} {action}" for action, count in counts) or "none")

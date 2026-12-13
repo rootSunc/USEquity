@@ -54,11 +54,11 @@ def _cumulative(bars: pl.DataFrame, factors: pl.DataFrame) -> pl.DataFrame:
     )
     return (
         _owned(bars)
-        .select("symbol", "date", "entity")
-        .sort("entity", "date")
+        .select("symbol", "trade_date", "entity")
+        .sort("entity", "trade_date")
         .join_asof(
             steps,
-            left_on="date",
+            left_on="trade_date",
             right_on="ex_date",
             by="entity",
             strategy="backward",
@@ -66,7 +66,7 @@ def _cumulative(bars: pl.DataFrame, factors: pl.DataFrame) -> pl.DataFrame:
         )
         .select(
             "symbol",
-            "date",
+            "trade_date",
             pl.col("factor").fill_null(1.0),
             pl.col("share_factor").fill_null(1.0),
             "entity",
@@ -86,7 +86,9 @@ class SplitAdjustment:
     ) -> pl.DataFrame:
         stored = read("adj_factors", missing_ok=True)
         if stored.is_empty():
-            return pl.DataFrame(schema={"symbol": pl.String, "date": pl.Date, "factor": pl.Float64})
+            return pl.DataFrame(
+                schema={"symbol": pl.String, "trade_date": pl.Date, "factor": pl.Float64}
+            )
         history = read("security_attributes", missing_ok=True)
         return _cumulative(bars, attach(stored, history, "ex_date"))
 

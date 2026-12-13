@@ -31,7 +31,7 @@ def _body(vendor: str, name: str) -> bytes:
 
 def test_a_saved_bars_page_parses_to_one_row_per_symbol():
     frame = parse_bars(_body("alpaca", "daily_bars_page.json"))
-    assert frame.select("date", "symbol", "close", "volume", "trades").rows() == [
+    assert frame.select("trade_date", "symbol", "close", "volume", "trades").rows() == [
         (DAY, "AAA", 11.0, 100.0, 7)
     ]
 
@@ -52,7 +52,7 @@ def test_a_session_replays_from_saved_pages_and_flags_the_disagreement():
     found = fetch_day(replay, DAY, [], stored=set(), verify=True, retry=None)
     assert found.notes == []
     assert found.expected == {"AAA", "BBB"}
-    assert found.bars.select("date", "symbol", "close", "source", "flags").rows() == [
+    assert found.bars.select("trade_date", "symbol", "close", "source", "flags").rows() == [
         (DAY, "AAA", 11.0, "alpaca", []),
         (DAY, "BBB", 11.25, "alpaca", [DIVERGENCE]),
     ]
@@ -63,15 +63,15 @@ def test_a_saved_chart_replays_bars_and_actions_from_one_request():
     start, end = date(2026, 6, 1), date(2026, 6, 3)
     body = _body("yahoo", "chart.json")
     bars, actions = parse_chart(body, "BRK.B")
-    assert bars.select("date", "close", "volume").rows() == [
+    assert bars.select("trade_date", "close", "volume").rows() == [
         (start, 20.0, 1000.0),
         (date(2026, 6, 2), 21.0, 1000.0),
         (end, 11.0, 1000.0),
     ]
-    assert actions.filter(pl.col("action") == "split").select("split_from", "split_to").rows() == [
-        (1.0, 2.0)
-    ]
-    assert actions.filter(pl.col("action") == "cash_dividend")["cash"].to_list() == [0.5]
+    assert actions.filter(pl.col("action_type") == "split").select(
+        "split_from", "split_to"
+    ).rows() == [(1.0, 2.0)]
+    assert actions.filter(pl.col("action_type") == "cash_dividend")["cash"].to_list() == [0.5]
 
     gaps = pl.DataFrame({"period": [end.isoformat()], "entity": ["BRK.B"]})
     source = YahooChart({"BRK.B": start}, end, actions=True)
@@ -81,10 +81,10 @@ def test_a_saved_chart_replays_bars_and_actions_from_one_request():
     assert gathered.failed == []
     replayed, events = split_chart(gathered.rows)
     assert (
-        replayed.select("date", "symbol", "close").rows()
-        == bars.select("date", "symbol", "close").rows()
+        replayed.select("trade_date", "symbol", "close").rows()
+        == bars.select("trade_date", "symbol", "close").rows()
     )
     assert (
-        events.select("ex_date", "action", "cash").rows()
-        == actions.select("ex_date", "action", "cash").rows()
+        events.select("ex_date", "action_type", "cash").rows()
+        == actions.select("ex_date", "action_type", "cash").rows()
     )

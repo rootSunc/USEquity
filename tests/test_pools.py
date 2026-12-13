@@ -19,11 +19,11 @@ def test_untyped_delisted_common_stock_is_typed_from_its_name():
                 "Apple Inc.",
                 None,
             ],
-            "type": [None, None, None, "CS", None],
+            "asset_type": [None, None, None, "CS", None],
         }
     )
     typed = types.infer(securities)
-    assert typed.select("type", "type_basis").rows() == [
+    assert typed.select("asset_type", "type_basis").rows() == [
         ("CS", "name"),
         (None, None),
         (None, None),
@@ -33,7 +33,7 @@ def test_untyped_delisted_common_stock_is_typed_from_its_name():
 
 
 def _market(shares_filed: date):
-    securities = pl.DataFrame({"security_id": ["A", "B", "E"], "type": ["CS", "CS", "ETF"]})
+    securities = pl.DataFrame({"security_id": ["A", "B", "E"], "asset_type": ["CS", "CS", "ETF"]})
     history = pl.DataFrame(
         {
             "symbol": ["AAA", "BBB", "BBX", "ETF"],
@@ -50,7 +50,7 @@ def _market(shares_filed: date):
     )
     bars = pl.DataFrame(
         {
-            "date": [d for d in D for _ in range(3)],
+            "trade_date": [d for d in D for _ in range(3)],
             "symbol": [s for d in D for s in ("AAA", "BBX" if d >= D[2] else "BBB", "ETF")],
             # B is worth more until its price falls on D[2]; the ETF is worth most but is no stock.
             "close": [10.0, 30.0, 1e6, 10.0, 30.0, 1e6, 10.0, 1.0, 1e6, 10.0, 1.0, 1e6],

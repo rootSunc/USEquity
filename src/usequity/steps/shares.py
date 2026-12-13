@@ -53,25 +53,33 @@ def compute(lake: Lake) -> pl.DataFrame:
         _present(
             lake,
             "securities",
-            {"security_id": pl.String, "cik": pl.String, "type": pl.String, "name": pl.String},
+            {
+                "security_id": pl.String,
+                "cik": pl.String,
+                "asset_type": pl.String,
+                "name": pl.String,
+            },
         ),
-        spans(_present(lake, "daily_bars", {"symbol": pl.String, "date": pl.Date}), history),
+        spans(_present(lake, "daily_bars", {"symbol": pl.String, "trade_date": pl.Date}), history),
     )
 
 
 def spans(bars: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
     """Each security's first and last bar, read from each ticker's first and last bar of a month."""
     ends = (
-        bars.group_by("symbol", pl.col("date").dt.truncate("1mo").alias("_month"))
-        .agg(pl.col("date").min().alias("_first"), pl.col("date").max().alias("_last"))
-        .unpivot(index=["symbol"], on=["_first", "_last"], value_name="date")
-        .select("symbol", "date")
+        bars.group_by("symbol", pl.col("trade_date").dt.truncate("1mo").alias("_month"))
+        .agg(pl.col("trade_date").min().alias("_first"), pl.col("trade_date").max().alias("_last"))
+        .unpivot(index=["symbol"], on=["_first", "_last"], value_name="trade_date")
+        .select("symbol", "trade_date")
     )
     return (
-        attach(ends, history, "date")
+        attach(ends, history, "trade_date")
         .drop_nulls("security_id")
         .group_by("security_id")
-        .agg(pl.col("date").min().alias("first_bar"), pl.col("date").max().alias("last_bar"))
+        .agg(
+            pl.col("trade_date").min().alias("first_bar"),
+            pl.col("trade_date").max().alias("last_bar"),
+        )
     )
 
 

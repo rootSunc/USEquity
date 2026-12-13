@@ -19,7 +19,7 @@ from equitylake_core.catalog import CATALOG_FILE
 from equitylake_core.holds import HoldStore
 from equitylake_core.lake import Lake
 
-from usequity import health
+from usequity import health, shared_names
 from usequity.datasets.corporate_actions import classes
 from usequity.datasets.daily_bars import closes
 from usequity.datasets.securities import attributes, rekey
@@ -42,6 +42,13 @@ def migrations(root: Path) -> tuple[core.Migration, ...]:
     root = Path(root)
     return (
         *core.format_migrations(root, REGISTRY),
+        # First of the market's own: the migrations below read the shared names.
+        core.Migration(
+            id=shared_names.MIGRATION,
+            title="Rename columns to the names both markets use; volume is a whole number",
+            run=lambda apply: shared_names.migrate(Lake(root, REGISTRY), apply=apply),
+            needed=lambda: _has_lake(root) and shared_names.owes_names(Lake(root, REGISTRY)),
+        ),
         core.Migration(
             id="run-log-table",
             title="Move logs/runs.jsonl into the run table, logs/runs.sqlite",

@@ -21,7 +21,7 @@ D1, D2 = date(2024, 1, 2), date(2024, 2, 1)
 def _bars():
     return pl.DataFrame(
         {
-            "date": [D1, D1, D2],
+            "trade_date": [D1, D1, D2],
             "symbol": ["AAA", "BBB", "AAA"],
             "open": [10.0, 5.0, 11.0],
             "high": [10.5, 5.5, 11.5],
@@ -34,7 +34,7 @@ def _bars():
 
 def _official(rows):
     return pl.DataFrame(
-        rows, schema=["date", "symbol", "price", "basis"], orient="row"
+        rows, schema=["trade_date", "symbol", "price", "basis"], orient="row"
     ).with_columns(source=pl.lit("alpaca"))
 
 

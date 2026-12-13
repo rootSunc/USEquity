@@ -39,9 +39,14 @@ def test_init_update_status_load(root, capsys, tmp_path):
     )
     assert pl.read_parquet(out).height == 21
     assert (
-        main([*arguments, "--columns", "date,early_close", "--out", str(tmp_path / "all.csv")]) == 0
+        main(
+            [*arguments, "--columns", "trade_date,early_close", "--out", str(tmp_path / "all.csv")]
+        )
+        == 0
     )
-    assert (tmp_path / "all.csv").read_text().startswith("date,early_close\n2016-01-04,false\n")
+    assert (
+        (tmp_path / "all.csv").read_text().startswith("trade_date,early_close\n2016-01-04,false\n")
+    )
 
 
 def test_a_problem_is_one_line_and_a_failing_exit(root, capsys, tmp_path):
@@ -58,7 +63,7 @@ def test_a_composite_query_uses_one_snapshot_during_a_publish(root, monkeypatch)
 
     lake = open_lake(root)
     day = date(2026, 11, 27)
-    bars = pl.DataFrame({"date": [day], "symbol": ["AAPL"], "close": [100.0]})
+    bars = pl.DataFrame({"trade_date": [day], "symbol": ["AAPL"], "close": [100.0]})
     with lake.write("first") as write:
         write.put("daily_bars", bars)
         old = write.commit().snapshot
@@ -87,15 +92,17 @@ def test_snapshot_before_a_dataset_was_created_reads_empty_rows(root):
     lake = open_lake(root)
     day = date(2026, 11, 27)
     with lake.write("bar") as write:
-        write.put("daily_bars", pl.DataFrame({"date": [day], "symbol": ["SPY"], "close": [100.0]}))
+        write.put(
+            "daily_bars", pl.DataFrame({"trade_date": [day], "symbol": ["SPY"], "close": [100.0]})
+        )
         before = write.commit().snapshot
     with lake.write("calendar-and-close") as write:
-        write.put("trading_calendar", pl.DataFrame({"date": [day]}))
+        write.put("trading_calendar", pl.DataFrame({"trade_date": [day]}))
         write.put(
             "official_closes",
             pl.DataFrame(
                 {
-                    "date": [day],
+                    "trade_date": [day],
                     "symbol": ["SPY"],
                     "price": [101.0],
                     "basis": ["official_close"],
@@ -107,8 +114,8 @@ def test_snapshot_before_a_dataset_was_created_reads_empty_rows(root):
     assert lake.load("daily_bars", snapshot=before)["close"].to_list() == [100.0]
     old_closes = lake.load("official_closes", snapshot=before, columns=["price"])
     assert old_closes.is_empty() and old_closes.schema["price"] == pl.Float64
-    old_calendar = lake.load("trading_calendar", snapshot=before, columns=["date"])
-    assert old_calendar.is_empty() and old_calendar.schema == {"date": pl.Date}
+    old_calendar = lake.load("trading_calendar", snapshot=before, columns=["trade_date"])
+    assert old_calendar.is_empty() and old_calendar.schema == {"trade_date": pl.Date}
 
 
 def test_the_root_comes_from_the_argument_then_the_environment(root, monkeypatch):

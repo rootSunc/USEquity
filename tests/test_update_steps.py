@@ -30,7 +30,7 @@ def lake(tmp_path):
         {
             "ex_date": [date(2026, 11, 2)],
             "symbol": ["AAA"],
-            "action": ["cash_dividend"],
+            "action_type": ["cash_dividend"],
             "seq": [0],
             "cash": [0.5],
             "currency": ["USD"],
@@ -139,7 +139,7 @@ def test_a_dividend_declared_years_ahead_does_not_move_the_refresh_window(lake):
         {
             "ex_date": [date(2030, 12, 13)],
             "symbol": ["AAA"],
-            "action": ["cash_dividend"],
+            "action_type": ["cash_dividend"],
             "seq": [0],
             "cash": [0.1],
             "currency": ["USD"],
@@ -176,7 +176,7 @@ def test_an_update_rebuilds_factors_after_a_previous_bar_write(lake):
             pl.DataFrame(
                 {
                     "symbol": ["AAA", "AAA"],
-                    "date": [date(2026, 10, 30), date(2026, 11, 2)],
+                    "trade_date": [date(2026, 10, 30), date(2026, 11, 2)],
                     "close": [10.0, 9.5],
                 }
             ),

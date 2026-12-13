@@ -76,7 +76,7 @@ def test_a_package_gives_one_row_per_filing_and_class(tmp_path):
         ("0001652044", "ClassOfStock=CommonClassB", 864000000.0, []),
     ]
     first = rows.row(0, named=True)
-    assert first["as_of"] == date(2024, 10, 25) and first["form"] == "10-Q"
+    assert first["as_of_date"] == date(2024, 10, 25) and first["form"] == "10-Q"
     # Accepted at 16:05 in New York.
     assert first["accepted_at"] == datetime(2024, 10, 29, 20, 5, tzinfo=UTC)
     assert rows["package"].unique().to_list() == ["2024_10"]
@@ -123,7 +123,7 @@ SECURITIES = pl.DataFrame(
     {
         "security_id": [row[1] for row in LISTED],
         "cik": [row[2] for row in LISTED],
-        "type": ["ETF" if row[0] == "OTHER" else "CS" for row in LISTED],
+        "asset_type": ["ETF" if row[0] == "OTHER" else "CS" for row in LISTED],
         "name": [row[3] for row in LISTED],
     }
 )

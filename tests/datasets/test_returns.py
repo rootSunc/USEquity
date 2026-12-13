@@ -35,8 +35,8 @@ FACTORS_SCHEMA = {
 NO_EVENTS = pl.DataFrame(
     schema={
         "security_id": pl.String,
-        "date": pl.Date,
-        "event": pl.String,
+        "event_date": pl.Date,
+        "event_type": pl.String,
         "symbol": pl.String,
         "last_trade": pl.Date,
         "reason": pl.String,
@@ -47,7 +47,7 @@ NO_ACTIONS = pl.DataFrame(
     schema={
         "ex_date": pl.Date,
         "symbol": pl.String,
-        "action": pl.String,
+        "action_type": pl.String,
         "seq": pl.Int32,
         "cash": pl.Float64,
         "new_symbol": pl.String,
@@ -56,12 +56,12 @@ NO_ACTIONS = pl.DataFrame(
 )
 NO_FILINGS = pl.DataFrame(schema={"cik": pl.String, "form": pl.String, "filed": pl.Date})
 TYPES = pl.DataFrame(
-    {"security_id": ["S1", "ST", "SA", "SF", "SB"], "type": ["CS", "CS", "CS", "ETF", "CS"]}
+    {"security_id": ["S1", "ST", "SA", "SF", "SB"], "asset_type": ["CS", "CS", "CS", "ETF", "CS"]}
 )
 
 
 def _bars(rows: list[tuple]) -> pl.DataFrame:
-    return pl.DataFrame(rows, schema=["symbol", "date", "close"], orient="row")
+    return pl.DataFrame(rows, schema=["symbol", "trade_date", "close"], orient="row")
 
 
 def _factors(rows: list[tuple]) -> pl.DataFrame:
@@ -172,7 +172,7 @@ def test_delisting_returns_take_the_first_value_that_applies():
         [(D[3], "T", "worthless", None, None, None), (D[2], "T", "cash_merger", 21.0, None, None)]
     )
     paid = derive(bars, _factors([]), history, events, cash, NO_FILINGS, TYPES)
-    assert paid.filter(pl.col("symbol") == "T", pl.col("date") == D[1]).select(
+    assert paid.filter(pl.col("symbol") == "T", pl.col("trade_date") == D[1]).select(
         "delisting_basis", "delisting_return"
     ).rows() == [("cash_merger", pytest.approx(0.05))]
 
@@ -209,8 +209,8 @@ def test_the_step_writes_returns_once_per_change_of_its_inputs(lake):
     report = Report()
     rederive(lake, report)
     assert len(report.commits) == 1
-    stored = lake.load("returns").sort("date")
-    assert stored.select("date", "ret", "flags").rows() == [
+    stored = lake.load("returns").sort("trade_date")
+    assert stored.select("trade_date", "ret", "flags").rows() == [
         (D[0], None, []),
         (D[1], -0.5, ["delisting_return_missing"]),
     ]
@@ -227,7 +227,7 @@ def test_a_return_after_a_long_run_without_trades_is_empty_and_flagged():
     # A trade, STALE_BARS repeats of its price with no volume, then a new listing at 30.
     closes = [0.5] * (STALE_BARS + 1) + [30.0, 31.0]
     volumes = [100.0] + [0.0] * STALE_BARS + [500.0, 400.0]
-    bars = pl.DataFrame({"symbol": "T", "date": days, "close": closes, "volume": volumes})
+    bars = pl.DataFrame({"symbol": "T", "trade_date": days, "close": closes, "volume": volumes})
     found = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, NO_FILINGS, TYPES)
     jump, after = found.row(-2, named=True), found.row(-1, named=True)
     assert (jump["ret"], jump["retx"], jump["prev_date"]) == (None, None, days[-3])
@@ -235,7 +235,7 @@ def test_a_return_after_a_long_run_without_trades_is_empty_and_flagged():
     assert after["ret"] == pytest.approx(31 / 30 - 1) and after["flags"] == []
     # One bar fewer without a trade keeps the return.
     short = derive(
-        bars.filter(pl.col("date") != days[1]),
+        bars.filter(pl.col("trade_date") != days[1]),
         _factors([]),
         HISTORY,
         NO_EVENTS,

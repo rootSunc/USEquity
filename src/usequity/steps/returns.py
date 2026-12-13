@@ -30,7 +30,7 @@ def compute(lake: Lake) -> pl.DataFrame:
     """``returns`` from what the lake stores now."""
     events = _load(lake, "security_events")
     ciks = (
-        events.filter(pl.col("event") == "delisting")["cik"].drop_nulls().unique().to_list()
+        events.filter(pl.col("event_type") == "delisting")["cik"].drop_nulls().unique().to_list()
         if events.height
         else []
     )
@@ -41,13 +41,13 @@ def compute(lake: Lake) -> pl.DataFrame:
         where=pl.col("cik").is_in(ciks) & (pl.col("form") == "425"),
     )
     return returns.derive(
-        Lake.load(lake, "daily_bars", columns=["symbol", "date", "close", "volume"]),
+        Lake.load(lake, "daily_bars", columns=["symbol", "trade_date", "close", "volume"]),
         _load(lake, "adj_factors"),
         Lake.load(lake, "security_attributes"),
         events,
-        _load(lake, "corporate_actions", where=pl.col("action").is_in(_TERMINAL)),
+        _load(lake, "corporate_actions", where=pl.col("action_type").is_in(_TERMINAL)),
         filings,
-        Lake.load(lake, "securities", columns=["security_id", "type"]),
+        Lake.load(lake, "securities", columns=["security_id", "asset_type"]),
     )
 
 

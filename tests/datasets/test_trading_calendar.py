@@ -26,12 +26,12 @@ def lake(tmp_path):
 def test_the_rows_reach_from_2016_to_the_end_of_next_year():
     frame = derive(date(2026, 11, 15))
     assert frame.columns == list(trading_calendar.SPEC.columns)
-    assert frame["date"].min() == date(2016, 1, 4)
-    assert frame["date"].max() == date(2027, 12, 31)
-    assert frame["date"].is_unique().all()
-    assert frame.filter(pl.col("date").dt.year() == 2024).height == 252
-    assert frame.filter(pl.col("early_close") & (pl.col("date").dt.year() == 2024))[
-        "date"
+    assert frame["trade_date"].min() == date(2016, 1, 4)
+    assert frame["trade_date"].max() == date(2027, 12, 31)
+    assert frame["trade_date"].is_unique().all()
+    assert frame.filter(pl.col("trade_date").dt.year() == 2024).height == 252
+    assert frame.filter(pl.col("early_close") & (pl.col("trade_date").dt.year() == 2024))[
+        "trade_date"
     ].to_list() == [
         date(2024, 7, 3),
         date(2024, 11, 29),
@@ -50,7 +50,7 @@ def test_an_update_publishes_the_calendar_once(lake):
     assert update(lake, now=_at(2026, 11, 16)).commits == []
     assert lake.snapshot() == first[0].snapshot
     stored = lake.load("trading_calendar", start="2026-11-23", end="2026-11-30")
-    assert stored.select("date", "early_close").rows() == [
+    assert stored.select("trade_date", "early_close").rows() == [
         (date(2026, 11, 23), False),
         (date(2026, 11, 24), False),
         (date(2026, 11, 25), False),
@@ -63,4 +63,4 @@ def test_an_update_publishes_the_calendar_once(lake):
 def test_a_new_year_extends_the_calendar(lake):
     update(lake, now=_at(2026, 12, 31))
     assert len(update(lake, now=_at(2027, 1, 4)).commits) == 1
-    assert lake.load("trading_calendar")["date"].max() == date(2028, 12, 29)
+    assert lake.load("trading_calendar")["trade_date"].max() == date(2028, 12, 29)

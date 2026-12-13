@@ -70,12 +70,12 @@ def keys(securities: pl.DataFrame, attributes: pl.DataFrame) -> dict[str, str]:
         .first()
         .select("security_id", first="symbol", start="start_date")
     )
-    frame = minted.select("security_id", "type", "exchange", "symbol", "delisted").join(
+    frame = minted.select("security_id", "asset_type", "exchange", "symbol", "delist_date").join(
         first, on="security_id", how="left"
     )
     rows = sorted(
         frame.iter_rows(named=True),
-        key=lambda row: (row["symbol"] or "", row["delisted"] or _FAR, row["security_id"]),
+        key=lambda row: (row["symbol"] or "", row["delist_date"] or _FAR, row["security_id"]),
     )
 
     def base(row: dict) -> tuple:
@@ -84,8 +84,8 @@ def keys(securities: pl.DataFrame, attributes: pl.DataFrame) -> dict[str, str]:
 
     widen = (
         lambda row: base(row),
-        lambda row: (*base(row), row["type"], row["exchange"]),
-        lambda row: (*base(row), row["type"], row["exchange"], row["symbol"]),
+        lambda row: (*base(row), row["asset_type"], row["exchange"]),
+        lambda row: (*base(row), row["asset_type"], row["exchange"], row["symbol"]),
     )
     found: dict[str, str] = {}
     pending = rows

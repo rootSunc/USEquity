@@ -11,7 +11,7 @@ from usequity.datasets.adj_factors import needed_sessions
 def closes(
     lake: Lake, actions: pl.DataFrame | None = None, history: pl.DataFrame | None = None
 ) -> pl.DataFrame:
-    """Every stored session's close for pricing dividends: ``symbol``, ``date``, ``close``.
+    """Every stored session's close for pricing dividends: ``symbol``, ``trade_date``, ``close``.
 
     A bar's ``close`` is already the official close where one is known
     (:mod:`usequity.datasets.daily_bars.closes`). Given the *actions* to derive
@@ -20,16 +20,19 @@ def closes(
     and the whole price history (27 million rows in 2026) is never held at once.
     """
     if actions is None:
-        return Lake.load(lake, "daily_bars", columns=["symbol", "date", "close"])
-    priced = Lake.load(lake, "daily_bars", columns=["symbol", "date"], where=_HAS_CLOSE)
+        return Lake.load(lake, "daily_bars", columns=["symbol", "trade_date", "close"])
+    priced = Lake.load(lake, "daily_bars", columns=["symbol", "trade_date"], where=_HAS_CLOSE)
     wanted = needed_sessions(actions, priced, history)
     del priced
     keys = wanted.select(_KEY.alias("_key"))["_key"]
     return Lake.load(
-        lake, "daily_bars", columns=["symbol", "date", "close"], where=_KEY.is_in(keys.implode())
+        lake,
+        "daily_bars",
+        columns=["symbol", "trade_date", "close"],
+        where=_KEY.is_in(keys.implode()),
     )
 
 
 _HAS_CLOSE = pl.col("close").is_not_null()
 #: One string per ticker and day, to pick rows by while they are read.
-_KEY = pl.concat_str([pl.col("symbol"), pl.col("date").cast(pl.String)], separator="|")
+_KEY = pl.concat_str([pl.col("symbol"), pl.col("trade_date").cast(pl.String)], separator="|")

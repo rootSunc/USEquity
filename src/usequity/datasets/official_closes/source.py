@@ -47,7 +47,7 @@ LISTING_VENUES = {
 }
 
 SCHEMA = {
-    "date": pl.Date,
+    "trade_date": pl.Date,
     "symbol": pl.String,
     "price": pl.Float64,
     "basis": pl.String,
@@ -104,7 +104,9 @@ def select(prints: pl.DataFrame, listing: dict[str, str | None], day: date) -> p
             ),
         ]
     )
-    return chosen.with_columns(date=pl.lit(day)).select(list(SCHEMA)).cast(SCHEMA).sort("symbol")
+    return (
+        chosen.with_columns(trade_date=pl.lit(day)).select(list(SCHEMA)).cast(SCHEMA).sort("symbol")
+    )
 
 
 def _gaps(period: str, entities: Sequence[str]) -> pl.DataFrame:

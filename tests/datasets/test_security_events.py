@@ -31,10 +31,10 @@ def _securities(rows):
         schema={
             "security_id": pl.String,
             "symbol": pl.String,
-            "type": pl.String,
+            "asset_type": pl.String,
             "cik": pl.String,
             "active": pl.Boolean,
-            "delisted": pl.Date,
+            "delist_date": pl.Date,
         },
         orient="row",
     )
@@ -142,18 +142,18 @@ def test_events_list_listings_renames_and_delisting_reasons():
     bars = pl.DataFrame(
         {
             "symbol": ["NEWCO", "NEWCO", "NEWCOw"],
-            "date": [D(2023, 4, 28), D(2019, 3, 1), D(2019, 2, 28)],
+            "trade_date": [D(2023, 4, 28), D(2019, 3, 1), D(2019, 2, 28)],
         }
     )
     events = derive(attributes, securities, filings, issuers, last_bars(attributes, bars))
-    rows = {(row["security_id"], row["event"]): row for row in events.iter_rows(named=True)}
-    assert rows[("S1", "rename")]["date"] == D(2022, 6, 9)
+    rows = {(row["security_id"], row["event_type"]): row for row in events.iter_rows(named=True)}
+    assert rows[("S1", "rename")]["event_date"] == D(2022, 6, 9)
     assert (rows[("S1", "rename")]["symbol"], rows[("S1", "rename")]["new_symbol"]) == (
         "FB",
         "META",
     )
     assert ("S1", "listing") not in rows  # its start is not known
-    assert (rows[("S2", "listing")]["date"], rows[("S2", "listing")]["basis"]) == (
+    assert (rows[("S2", "listing")]["event_date"], rows[("S2", "listing")]["basis"]) == (
         D(2019, 3, 1),
         "first_bar",
     )

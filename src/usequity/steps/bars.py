@@ -26,7 +26,9 @@ def _sessions_due(lake: Lake, since: date, now: datetime) -> list[date]:
     """Sessions from *since* on whose close is far enough behind *now* to be asked about."""
     calendar = lake.load("trading_calendar", start=since, end=now.date() + timedelta(days=1))
     return [
-        row["date"] for row in calendar.iter_rows(named=True) if row["close_at"] + SETTLE <= now
+        row["trade_date"]
+        for row in calendar.iter_rows(named=True)
+        if row["close_at"] + SETTLE <= now
     ]
 
 
@@ -57,7 +59,7 @@ def fetch_sessions(
             "daily_bars",
             start=min(target) - LOOKBACK,
             end=max(target),
-            columns=["date", "symbol"],
+            columns=["trade_date", "symbol"],
         )
     )
     for day in target:
@@ -164,7 +166,9 @@ def backfill(
         if not sessions:
             continue
         have = set(
-            Lake.load(lake, "daily_bars", start=first, end=final, columns=["date"])["date"].unique()
+            Lake.load(lake, "daily_bars", start=first, end=final, columns=["trade_date"])[
+                "trade_date"
+            ].unique()
         )
         target = [day for day in sessions if (day in have) is uncovered]
         if not target:
@@ -185,17 +189,21 @@ def backfill(
                 report.missing.extend(target)
             progress(report.notes[-1])
             continue
-        bars = bars.filter(pl.col("date").is_in(target))
+        bars = bars.filter(pl.col("trade_date").is_in(target))
         if uncovered and not bars.is_empty():
             unassigned = [
                 part.filter(pl.col("symbol").is_in(sorted(out_of_interval[day])))
-                for (day,), part in bars.group_by("date")
+                for (day,), part in bars.group_by("trade_date")
             ]
             existing = Lake.load(
-                lake, "daily_bars", start=target[0], end=target[-1], columns=["date", "symbol"]
+                lake,
+                "daily_bars",
+                start=target[0],
+                end=target[-1],
+                columns=["trade_date", "symbol"],
             )
-            bars = pl.concat(unassigned).join(existing, on=["date", "symbol"], how="anti")
-        got = set(bars["date"].unique())
+            bars = pl.concat(unassigned).join(existing, on=["trade_date", "symbol"], how="anti")
+        got = set(bars["trade_date"].unique())
         if not uncovered:
             report.missing.extend(day for day in target if day not in got)
         if not bars.is_empty():
@@ -232,9 +240,11 @@ def fetch_official_closes(
     in, so a long backfill can stop and be run again.
     """
     calendar = Lake.load(lake, "trading_calendar", start=start, end=end)
-    bars = Lake.load(lake, "daily_bars", start=start, end=end, columns=["date", "symbol"])
+    bars = Lake.load(lake, "daily_bars", start=start, end=end, columns=["trade_date", "symbol"])
     have = set(
-        Lake.load(lake, "official_closes", start=start, end=end, columns=["date"])["date"]
+        Lake.load(lake, "official_closes", start=start, end=end, columns=["trade_date"])[
+            "trade_date"
+        ]
         .unique()
         .to_list()
     )
@@ -246,12 +256,12 @@ def fetch_official_closes(
     have |= {date.fromisoformat(period) for period in empty_days}
     partial = {date.fromisoformat(period) for period in partial_days}
     have -= partial
-    owed = sorted(set(bars["date"].unique().to_list()) - have, reverse=True)
+    owed = sorted(set(bars["trade_date"].unique().to_list()) - have, reverse=True)
     if not owed:
         return 0
     history = Lake.load(lake, "security_attributes")
     known = Lake.load(lake, "securities")
-    close_at = dict(calendar.select("date", "close_at").iter_rows())
+    close_at = dict(calendar.select("trade_date", "close_at").iter_rows())
     symbols_by_day = bar_coverage.symbols_by_day(bars)
     done = 0
     for month in sorted({day.replace(day=1) for day in owed}, reverse=True):

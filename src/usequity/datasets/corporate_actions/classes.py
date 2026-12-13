@@ -36,9 +36,12 @@ def owes_classes(lake: Lake) -> bool:
     with lake.catalog() as catalog:
         if not catalog.has_table(SPEC.name):
             return False
+        # Before the shared column names the column was ``action``.
+        stored = catalog.column_types(SPEC.name)
+        action = "action_type" if "action_type" in stored else "action"
         old = catalog.execute(
-            f"SELECT count(*) FROM {SPEC.name} WHERE action IN ('split', 'dividend') "
-            "AND (action = 'dividend' OR split_to < split_from)"
+            f"SELECT count(*) FROM {SPEC.name} WHERE {action} IN ('split', 'dividend') "
+            f"AND ({action} = 'dividend' OR split_to < split_from)"
         ).fetchone()
         factors = (
             catalog.column_types(adj_factors.SPEC.name)
@@ -50,22 +53,22 @@ def owes_classes(lake: Lake) -> bool:
 
 def relabel(actions: pl.DataFrame) -> pl.DataFrame:
     """*actions* under the new class names, numbered again."""
-    is_split = pl.col("action") == "split"
+    is_split = pl.col("action_type") == "split"
     named = share_action(pl.col("split_from"), pl.col("split_to"))
     return number(
         actions.drop("seq").with_columns(
-            pl.when(pl.col("action") == "dividend")
+            pl.when(pl.col("action_type") == "dividend")
             .then(dividend_kind(pl.col("kind")))
             .when(is_split & (pl.col("kind") == "split"))
             .then(named)
             .otherwise(pl.col("kind"))
             .alias("kind"),
-            pl.when(pl.col("action") == "dividend")
+            pl.when(pl.col("action_type") == "dividend")
             .then(pl.lit("cash_dividend"))
             .when(is_split)
             .then(named)
-            .otherwise(pl.col("action"))
-            .alias("action"),
+            .otherwise(pl.col("action_type"))
+            .alias("action_type"),
         )
     )
 
@@ -88,12 +91,12 @@ def migrate(lake: Lake, *, apply: bool) -> dict[str, int]:
     factors = adj_factors.derive(relabelled, closes(lake, relabelled, history), history)
     report = {
         "affected": relabelled.height,
-        "reverse_splits": relabelled.filter(pl.col("action") == "reverse_split").height,
+        "reverse_splits": relabelled.filter(pl.col("action_type") == "reverse_split").height,
         "factor_rows_before": before,
         "factor_rows_after": factors.height,
     }
     for kind, count in (
-        relabelled.filter(pl.col("action") == "cash_dividend").group_by("kind").len().rows()
+        relabelled.filter(pl.col("action_type") == "cash_dividend").group_by("kind").len().rows()
     ):
         report[f"cash_dividend:{kind}"] = count
     if apply:

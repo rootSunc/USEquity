@@ -283,7 +283,7 @@ class Edgar:
         policy = Policy("sec", headers={"User-Agent": "test app test@example.com"})
         return Fetcher(
             {"sec": policy},
-            archive=RawArchive(root / "raw"),
+            archive=RawArchive(root),
             transport=self.transport,
             sleep=lambda seconds: None,
         )
@@ -338,7 +338,7 @@ def test_a_fill_then_a_day_brings_everything_up_to_date(lake, monkeypatch):
     facts = lake.load("financial_facts")
     assert "A-Q4" in facts["accession"].to_list()
     # Per-issuer answers are not archived; the index and the ticker list are.
-    kept = {entry["key"] for entry in RawArchive(lake.root / "raw").entries("sec")}
+    kept = {entry["key"] for entry in RawArchive(lake.root).entries("sec")}
     assert "company_tickers_exchange" in kept and "form-index/20251103" in kept
     assert not [key for key in kept if key.startswith(("submissions/", "companyfacts/"))]
     q = lake.load("fundamentals", symbols=["AAPL"]).filter(

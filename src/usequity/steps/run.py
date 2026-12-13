@@ -48,7 +48,7 @@ def fetcher_for(lake: Lake) -> Fetcher | None:
     policies = access.policies(lake.root)
     if not policies:
         return None
-    return Fetcher(policies, archive=RawArchive(lake.root / "raw"), pacing=config.pacing_path())
+    return Fetcher(policies, archive=RawArchive(lake.root), pacing=config.pacing_path())
 
 
 def roles_for(fetcher: Fetcher | None) -> list[Assignment]:
@@ -342,9 +342,9 @@ def _fetch_watchlist(
         lake,
         "daily_bars",
         where=pl.col("symbol").is_in(symbols),
-        columns=["symbol", "date", "flags"],
+        columns=["symbol", "trade_date", "flags"],
     )
-    last = dict(stored.group_by("symbol").agg(pl.col("date").max()).iter_rows())
+    last = dict(stored.group_by("symbol").agg(pl.col("trade_date").max()).iter_rows())
     redo = set(stored.filter(pl.col("flags").list.contains(GUESSED))["symbol"].unique().to_list())
     asks = {
         symbol: (
@@ -548,7 +548,7 @@ def replace_sources(
 def _check_yahoo_replacement(
     lake: Lake, staged: Lake, base: int, start: date, end: date | None, report: Report
 ) -> None:
-    keys = ["date", "symbol"]
+    keys = ["trade_date", "symbol"]
     new = Lake.load(staged, "daily_bars", columns=keys)
     if new.is_empty():
         report.failures.append("Yahoo returned no bars for the configured watchlist")
@@ -590,7 +590,7 @@ def _publish_sources(
         prices = (
             closes(lake, actions, history)
             if bars is None
-            else bars.select("symbol", "date", "close")
+            else bars.select("symbol", "trade_date", "close")
         )
         factors = adj_factors.derive(actions, prices, history)
         with lake.write(f"replace-{moment:%Y%m%d}") as write:

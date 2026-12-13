@@ -14,7 +14,7 @@ def _securities(rows: list[tuple]) -> pl.DataFrame:
             {
                 "security_id": row[0],
                 "symbol": row[1],
-                "type": row[2],
+                "asset_type": row[2],
                 "cik": row[3],
                 "name": row[4] if len(row) > 4 else None,
                 "active": True,
@@ -160,7 +160,7 @@ def test_a_jump_after_a_bankruptcy_cuts_the_old_stock_off():
     bars = pl.DataFrame(
         {
             "symbol": ["GPOR", "GPOR", "DCTH", "DCTH", "RS", "RS"],
-            "date": [date(2021, 5, 17), date(2021, 5, 18), date(2020, 4, 30), date(2020, 5, 1),
+            "trade_date": [date(2021, 5, 17), date(2021, 5, 18), date(2020, 4, 30), date(2020, 5, 1),
                      date(2020, 1, 2), date(2020, 1, 3)],
             "close": [0.10, 52.0, 0.20, 15.0, 1.0, 20.0],
         }
@@ -169,7 +169,7 @@ def test_a_jump_after_a_bankruptcy_cuts_the_old_stock_off():
         {
             "symbol": ["RS"],
             "ex_date": [date(2020, 1, 3)],
-            "action": ["reverse_split"],
+            "action_type": ["reverse_split"],
             "split_from": [20.0],
             "split_to": [1.0],
         }
@@ -186,7 +186,7 @@ def test_a_jump_after_a_bankruptcy_cuts_the_old_stock_off():
     assert candidates.filter(pl.col("symbol") == "RS")["explained"].to_list() == [True]
     found = breaks.find(attributes, securities, candidates, filings)
     # DCTH registered, but it reported before: moving up from the OTC market, not a new stock.
-    assert found.select("symbol", "date", "reason").rows() == [
+    assert found.select("symbol", "trade_date", "reason").rows() == [
         ("GPOR", date(2021, 5, 18), "bankruptcy")
     ]
     cut, kept = breaks.cut(attributes, securities, found)
@@ -197,4 +197,8 @@ def test_a_jump_after_a_bankruptcy_cuts_the_old_stock_off():
         (date(2021, 5, 18), None, "S1", "listed"),
     ]
     row = kept.filter(pl.col("security_id") == old).row(0, named=True)
-    assert (row["cik"], row["active"], row["delisted"]) == ("0000874499", False, date(2021, 5, 17))
+    assert (row["cik"], row["active"], row["delist_date"]) == (
+        "0000874499",
+        False,
+        date(2021, 5, 17),
+    )

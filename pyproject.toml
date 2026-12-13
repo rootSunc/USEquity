@@ -35,7 +35,7 @@ dev = [
 # is developed in (its src/equitylake_core directory). The commit is not pushed yet,
 # so it comes from the local checkout; drop this once the release is published.
 [tool.uv.sources]
-equitylake-core = { git = "https://github.com/rootSunc/CNEquity", rev = "176891a4039d2b43973f6d28d9497859ae76a261", subdirectory = "src/equitylake_core" }
+equitylake-core = { git = "https://github.com/rootSunc/CNEquity", rev = "3f708e237f61423a4674afb05c1030c76d06dd9c", subdirectory = "src/equitylake_core" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/usequity"]

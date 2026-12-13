@@ -52,7 +52,7 @@ from usequity.datasets.returns.spec import (
 from usequity.intervals import attach
 
 SCHEMA = {
-    "date": pl.Date,
+    "trade_date": pl.Date,
     "symbol": pl.String,
     "prev_date": pl.Date,
     "ret": pl.Float64,
@@ -84,22 +84,24 @@ def _owned(frame: pl.DataFrame, history: pl.DataFrame, time: str) -> pl.DataFram
 
 
 def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
-    """``date``, ``symbol``, ``security_id``, ``close``, ``prev_date``, ``ret``, ``retx``.
+    """``trade_date``, ``symbol``, ``security_id``, ``close``, ``prev_date``, ``ret``, ``retx``.
 
-    *bars* has ``symbol``, ``date``, ``close`` and may have ``volume``; *factors* is
+    *bars* has ``symbol``, ``trade_date``, ``close`` and may have ``volume``; *factors* is
     ``adj_factors``. ``_stale`` is set where :data:`STALE_BARS` or more bars without a trade
     come right before the bar.
     """
     volume = pl.col("volume").fill_null(0) > 0 if "volume" in bars.columns else pl.lit(True)
-    owned = _owned(bars.select("symbol", "date", "close", volume.alias("_traded")), history, "date")
+    owned = _owned(
+        bars.select("symbol", "trade_date", "close", volume.alias("_traded")), history, "trade_date"
+    )
     traded = pl.col("_traded")
     run = traded.cast(pl.Int32).cum_sum().over("_entity")
     idle = (~traded).cast(pl.Int32).cum_sum().over("_entity", run)
     days = (
-        owned.group_by("_entity", "date")
+        owned.group_by("_entity", "trade_date")
         .agg(traded.any())
-        .sort("_entity", "date")
-        .with_columns(pl.col("date").shift(1).over("_entity").alias("prev_date"))
+        .sort("_entity", "trade_date")
+        .with_columns(pl.col("trade_date").shift(1).over("_entity").alias("prev_date"))
         .with_columns(run.alias("_run"))
         .with_columns(idle.alias("_idle"))
         .with_columns(
@@ -109,26 +111,26 @@ def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> p
     )
     earlier = owned.select(
         "_entity",
-        pl.col("date").alias("prev_date"),
+        pl.col("trade_date").alias("prev_date"),
         pl.col("symbol").alias("_prev_symbol"),
         pl.col("close").alias("_prev_close"),
     )
     rows = (
         owned.with_row_index("_row")
-        .join(days, on=["_entity", "date"], how="left")
+        .join(days, on=["_entity", "trade_date"], how="left")
         .join(earlier, on=["_entity", "prev_date"], how="left")
         .sort("_row", pl.col("_prev_symbol") != pl.col("symbol"), "_prev_symbol", nulls_last=True)
         .unique("_row", keep="first", maintain_order=True)
     )
-    due = _due(factors, days.select("_entity", "date"), history)
-    rows = rows.join(due, on=["_entity", "date"], how="left").with_columns(
+    due = _due(factors, days.select("_entity", "trade_date"), history)
+    rows = rows.join(due, on=["_entity", "trade_date"], how="left").with_columns(
         pl.col("_pf").fill_null(1.0), pl.col("_sf").fill_null(1.0), pl.col("_df").fill_null(1.0)
     )
     prev = pl.col("_prev_close")
     priced = prev.is_not_null() & (prev > 0)
     fresh = priced & ~pl.col("_stale")
     return rows.select(
-        "date",
+        "trade_date",
         "symbol",
         "security_id",
         "close",
@@ -141,10 +143,10 @@ def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> p
 
 
 def _due(factors: pl.DataFrame, days: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
-    """``_entity``, ``date`` and the products of the factor rows due on that bar."""
+    """``_entity``, ``trade_date`` and the products of the factor rows due on that bar."""
     schema = {
         "_entity": pl.String,
-        "date": pl.Date,
+        "trade_date": pl.Date,
         "_pf": pl.Float64,
         "_sf": pl.Float64,
         "_df": pl.Float64,
@@ -154,15 +156,15 @@ def _due(factors: pl.DataFrame, days: pl.DataFrame, history: pl.DataFrame) -> pl
     owned = _owned(factors, history, "ex_date").sort("_entity", "ex_date")
     return (
         owned.join_asof(
-            days.sort("_entity", "date").with_columns(pl.col("date").alias("_bar")),
+            days.sort("_entity", "trade_date").with_columns(pl.col("trade_date").alias("_bar")),
             left_on="ex_date",
             right_on="_bar",
             by="_entity",
             strategy="forward",
             check_sortedness=False,
         )
-        .filter(pl.col("date").is_not_null())
-        .group_by("_entity", "date")
+        .filter(pl.col("trade_date").is_not_null())
+        .group_by("_entity", "trade_date")
         .agg(
             pl.col("price_factor").product().alias("_pf"),
             pl.col("share_factor").product().alias("_sf"),
@@ -180,32 +182,32 @@ def delisting_returns(
     filings: pl.DataFrame,
     types: pl.DataFrame,
 ) -> pl.DataFrame:
-    """``date``, ``symbol``, ``delisting_return``, ``delisting_basis``, ``flags`` of last bars.
+    """``trade_date``, ``symbol``, ``delisting_return``, ``delisting_basis``, ``flags`` of last bars.
 
     *rows* is :func:`chain`'s output, *events* ``security_events``, *actions*
     ``corporate_actions``, *filings* the ``cik``, ``form``, ``filed`` of 425s
-    and *types* ``security_id`` and ``type`` from ``securities``.
+    and *types* ``security_id`` and ``asset_type`` from ``securities``.
     """
     schema = {
-        "date": pl.Date,
+        "trade_date": pl.Date,
         "symbol": pl.String,
         "delisting_return": pl.Float64,
         "delisting_basis": pl.String,
         "flags": pl.List(pl.String),
     }
-    gone = events.filter(pl.col("event") == "delisting", pl.col("last_trade").is_not_null())
+    gone = events.filter(pl.col("event_type") == "delisting", pl.col("last_trade").is_not_null())
     last = (
         rows.filter(pl.col("security_id").is_not_null())
         .join(
             gone.select(
                 "security_id",
-                pl.col("last_trade").alias("date"),
-                pl.col("date").alias("_delisted"),
+                pl.col("last_trade").alias("trade_date"),
+                pl.col("event_date").alias("_delisted"),
                 pl.col("symbol").alias("_last_symbol"),
                 "reason",
                 "cik",
             ),
-            on=["security_id", "date"],
+            on=["security_id", "trade_date"],
         )
         .sort("security_id", pl.col("symbol") != pl.col("_last_symbol"), "symbol")
         .unique("security_id", keep="first")
@@ -219,7 +221,9 @@ def delisting_returns(
         last.join(terms, on="security_id", how="left")
         .join(stock_part, on="security_id", how="left")
         .join(
-            types.select("security_id", "type").unique("security_id"), on="security_id", how="left"
+            types.select("security_id", "asset_type").unique("security_id"),
+            on="security_id",
+            how="left",
         )
         .with_columns(pl.col("_has_425").fill_null(False))
     )
@@ -227,7 +231,7 @@ def delisting_returns(
     estimated = (
         cash_like
         | pl.col("reason").is_in(ESTIMATED_REASONS)
-        | pl.col("type").is_in(FUNDS).fill_null(False)
+        | pl.col("asset_type").is_in(FUNDS).fill_null(False)
     )
     basis = (
         pl.when(pl.col("_basis").is_not_null())
@@ -259,28 +263,34 @@ def delisting_returns(
 def _terms(last: pl.DataFrame, actions: pl.DataFrame, rows: pl.DataFrame) -> pl.DataFrame:
     """``security_id``, ``_basis``, ``_value`` from the first Alpaca merger or worthless removal."""
     schema = {"security_id": pl.String, "_basis": pl.String, "_value": pl.Float64}
-    wanted = actions.filter(pl.col("action").is_in(["cash_merger", "stock_merger", "worthless"]))
+    wanted = actions.filter(
+        pl.col("action_type").is_in(["cash_merger", "stock_merger", "worthless"])
+    )
     if wanted.is_empty():
         return pl.DataFrame(schema=schema)
     keys = pl.concat(
         [
-            last.select("security_id", pl.col("symbol").alias("_ticker"), "date", "_delisted"),
             last.select(
-                "security_id", pl.col("_last_symbol").alias("_ticker"), "date", "_delisted"
+                "security_id", pl.col("symbol").alias("_ticker"), "trade_date", "_delisted"
+            ),
+            last.select(
+                "security_id", pl.col("_last_symbol").alias("_ticker"), "trade_date", "_delisted"
             ).drop_nulls("_ticker"),
         ]
     ).unique()
     matched = (
         keys.join(wanted, left_on="_ticker", right_on="symbol")
         .filter(
-            pl.col("ex_date") >= pl.col("date") - MERGER_BEFORE,
+            pl.col("ex_date") >= pl.col("trade_date") - MERGER_BEFORE,
             pl.col("ex_date") <= pl.col("_delisted") + MERGER_DAYS,
         )
-        .sort("security_id", pl.col("action") == "worthless", "ex_date", "action", "seq")
+        .sort("security_id", pl.col("action_type") == "worthless", "ex_date", "action_type", "seq")
         .unique("security_id", keep="first")
     )
     closes = (
-        rows.select(pl.col("symbol").alias("new_symbol"), pl.col("date").alias("_on"), "close")
+        rows.select(
+            pl.col("symbol").alias("new_symbol"), pl.col("trade_date").alias("_on"), "close"
+        )
         .drop_nulls()
         .sort("new_symbol", "_on")
     )
@@ -295,14 +305,14 @@ def _terms(last: pl.DataFrame, actions: pl.DataFrame, rows: pl.DataFrame) -> pl.
     )
     cash = pl.col("cash").fill_null(0.0)
     value = (
-        pl.when(pl.col("action") == "cash_merger")
+        pl.when(pl.col("action_type") == "cash_merger")
         .then(pl.col("cash"))
-        .when(pl.col("action") == "stock_merger")
+        .when(pl.col("action_type") == "stock_merger")
         .then(pl.col("new_shares") * pl.col("close") + cash)
         .otherwise(pl.lit(0.0))
     )
     return priced.select(
-        "security_id", pl.col("action").alias("_basis"), value.alias("_value")
+        "security_id", pl.col("action_type").alias("_basis"), value.alias("_value")
     ).cast(schema)  # type: ignore[arg-type]
 
 
@@ -336,7 +346,7 @@ def derive(
     rows = chain(bars, factors, history)
     ends = delisting_returns(rows, events, actions, filings, types)
     return (
-        rows.join(ends, on=["date", "symbol"], how="left")
+        rows.join(ends, on=["trade_date", "symbol"], how="left")
         .with_columns(pl.col("flags").fill_null(pl.lit([], dtype=pl.List(pl.String))))
         .with_columns(
             pl.when(pl.col("_stale"))
@@ -346,5 +356,5 @@ def derive(
         )
         .select(list(SCHEMA))
         .cast(SCHEMA)  # type: ignore[arg-type]
-        .sort("date", "symbol")
+        .sort("trade_date", "symbol")
     )

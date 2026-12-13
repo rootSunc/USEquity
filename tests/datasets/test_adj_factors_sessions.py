@@ -52,7 +52,7 @@ def _universe(seed: int):
             {
                 "ex_date": ex,
                 "symbol": symbol,
-                "action": kind,
+                "action_type": kind,
                 "seq": 0,
                 "cash": rng.uniform(0.1, 3) if kind == "cash_dividend" else None,
                 "currency": rng.choice(["USD", "USD", "CAD"]) if kind == "cash_dividend" else None,
@@ -77,8 +77,8 @@ def _universe(seed: int):
             for c, t in SCHEMA.items()
         ]
     )
-    bars = pl.DataFrame(bars, schema=["symbol", "date", "close"], orient="row").unique(
-        ["symbol", "date"], keep="first"
+    bars = pl.DataFrame(bars, schema=["symbol", "trade_date", "close"], orient="row").unique(
+        ["symbol", "trade_date"], keep="first"
     )
     history = pl.DataFrame(
         history,
@@ -97,8 +97,8 @@ def _universe(seed: int):
 def test_the_needed_sessions_give_the_same_factors(seed):
     actions, bars, history = _universe(seed)
     full = derive(actions, bars, history)
-    kept = needed_sessions(actions, bars.select("symbol", "date"), history)
-    trimmed = bars.join(kept, on=["symbol", "date"], how="semi")
+    kept = needed_sessions(actions, bars.select("symbol", "trade_date"), history)
+    trimmed = bars.join(kept, on=["symbol", "trade_date"], how="semi")
     assert trimmed.height < bars.height
     assert derive(actions, trimmed, history).equals(full)
     assert full.height  # the universe makes factors at all
@@ -108,7 +108,7 @@ def test_a_ticker_whose_only_event_precedes_its_bars_keeps_its_flagged_row():
     actions, _, _ = _universe(0)
     late = actions.head(1).with_columns(
         symbol=pl.lit("LATE"),
-        action=pl.lit("cash_dividend"),
+        action_type=pl.lit("cash_dividend"),
         ex_date=pl.lit(date(2020, 1, 5)),
         cash=pl.lit(1.0),
         currency=pl.lit("USD"),
@@ -116,11 +116,11 @@ def test_a_ticker_whose_only_event_precedes_its_bars_keeps_its_flagged_row():
     bars = pl.DataFrame(
         {
             "symbol": ["LATE", "LATE", "OTHER"],
-            "date": [date(2020, 3, 1), date(2020, 3, 2), date(2020, 3, 3)],
+            "trade_date": [date(2020, 3, 1), date(2020, 3, 2), date(2020, 3, 3)],
             "close": [10.0, 11.0, 5.0],
         }
     )
     full = derive(late, bars)
     assert full["flags"].to_list() == [["missing_prior_close"]]
-    kept = needed_sessions(late, bars.select("symbol", "date"))
-    assert derive(late, bars.join(kept, on=["symbol", "date"], how="semi")).equals(full)
+    kept = needed_sessions(late, bars.select("symbol", "trade_date"))
+    assert derive(late, bars.join(kept, on=["symbol", "trade_date"], how="semi")).equals(full)

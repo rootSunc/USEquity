@@ -45,33 +45,33 @@ _NEAR = date(1900, 1, 1)
 
 
 def jumps(bars: pl.DataFrame, actions: pl.DataFrame) -> pl.DataFrame:
-    """``symbol``, ``date``, ``jump`` of closes over :data:`JUMP` times the ticker's previous
+    """``symbol``, ``trade_date``, ``jump`` of closes over :data:`JUMP` times the ticker's previous
     one, with ``explained`` when a split or reverse split of the ticker accounts for it."""
     found = (
-        bars.select("symbol", "date", "close")
+        bars.select("symbol", "trade_date", "close")
         .drop_nulls()
-        .sort("symbol", "date")
+        .sort("symbol", "trade_date")
         .with_columns(jump=pl.col("close") / pl.col("close").shift(1).over("symbol"))
         .filter(pl.col("jump") > JUMP)
-        .select("symbol", "date", "jump")
+        .select("symbol", "trade_date", "jump")
     )
     if found.is_empty() or actions.is_empty():
         return found.with_columns(explained=pl.lit(False))
-    splits = actions.filter(pl.col("action").is_in(["split", "reverse_split"])).select(
+    splits = actions.filter(pl.col("action_type").is_in(["split", "reverse_split"])).select(
         "symbol", "ex_date", ratio=pl.col("split_from") / pl.col("split_to")
     )
     near = (
         found.join(splits, on="symbol")
         .filter(
-            ((pl.col("ex_date") - pl.col("date")).dt.total_days().abs() <= SPLIT_DAYS)
+            ((pl.col("ex_date") - pl.col("trade_date")).dt.total_days().abs() <= SPLIT_DAYS)
             & (pl.col("jump") / pl.col("ratio") <= SPLIT_FACTOR)
             & (pl.col("ratio") / pl.col("jump") <= SPLIT_FACTOR)
         )
-        .select("symbol", "date")
+        .select("symbol", "trade_date")
         .unique()
         .with_columns(explained=pl.lit(True))
     )
-    return found.join(near, on=["symbol", "date"], how="left").with_columns(
+    return found.join(near, on=["symbol", "trade_date"], how="left").with_columns(
         pl.col("explained").fill_null(False)
     )
 
@@ -82,7 +82,7 @@ def find(
     candidates: pl.DataFrame,
     filings: pl.DataFrame,
 ) -> pl.DataFrame:
-    """The breaks: ``security_id``, ``symbol``, ``date``, ``jump``, ``reason``.
+    """The breaks: ``security_id``, ``symbol``, ``trade_date``, ``jump``, ``reason``.
 
     *candidates* is :func:`jumps`; *filings* has ``cik``, ``form``, ``filed``,
     ``items``: the 8-K item 1.03s, the 8-A12s and the 10-K and 10-Qs. Only
@@ -92,7 +92,7 @@ def find(
         schema={
             "security_id": pl.String,
             "symbol": pl.String,
-            "date": pl.Date,
+            "trade_date": pl.Date,
             "jump": pl.Float64,
             "reason": pl.String,
         }
@@ -104,11 +104,11 @@ def find(
     held = (
         open_.join(regular.select("symbol", "start_date", "end_date", "security_id"), on="symbol")
         .filter(
-            (pl.col("start_date").is_null() | (pl.col("start_date") < pl.col("date")))
-            & (pl.col("end_date").is_null() | (pl.col("end_date") >= pl.col("date")))
+            (pl.col("start_date").is_null() | (pl.col("start_date") < pl.col("trade_date")))
+            & (pl.col("end_date").is_null() | (pl.col("end_date") >= pl.col("trade_date")))
         )
         .join(
-            securities.filter(pl.col("type") == "CS").select("security_id", "cik"),
+            securities.filter(pl.col("asset_type") == "CS").select("security_id", "cik"),
             on="security_id",
         )
         .filter(pl.col("cik").is_not_null())
@@ -124,10 +124,10 @@ def find(
     by_petition = (
         held.join(bankrupt, on="cik")
         .filter(
-            (pl.col("petition") < pl.col("date"))
-            & ((pl.col("date") - pl.col("petition")).dt.total_days() <= BANKRUPTCY_DAYS)
+            (pl.col("petition") < pl.col("trade_date"))
+            & ((pl.col("trade_date") - pl.col("petition")).dt.total_days() <= BANKRUPTCY_DAYS)
         )
-        .select("security_id", "symbol", "date", "jump", reason=pl.lit("bankruptcy"))
+        .select("security_id", "symbol", "trade_date", "jump", reason=pl.lit("bankruptcy"))
     )
     reported = (
         filings.filter(pl.col("form").is_in(list(REPORTS)))
@@ -138,20 +138,26 @@ def find(
         held.join(registered, on="cik")
         .join(reported, on="cik", how="left")
         .filter(
-            ((pl.col("registered") - pl.col("date")).dt.total_days().abs() <= REGISTRATION_DAYS)
+            (
+                (pl.col("registered") - pl.col("trade_date")).dt.total_days().abs()
+                <= REGISTRATION_DAYS
+            )
             & (
                 pl.col("first_report").is_null()
-                | (pl.col("first_report") >= pl.col("date") - timedelta(days=REGISTRATION_DAYS))
+                | (
+                    pl.col("first_report")
+                    >= pl.col("trade_date") - timedelta(days=REGISTRATION_DAYS)
+                )
             )
         )
-        .select("security_id", "symbol", "date", "jump", reason=pl.lit("registration"))
+        .select("security_id", "symbol", "trade_date", "jump", reason=pl.lit("registration"))
     )
     found = pl.concat([by_petition, by_registration]).unique(
-        ["security_id", "date"], keep="first", maintain_order=True
+        ["security_id", "trade_date"], keep="first", maintain_order=True
     )
     # One break per security: the latest, so the security is the stock that trades now.
     return (
-        found.sort("security_id", "date")
+        found.sort("security_id", "trade_date")
         .group_by("security_id", maintain_order=True)
         .last()
         .select(empty.columns)
@@ -181,7 +187,10 @@ def cut(
         if found is None or row["line"] != "regular":
             rows.append(row)
             continue
-        day, old_id = found["date"], f"{BREAK_PREFIX}{row['security_id']}.{found['date']}"
+        day, old_id = (
+            found["trade_date"],
+            f"{BREAK_PREFIX}{row['security_id']}.{found['trade_date']}",
+        )
         start, end = row["start_date"] or _NEAR, row["end_date"]
         if end is not None and end < day:
             rows.append({**row, "security_id": old_id})
@@ -194,7 +203,7 @@ def cut(
             rows.append(row)
     for security_id, found in at.items():
         base = described[security_id]
-        old_id = f"{BREAK_PREFIX}{security_id}.{found['date']}"
+        old_id = f"{BREAK_PREFIX}{security_id}.{found['trade_date']}"
         added.append(
             {
                 **base,
@@ -206,7 +215,7 @@ def cut(
                 "figi_source": None,
                 "cik": base["cik"] if found["reason"] == "bankruptcy" else None,
                 "active": False,
-                "delisted": found["date"] - _ONE,
+                "delist_date": found["trade_date"] - _ONE,
             }
         )
     frame = pl.DataFrame(rows, schema=attributes.schema)

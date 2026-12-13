@@ -23,14 +23,14 @@ SECURITIES_SCHEMA = {
     "security_id": pl.String,
     "symbol": pl.String,
     "name": pl.String,
-    "type": pl.String,
+    "asset_type": pl.String,
     "exchange": pl.String,
     "cik": pl.String,
     "figi": pl.String,
     "share_class_figi": pl.String,
     "figi_source": pl.String,
     "active": pl.Boolean,
-    "delisted": pl.Date,
+    "delist_date": pl.Date,
     "source": pl.String,
     "cik_check": pl.String,
     "vendor_cik": pl.String,
@@ -42,7 +42,7 @@ ATTRIBUTES_SCHEMA = {
     "end_date": pl.Date,
     "security_id": pl.String,
     "name": pl.String,
-    "type": pl.String,
+    "asset_type": pl.String,
     "exchange": pl.String,
     "basis": pl.String,
     "start_basis": pl.String,
@@ -180,7 +180,7 @@ def retired_records(known: pl.DataFrame | None, tickers: list[Ticker]) -> list[T
 
     def still_listed(row: dict, record: Ticker) -> bool:
         return same(row, record) or (
-            record.delisted is not None and abs(record.delisted - row["delisted"]) <= _SAME_EVENT
+            record.delisted is not None and abs(record.delisted - row["delist_date"]) <= _SAME_EVENT
         )
 
     by_id: dict[str, list[Ticker]] = {}
@@ -202,11 +202,11 @@ def retired_records(known: pl.DataFrame | None, tickers: list[Ticker]) -> list[T
     # A row without a name came from no record (an earlier holder, a chain of
     # name changes): the build derives it again.
     stored = known.filter(
-        ~pl.col("active") & pl.col("delisted").is_not_null() & pl.col("name").is_not_null()
+        ~pl.col("active") & pl.col("delist_date").is_not_null() & pl.col("name").is_not_null()
     )
     for row in stored.iter_rows(named=True):
         if (
-            row["delisted"] < FLOOR
+            row["delist_date"] < FLOOR
             or elsewhere(row)
             or any(still_listed(row, record) for record in listed.get(row["symbol"], []))
         ):
@@ -215,13 +215,13 @@ def retired_records(known: pl.DataFrame | None, tickers: list[Ticker]) -> list[T
             Ticker(
                 row["symbol"],
                 row["name"],
-                row["type"],
+                row["asset_type"],
                 exchange=row["exchange"],
                 cik=row["cik"],
                 figi=row["figi"],
                 share_class_figi=row["share_class_figi"],
                 active=False,
-                delisted=row["delisted"],
+                delisted=row["delist_date"],
                 figi_source=row.get("figi_source"),
             )
         )
@@ -332,10 +332,10 @@ def first_bars(lake) -> tuple[dict[str, date], date | None]:
     from equitylake_core.lake import Lake
 
     firsts = (
-        Lake.load(lake, "daily_bars", columns=["symbol", "date"])
+        Lake.load(lake, "daily_bars", columns=["symbol", "trade_date"])
         .lazy()
         .group_by("symbol")
-        .agg(pl.col("date").min())
+        .agg(pl.col("trade_date").min())
         .collect()
     )
     found: dict[str, date] = dict(firsts.iter_rows())
@@ -355,10 +355,10 @@ def traded_in(lake, symbols) -> Callable[[str, date, date], bool]:
             lake,
             "daily_bars",
             where=pl.col("symbol").is_in(sorted(set(symbols))),
-            columns=["symbol", "date"],
+            columns=["symbol", "trade_date"],
         )
         .group_by("symbol")
-        .agg(pl.col("date").unique().sort())
+        .agg(pl.col("trade_date").unique().sort())
     )
     days: dict[str, list[date]] = dict(rows.iter_rows())
 

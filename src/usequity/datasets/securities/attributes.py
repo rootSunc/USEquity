@@ -82,7 +82,7 @@ def from_history(
         .select("security_id", pl.col("symbol").alias("_latest"), pl.col("_from").alias("_at"))
     )
     described = securities.select(
-        "security_id", pl.col("symbol").alias("_latest"), "name", "type", "exchange"
+        "security_id", pl.col("symbol").alias("_latest"), "name", "asset_type", "exchange"
     )
     joined = frame.join(latest, on="security_id", how="left").with_columns(
         ((pl.col("symbol") == pl.col("_latest")) & (pl.col("_from") == pl.col("_at"))).alias(
@@ -92,7 +92,7 @@ def from_history(
     joined = joined.join(described, on=["security_id", "_latest"], how="left").with_columns(
         [
             pl.when(pl.col("_is_latest")).then(pl.col(name)).alias(name)
-            for name in ("name", "type", "exchange")
+            for name in ("name", "asset_type", "exchange")
         ]
     )
     status = (

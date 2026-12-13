@@ -29,8 +29,8 @@ SPEC = DatasetSpec(
     description=(
         "What happened to each security, derived from `security_attributes`, `securities`, "
         "`filings` and `daily_bars`, recomputed when they change. `listing`: its first ticker "
-        "began on `date` (only where that start is known; `basis` says how). `rename`: it went "
-        "from `symbol` to `new_symbol` on `date`. `delisting`: its last ticker ended on `date`, "
+        "began on `event_date` (only where that start is known; `basis` says how). `rename`: it went "
+        "from `symbol` to `new_symbol` on `event_date`. `delisting`: its last ticker ended on `event_date`, "
         "its last bar was `last_trade`, and `reason` is read from its issuer's filings from a "
         "year before to 90 days after: merger, de_spac, spac_liquidation, bankruptcy, "
         "exchange_removal, voluntary, continues (another security of the same issuer and type "
@@ -39,8 +39,8 @@ SPEC = DatasetSpec(
     ),
     columns={
         "security_id": "VARCHAR",
-        "date": "DATE",
-        "event": "VARCHAR",
+        "event_date": "DATE",
+        "event_type": "VARCHAR",
         "symbol": "VARCHAR",
         "new_symbol": "VARCHAR",
         "basis": "VARCHAR",
@@ -51,15 +51,15 @@ SPEC = DatasetSpec(
         "accession": "VARCHAR",
         "successor": "VARCHAR",
     },
-    key=("security_id", "date", "event"),
-    time="date",
+    key=("security_id", "event_date", "event_type"),
+    time="event_date",
     rules=(
-        Rule("event_known", f"event IN ({_listed(EVENTS)})"),
-        Rule("reason_only_for_delisting", f"(reason IS NULL) = (event <> '{DELISTING}')"),
+        Rule("event_known", f"event_type IN ({_listed(EVENTS)})"),
+        Rule("reason_only_for_delisting", f"(reason IS NULL) = (event_type <> '{DELISTING}')"),
         Rule("reason_known", f"reason IN ({_listed(REASONS)})"),
         Rule(
             "rename_names_both",
-            f"event <> '{RENAME}' OR (symbol IS NOT NULL AND new_symbol IS NOT NULL)",
+            f"event_type <> '{RENAME}' OR (symbol IS NOT NULL AND new_symbol IS NOT NULL)",
         ),
     ),
 )

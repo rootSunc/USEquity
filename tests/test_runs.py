@@ -91,9 +91,7 @@ def test_the_old_run_log_moves_into_the_run_table_by_upgrade(lake):
     assert path.exists() and health.runs(lake) == []
     done = upgrade.apply(lake.root, "0.2.0")
     assert upgrade.owed(lake.root) == []
-    assert [(step["id"], step["affected"]) for step in done["migrations"]] == [
-        ("run-log-table", 3)
-    ]
+    assert [(step["id"], step["affected"]) for step in done["migrations"]] == [("run-log-table", 3)]
     assert not path.exists() and path.with_name("runs.jsonl.imported").exists()
     before, gone, ended = health.runs(lake)
     assert before["status"] == "success" and before["snapshots"] == 4

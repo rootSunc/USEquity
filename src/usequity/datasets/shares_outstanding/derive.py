@@ -109,7 +109,7 @@ def counts(cover: pl.DataFrame, facts: pl.DataFrame, filings: pl.DataFrame) -> p
         "filed",
         "accepted_at",
         "share_class",
-        pl.col("as_of").alias("as_of_date"),
+        pl.col("as_of_date"),
         "shares",
         "symbols",
         pl.lit("sec_notes").alias("source"),
@@ -162,11 +162,11 @@ def derive(
     """``shares_outstanding``.
 
     *history* is ``security_attributes``; *securities* has ``security_id``,
-    ``cik``, ``type`` and ``name``; *spans* has ``security_id``, ``first_bar``,
+    ``cik``, ``asset_type`` and ``name``; *spans* has ``security_id``, ``first_bar``,
     ``last_bar``.
     """
     rows = counts(cover, facts, filings).with_row_index("_row")
-    common = securities.filter(pl.col("type").is_in(COMMON))
+    common = securities.filter(pl.col("asset_type").is_in(COMMON))
     classed = rows.group_by("accession").agg(
         class_like(pl.col("share_class")).any().alias("_classed"),
         (class_like(pl.col("share_class")) & pl.col("share_class").str.extract(_LETTER).is_null())
@@ -345,7 +345,7 @@ def _resolved(rows: pl.DataFrame, history: pl.DataFrame, securities: pl.DataFram
         attach(tried, history, "filed")
         .filter(pl.col("security_id").is_not_null())
         .join(
-            securities.select("security_id", pl.col("cik").alias("_issuer"), "type"),
+            securities.select("security_id", pl.col("cik").alias("_issuer"), "asset_type"),
             on="security_id",
             how="left",
         )
@@ -353,11 +353,11 @@ def _resolved(rows: pl.DataFrame, history: pl.DataFrame, securities: pl.DataFram
             pl.col("_issuer").is_null()
             | (pl.col("_issuer") == pl.col("cik"))
             # An issuer that reincorporated files under a new CIK for the same stock.
-            | ((pl.col("_variant") == 0) & pl.col("type").is_in(COMMON))
+            | ((pl.col("_variant") == 0) & pl.col("asset_type").is_in(COMMON))
         )
     )
     return (
-        found.with_columns(pl.col("type").is_in(COMMON).fill_null(False).alias("_common"))
+        found.with_columns(pl.col("asset_type").is_in(COMMON).fill_null(False).alias("_common"))
         .sort("_row", "_common", "_try", descending=[False, True, False])
         .group_by("_row", maintain_order=True)
         .first()

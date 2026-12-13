@@ -42,7 +42,7 @@ SPEC = DatasetSpec(
         "`delisting_basis` says which. Compound `ret` with `delisting_return` on that day."
     ),
     columns={
-        "date": "DATE",
+        "trade_date": "DATE",
         "symbol": "VARCHAR",
         "prev_date": "DATE",
         "ret": "DOUBLE",
@@ -51,15 +51,15 @@ SPEC = DatasetSpec(
         "delisting_basis": "VARCHAR",
         "flags": "VARCHAR[]",
     },
-    key=("date", "symbol"),
-    time="date",
+    key=("trade_date", "symbol"),
+    time="trade_date",
     partition="month",
     rules=(
         Rule(
             "returns_have_a_previous_close",
             f"(ret IS NULL) = (prev_date IS NULL OR list_contains(flags, '{STALE_PREV}'))",
         ),
-        Rule("previous_close_is_earlier", "prev_date IS NULL OR prev_date < date"),
+        Rule("previous_close_is_earlier", "prev_date IS NULL OR prev_date < trade_date"),
         Rule(
             "basis_known",
             "delisting_basis IS NULL OR delisting_basis IN ("

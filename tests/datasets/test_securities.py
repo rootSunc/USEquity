@@ -61,9 +61,9 @@ def test_a_renamed_security_keeps_its_id_and_a_reused_ticker_gets_another():
     ]
     by_id = {row["security_id"]: row for row in securities}
     assert (by_id["US0000001"]["symbol"], by_id["US0000001"]["name"]) == ("META", "Meta Platforms")
-    assert by_id["US0000002"]["type"] == "ETF" and by_id["US0000002"]["active"]
+    assert by_id["US0000002"]["asset_type"] == "ETF" and by_id["US0000002"]["active"]
     assert by_id["US0000003"]["active"] is False
-    assert by_id["US0000003"]["delisted"] == date(2022, 10, 31)
+    assert by_id["US0000003"]["delist_date"] == date(2022, 10, 31)
 
 
 def test_a_delisting_beside_a_name_change_is_the_name_change():
@@ -165,7 +165,7 @@ def lake(tmp_path):
     days = [date(2022, 6, 7), date(2022, 6, 8), RENAMED, date(2022, 6, 10)]
     bars = pl.DataFrame(
         {
-            "date": days * 3,
+            "trade_date": days * 3,
             # META before the change was another fund; FB after it is the buffer ETF.
             "symbol": ["FB"] * 4 + ["META"] * 4 + ["ZZZ"] * 4,
             "close": [190.0, 196.0, 30.0, 31.0, 12.0, 12.5, 184.0, 175.0, 5.0, 5.0, 5.0, 5.0],
@@ -180,7 +180,7 @@ def lake(tmp_path):
 
 
 def test_a_symbol_names_a_security_through_all_its_tickers(lake):
-    meta = lake.load("daily_bars", symbols=["META"], columns=["date", "symbol", "close"])
+    meta = lake.load("daily_bars", symbols=["META"], columns=["trade_date", "symbol", "close"])
     assert meta.rows() == [
         (date(2022, 6, 7), "FB", 190.0, "US0000001"),
         (date(2022, 6, 8), "FB", 196.0, "US0000001"),
@@ -217,7 +217,12 @@ def test_rows_no_interval_covers_are_kept_and_not_identified(lake):
 
 def test_only_ticker_and_day_datasets_take_symbols(lake):
     assert "security_id" in lake.load("securities").columns
-    assert lake.load("trading_calendar").columns == ["date", "open_at", "close_at", "early_close"]
+    assert lake.load("trading_calendar").columns == [
+        "trade_date",
+        "open_at",
+        "close_at",
+        "early_close",
+    ]
     with pytest.raises(ValueError, match="not keyed by ticker and day"):
         lake.load("securities", symbols=["META"])
     with pytest.raises(ValueError, match="no column"):
@@ -394,14 +399,14 @@ def test_a_stored_security_the_list_dropped_is_retired_but_one_it_still_has_is_n
             "security_id": ["US0000001", "US0000002"],
             "symbol": ["HZN", "TCBIP"],
             "name": ["Horizon Global Corporation", "Texas Capital Bancshares, Inc. 6.5% Pfd"],
-            "type": ["CS", "PFD"],
+            "asset_type": ["CS", "PFD"],
             "exchange": [None, None],
             "cik": [None, "0001077428"],
             "figi": [None, None],
             "share_class_figi": [None, None],
             "figi_source": [None, None],
             "active": [False, False],
-            "delisted": [date(2023, 2, 9), date(2021, 6, 15)],
+            "delist_date": [date(2023, 2, 9), date(2021, 6, 15)],
         },
         schema_overrides={
             c: pl.String for c in ("exchange", "figi", "share_class_figi", "figi_source")

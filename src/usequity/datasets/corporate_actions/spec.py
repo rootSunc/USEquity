@@ -33,7 +33,7 @@ SPEC = DatasetSpec(
         "ex_date": "DATE",
         "symbol": "VARCHAR",
         # One of ACTIONS. A merger's date is the day it took effect.
-        "action": "VARCHAR",
+        "action_type": "VARCHAR",
         "seq": "INTEGER",
         # A split, reverse split or stock dividend turns `split_from` shares into `split_to`.
         "split_from": "DOUBLE",
@@ -52,27 +52,30 @@ SPEC = DatasetSpec(
         # One of CHECKS for a split-family row since 2016 when Alpaca was asked; else null.
         "cross_check": "VARCHAR",
     },
-    key=("ex_date", "symbol", "action", "seq"),
+    key=("ex_date", "symbol", "action_type", "seq"),
     time="ex_date",
     partition="year",
     # Refreshed as a whole: owed a refresh once a day has passed since the last.
     coverage=Coverage("day", by="write", lag=timedelta(days=1)),
     rules=(
-        Rule("known_action", "action IN (" + ", ".join(f"'{a}'" for a in ACTIONS) + ")"),
+        Rule("known_action", "action_type IN (" + ", ".join(f"'{a}'" for a in ACTIONS) + ")"),
         Rule(
             "shares_have_ratios",
-            "action NOT IN ('split', 'reverse_split', 'stock_dividend') "
+            "action_type NOT IN ('split', 'reverse_split', 'stock_dividend') "
             "OR (split_from > 0 AND split_to > 0)",
         ),
-        Rule("split_adds_shares", "action <> 'split' OR split_to > split_from"),
-        Rule("reverse_split_removes_shares", "action <> 'reverse_split' OR split_to < split_from"),
-        Rule("dividend_has_cash", "action <> 'cash_dividend' OR cash > 0"),
+        Rule("split_adds_shares", "action_type <> 'split' OR split_to > split_from"),
+        Rule(
+            "reverse_split_removes_shares",
+            "action_type <> 'reverse_split' OR split_to < split_from",
+        ),
+        Rule("dividend_has_cash", "action_type <> 'cash_dividend' OR cash > 0"),
         Rule(
             "distribution_has_shares",
-            "action NOT IN ('spin_off', 'rights') OR (new_symbol IS NOT NULL AND new_shares > 0)",
+            "action_type NOT IN ('spin_off', 'rights') OR (new_symbol IS NOT NULL AND new_shares > 0)",
         ),
-        Rule("cash_merger_has_cash", "action <> 'cash_merger' OR cash >= 0"),
-        Rule("stock_merger_has_shares", "action <> 'stock_merger' OR new_shares > 0"),
+        Rule("cash_merger_has_cash", "action_type <> 'cash_merger' OR cash >= 0"),
+        Rule("stock_merger_has_shares", "action_type <> 'stock_merger' OR new_shares > 0"),
         Rule(
             "known_cross_check",
             "cross_check IS NULL OR cross_check IN (" + ", ".join(f"'{c}'" for c in CHECKS) + ")",

@@ -77,5 +77,7 @@ class LakeCalendar:
         if self._days is None:
             from equitylake_core.lake import Lake
 
-            self._days = sorted(Lake.load(self.lake, "trading_calendar", columns=["date"])["date"])
+            self._days = sorted(
+                Lake.load(self.lake, "trading_calendar", columns=["trade_date"])["trade_date"]
+            )
         return [day for day in self._days if start <= day <= end]

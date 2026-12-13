@@ -36,7 +36,7 @@ SCHEMA = {
     "filed": pl.Date,
     "accepted_at": pl.Datetime("us", "UTC"),
     "share_class": pl.String,
-    "as_of": pl.Date,
+    "as_of_date": pl.Date,
     "shares": pl.Float64,
     "symbols": pl.List(pl.String),
     "titles": pl.List(pl.String),
@@ -106,7 +106,7 @@ def _read(folder: Path, package: str) -> pl.DataFrame:
             WITH dim AS (SELECT dimhash, rtrim(segments, ';') AS share_class FROM {table("dim.tsv")}),
             num AS (
                 SELECT n.adsh, coalesce(d.share_class, '') AS share_class,
-                       max(strptime(n.ddate, '%Y%m%d')::DATE) AS as_of,
+                       max(strptime(n.ddate, '%Y%m%d')::DATE) AS as_of_date,
                        arg_max(TRY_CAST(n.value AS DOUBLE), n.ddate) AS shares
                 FROM {table("num.tsv")} n LEFT JOIN dim d ON n.dimh = d.dimhash
                 WHERE n.tag = '{SHARES}' AND coalesce(n.coreg, '') = '' AND n.uom = 'shares'
@@ -134,7 +134,7 @@ def _read(folder: Path, package: str) -> pl.DataFrame:
                    strptime(s.filed, '%Y%m%d')::DATE AS filed,
                    (TRY_CAST(s.accepted AS TIMESTAMP) AT TIME ZONE 'America/New_York')
                        AS accepted_at,
-                   c.share_class, n.as_of, n.shares,
+                   c.share_class, n.as_of_date, n.shares,
                    coalesce(t.symbols, []) AS symbols, coalesce(t.titles, []) AS titles
             FROM classes c
             JOIN {table("sub.tsv")} s ON s.adsh = c.adsh

@@ -22,7 +22,7 @@ def test_listed_pools_follow_the_security_type_of_each_interval():
     securities = pl.DataFrame(
         {
             "security_id": ["S1", "S2", "S3"],
-            "type": ["CS", "ETF", "CS"],
+            "asset_type": ["CS", "ETF", "CS"],
         }
     )
     history = pl.DataFrame(
@@ -50,7 +50,7 @@ def test_listed_pools_follow_the_security_type_of_each_interval():
 def test_liquid_uses_the_previous_sessions_and_breaks_ties_by_symbol():
     bars = pl.DataFrame(
         {
-            "date": [D1, D1, D2, D2, D3, D3],
+            "trade_date": [D1, D1, D2, D2, D3, D3],
             "symbol": ["AAA", "BBB", "AAA", "BBB", "AAA", "BBB"],
             "close": [10.0, 1.0, 10.0, 50.0, 10.0, 1.0],
             "volume": [1.0, 1.0, 1.0, 2.0, 1.0, 1.0],
@@ -86,7 +86,7 @@ def lake(tmp_path):
                 {
                     "security_id": ["S1", "S2"],
                     "symbol": ["AAA", "SPY"],
-                    "type": ["CS", "ETF"],
+                    "asset_type": ["CS", "ETF"],
                     "active": [True, True],
                 }
             ),
@@ -107,7 +107,7 @@ def lake(tmp_path):
             "daily_bars",
             pl.DataFrame(
                 {
-                    "date": [D1, D1, D2, D2],
+                    "trade_date": [D1, D1, D2, D2],
                     "symbol": ["AAA", "SPY", "AAA", "SPY"],
                     "close": [10.0, 20.0, 11.0, 21.0],
                     "volume": [100.0, 5.0, 100.0, 5.0],
@@ -118,7 +118,7 @@ def lake(tmp_path):
             "trading_calendar",
             pl.DataFrame(
                 {
-                    "date": [D1, D2, D3],
+                    "trade_date": [D1, D2, D3],
                     "open_at": [opened, opened, opened],
                     "close_at": [closed, closed, closed],
                     "early_close": [False, False, False],
@@ -145,10 +145,10 @@ def test_load_keeps_the_rows_in_the_pool_on_that_day(lake):
 def test_liquid_load_warms_up_before_start_and_excludes_the_current_session(lake):
     symbols = [f"T{index:04}" for index in range(1001)]
     rows = (
-        pl.DataFrame({"date": [D1, D2]})
+        pl.DataFrame({"trade_date": [D1, D2]})
         .join(pl.DataFrame({"symbol": symbols}), how="cross")
         .with_columns(
-            close=pl.when((pl.col("date") == D2) & (pl.col("symbol") == symbols[-1]))
+            close=pl.when((pl.col("trade_date") == D2) & (pl.col("symbol") == symbols[-1]))
             .then(10000.0)
             .otherwise(100.0),
             volume=pl.lit(1000.0),
@@ -167,7 +167,7 @@ def test_universe_membership_uses_the_same_snapshot_as_the_facts(lake):
         write.put(
             "securities",
             pl.DataFrame(
-                {"security_id": ["S1"], "symbol": ["AAA"], "type": ["ETF"], "active": [True]}
+                {"security_id": ["S1"], "symbol": ["AAA"], "asset_type": ["ETF"], "active": [True]}
             ),
         )
         commit = write.commit()

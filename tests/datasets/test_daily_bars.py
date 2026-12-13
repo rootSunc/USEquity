@@ -105,7 +105,7 @@ class Market:
             policies["massive"] = Policy("massive")
         return Fetcher(
             policies,
-            archive=RawArchive(root / "raw"),
+            archive=RawArchive(root),
             transport=self.transport,
             sleep=lambda seconds: None,
         )
@@ -136,7 +136,7 @@ def test_only_symbols_every_source_spells_alike_are_plain():
 def test_structural_errors_are_rejected_but_price_warnings_are_kept(lake):
     bars = pl.DataFrame(
         {
-            "date": [FRIDAY, FRIDAY],
+            "trade_date": [FRIDAY, FRIDAY],
             "symbol": ["FLAGGED", "BROKEN"],
             "open": [10.0, 10.0],
             "high": [12.0, 9.0],
@@ -196,7 +196,7 @@ def test_a_page_of_bars_is_one_row_per_symbol_per_session():
     body = json.dumps({"bars": {"A": [_bar("2026-11-12", 11.0), _bar("2026-11-13", 11.5, 2.5)]}})
     frame = parse_bars(body.encode())
     assert frame.schema == pl.Schema(BARS_SCHEMA)
-    assert frame.select("date", "symbol", "close", "volume", "trades").rows() == [
+    assert frame.select("trade_date", "symbol", "close", "volume", "trades").rows() == [
         (date(2026, 11, 12), "A", 11.0, 100.0, 7),
         (date(2026, 11, 13), "A", 11.5, 2.5, 7),
     ]
@@ -231,7 +231,7 @@ def test_an_update_stores_each_finished_session_and_flags_a_disagreement(lake):
     # The preferred share is not asked for; the symbol without a bar is simply absent.
     assert asked[0]["symbols"] == "AAA,BBB,NEW"
     stored = lake.load("daily_bars")
-    assert stored.select("date", "symbol", "close", "source", "flags").rows() == [
+    assert stored.select("trade_date", "symbol", "close", "source", "flags").rows() == [
         (FRIDAY, "AAA", 11.0, "alpaca", []),
         (FRIDAY, "BBB", 11.25, "alpaca", [DIVERGENCE]),
     ]
@@ -242,7 +242,7 @@ def test_an_update_stores_each_finished_session_and_flags_a_disagreement(lake):
         None,
     ]
     # Both sources' answers are kept as they arrived.
-    archive = RawArchive(lake.root / "raw")
+    archive = RawArchive(lake.root)
     assert [entry["key"] for entry in archive.entries("massive")] == ["grouped/2026-11-13"]
     assert [entry["key"] for entry in archive.entries("alpaca")] == [
         "bars/2026-11-13/2026-11-13/0",
@@ -482,7 +482,7 @@ def test_a_backfill_fetches_the_sessions_without_bars_a_month_at_a_time(lake):
         ("2026-10-29", "2026-10-30", "AAA,GONE,LATER"),
     ]
     assert [line.split(":")[0] for line in lines] == ["2026-11", "2026-10"]
-    stored = lake.load("daily_bars").select("date", "symbol", "close").rows()
+    stored = lake.load("daily_bars").select("trade_date", "symbol", "close").rows()
     assert stored == [
         (october, "AAA", 9.0),
         (october, "GONE", 9.5),
@@ -509,7 +509,7 @@ def test_alpaca_switch_waits_for_official_closes_before_publishing(lake):
         write.put(
             "daily_bars",
             pl.DataFrame(
-                {"date": [FRIDAY], "symbol": ["AAA"], "close": [9.0], "source": ["yahoo"]}
+                {"trade_date": [FRIDAY], "symbol": ["AAA"], "close": [9.0], "source": ["yahoo"]}
             ),
         )
         before = write.commit().snapshot
@@ -558,7 +558,7 @@ def test_uncovered_fetches_tickers_no_interval_covers_on_sessions_already_stored
     # What a run that asked only for tickers in use would have stored.
     seeded = pl.DataFrame(
         {
-            "date": [october, october, november],
+            "trade_date": [october, october, november],
             "symbol": ["AAA", "GONE", "AAA"],
             "close": [9.0, 9.5, 10.0],
         }
@@ -584,7 +584,7 @@ def test_uncovered_fetches_tickers_no_interval_covers_on_sessions_already_stored
     # October's is covered by AAA and GONE, so only LATER, the earlier holder, is asked.
     assert asked == [("2026-11-02", "2026-11-02", "GONE"), ("2026-10-30", "2026-10-30", "LATER")]
     assert report.missing == []
-    assert lake.load("daily_bars").select("date", "symbol", "close").rows() == [
+    assert lake.load("daily_bars").select("trade_date", "symbol", "close").rows() == [
         (october, "AAA", 9.0),
         (october, "GONE", 9.5),
         (october, "LATER", 10.5),
@@ -608,7 +608,7 @@ def test_prices_within_a_tick_agree():
 
     bars = pl.DataFrame(
         {
-            "date": [FRIDAY] * 4,
+            "trade_date": [FRIDAY] * 4,
             "symbol": ["CUT", "TICK", "OPEN", "BIG"],
             "open": [0.3999, 46.5, 7.85, 889350.0],
             "high": [0.5, 47.0, 8.0, 890000.0],
@@ -650,7 +650,7 @@ def test_repair_replays_flags_from_the_archive_and_drops_test_issues(lake):
             pl.concat([stored.with_columns(flags=pl.lit(["cross_source_divergence"])), extra]),
         )
         write.commit()
-    archive = RawArchive(lake.root / "raw")
+    archive = RawArchive(lake.root)
     request = grouped_request(FRIDAY)
     previous = json.loads(archive.latest("massive", request.key))
     previous["results"].extend([{"T": "NEW", "v": 10}, {"T": "ZTST", "v": 10}])
