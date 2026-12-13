@@ -32,7 +32,7 @@ dev = [
 # The commit is not pushed yet, so it comes from the local checkout; switch back to
 # https://github.com/rootSunc/CNEquity.git once it is.
 [tool.uv.sources]
-equitylake-core = { git = "https://github.com/rootSunc/CNEquity", rev = "0af5d072218ce041adde90c9aefa1bca58c505b4", subdirectory = "src/equitylake_core" }
+equitylake-core = { git = "https://github.com/rootSunc/CNEquity", rev = "8455fb705aae764f9923c0fa9a9678c9d96a139b", subdirectory = "src/equitylake_core" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/usequity"]

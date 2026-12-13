@@ -66,6 +66,16 @@ def credentials_path() -> Path:
     return Path(os.environ.get(CREDENTIALS_ENV) or DEFAULT_CREDENTIALS).expanduser()
 
 
+def pacing_path() -> Path:
+    """Where this person's processes share each source's request pacing.
+
+    Beside the credentials file: a vendor limits a key, so every process asking
+    with the same credentials (an update and a backfill, or two lakes) shares
+    one lane per source.
+    """
+    return credentials_path().parent / "pacing"
+
+
 def read_toml(path: Path) -> dict:
     if not path.is_file():
         return {}

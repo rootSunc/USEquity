@@ -84,3 +84,13 @@ def test_init_writes_settings_once_and_config_reports(tmp_path, credentials, cap
     out = capsys.readouterr().out
     assert "alpaca: used" in out and "massive: not used, turned off in lake.toml" in out
     assert '"k"' not in out and "Bearer" not in out
+
+
+def test_processes_with_the_same_credentials_share_pacing(tmp_path, credentials):
+    from types import SimpleNamespace
+
+    from usequity.steps.run import fetcher_for
+
+    fetcher = fetcher_for(SimpleNamespace(root=tmp_path / "lake"))
+    assert fetcher is not None
+    assert fetcher.pacing == credentials.parent / "pacing" == config.pacing_path()

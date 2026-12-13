@@ -48,7 +48,7 @@ def fetcher_for(lake: Lake) -> Fetcher | None:
     policies = access.policies(lake.root)
     if not policies:
         return None
-    return Fetcher(policies, archive=RawArchive(lake.root / "raw"))
+    return Fetcher(policies, archive=RawArchive(lake.root / "raw"), pacing=config.pacing_path())
 
 
 def roles_for(fetcher: Fetcher | None) -> list[Assignment]:
