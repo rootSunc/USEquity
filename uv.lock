@@ -56,12 +56,16 @@ wheels = [
 [[package]]
 name = "equitylake-core"
 version = "0.1.0"
-source = { git = "https://github.com/rootSunc/CNEquity?subdirectory=src%2Fequitylake_core&rev=3f708e237f61423a4674afb05c1030c76d06dd9c#3f708e237f61423a4674afb05c1030c76d06dd9c" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "duckdb" },
     { name = "polars" },
     { name = "pyarrow" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bb/49/39211ef1fbf4d7a849b86aa558335a0478fd3ddae27ac6550f3442e73c62/equitylake_core-0.1.0.tar.gz", hash = "sha256:f2159adc02d2b6d13e84d13ba8b665d4706ba7d9b1946ff1adf069f3ee2200c4", size = 215536, upload-time = "2026-12-13T22:17:45.456Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/45/85/1c950186196564a86c00e2b74d8b0ca2dbf43a9112f0f8f0e2cdda9e2421/equitylake_core-0.1.0-py3-none-any.whl", hash = "sha256:434356facbd439ac48f1d6a6d3598a65ee5aa627f65b903f7a0b0ba1e6de0797", size = 182811, upload-time = "2026-12-13T22:17:44.071Z" },
 ]
 
 [[package]]
@@ -551,7 +555,7 @@ dev = [
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "duckdb", specifier = ">=2.0" },
-    { name = "equitylake-core", git = "https://github.com/rootSunc/CNEquity?subdirectory=src%2Fequitylake_core&rev=3f708e237f61423a4674afb05c1030c76d06dd9c" },
+    { name = "equitylake-core", specifier = "==0.1.0" },
     { name = "polars", specifier = ">=1.32" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]

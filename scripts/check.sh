@@ -36,6 +36,6 @@ from datetime import date
 
 import polars as pl
 
-assert pl.read_parquet(sys.argv[1])["date"].to_list() == [date(2024, 1, 2)]
+assert pl.read_parquet(sys.argv[1])["trade_date"].to_list() == [date(2024, 1, 2)]
 PY
 uv run --no-sync pytest
