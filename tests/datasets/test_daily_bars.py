@@ -17,7 +17,7 @@ from usequity import REGISTRY
 from usequity.datasets.daily_bars import DIVERGENCE
 from usequity.datasets.daily_bars.alpaca import BARS_SCHEMA, bars_requests, parse_bars
 from usequity.datasets.daily_bars.massive import grouped_request, parse_grouped
-from usequity.market import ROLES
+from usequity.market import BUILT_IN_ROLES
 from usequity.roles import resolve
 from usequity.steps.run import backfill, replace_sources, roles_for, update
 from usequity.symbols import plain
@@ -409,7 +409,9 @@ def test_a_lake_can_leave_verification_out_though_it_could_verify(lake):
     market.grouped[FRIDAY] = market.bars[FRIDAY] = {"AAA": 11.0}
     fetcher = market.fetcher(lake.root)
     roles = resolve(
-        ROLES, {"alpaca": "", "massive": ""}, {"datasets": {"daily_bars": {"verify": False}}}
+        BUILT_IN_ROLES,
+        {"alpaca": "", "massive": ""},
+        {"datasets": {"daily_bars": {"verify": False}}},
     )
     report = update(
         lake,
@@ -429,7 +431,7 @@ def test_without_a_primary_source_no_bars_are_asked_for(lake):
     market = Market()
     market.grouped[FRIDAY] = market.bars[FRIDAY] = {"AAA": 11.0}
     fetcher = market.fetcher(lake.root)
-    roles = resolve(ROLES, {"alpaca": "no credentials", "massive": ""}, {})
+    roles = resolve(BUILT_IN_ROLES, {"alpaca": "no credentials", "massive": ""}, {})
     report = update(
         lake,
         now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),

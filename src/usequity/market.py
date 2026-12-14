@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 from equitylake_core.spec import Registry
@@ -23,8 +24,9 @@ from usequity.datasets import (
     shares_outstanding,
     trading_calendar,
 )
+from usequity.plugins import PluginError, installed
 from usequity.roles import Use
-from usequity.sources import Info, alpaca, massive, openfigi, sec, yahoo
+from usequity.sources import Info, alpaca, massive, openfigi, sec
 
 REGISTRY = Registry(
     [
@@ -48,14 +50,14 @@ REGISTRY = Registry(
     zone=EASTERN,
 )
 
-#: Every vendor this package can ask, by name.
-VENDORS: dict[str, Info] = {
-    info.name: info for info in (alpaca.INFO, massive.INFO, openfigi.INFO, sec.INFO, yahoo.INFO)
+#: Every vendor this package can ask without a plugin, by name.
+BUILT_IN_VENDORS: dict[str, Info] = {
+    info.name: info for info in (alpaca.INFO, massive.INFO, openfigi.INFO, sec.INFO)
 }
 
-#: The roles of every fetched dataset. Identity is one fetch for two datasets,
-#: declared under ``securities``.
-ROLES: dict[str, tuple[Use, ...]] = {
+#: The roles of every fetched dataset, before plugins add candidates. Identity
+#: is one fetch for two datasets, declared under ``securities``.
+BUILT_IN_ROLES: dict[str, tuple[Use, ...]] = {
     securities.SECURITIES.name: securities.ROLES,
     daily_bars.SPEC.name: daily_bars.ROLES,
     official_closes.SPEC.name: official_closes.ROLES,
@@ -64,6 +66,34 @@ ROLES: dict[str, tuple[Use, ...]] = {
     financial_facts.SPEC.name: financial_facts.ROLES,
     cover_pages.SPEC.name: cover_pages.ROLES,
 }
+
+
+def vendors() -> dict[str, Info]:
+    """Every vendor this install can ask: the built-in ones, then the plugins'."""
+    found = dict(BUILT_IN_VENDORS)
+    for name, plugin in installed().items():
+        if name in found:
+            raise PluginError(f"a plugin adds the vendor {name}, which is built in")
+        found[name] = plugin.vendor
+    return found
+
+
+def roles() -> dict[str, tuple[Use, ...]]:
+    """The roles of every fetched dataset, each plugin's vendor tried after the built-in ones."""
+    merged = dict(BUILT_IN_ROLES)
+    for name, plugin in installed().items():
+        for dataset, wanted in plugin.roles.items():
+            uses = merged.get(dataset)
+            if uses is None:
+                raise PluginError(f"plugin {name}: {dataset} is not a dataset with sources")
+            unknown = sorted(set(wanted) - {use.role for use in uses})
+            if unknown:
+                raise PluginError(f"plugin {name}: {dataset} has no role {', '.join(unknown)}")
+            merged[dataset] = tuple(
+                replace(use, candidates=(*use.candidates, name)) if use.role in wanted else use
+                for use in uses
+            )
+    return merged
 
 
 class LakeCalendar:

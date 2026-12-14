@@ -14,7 +14,6 @@ usequity clean --keep-days
 usequity config
 usequity doctor
 usequity init
-usequity init --profile
 usequity load
 usequity load --adjust
 usequity load --as-of

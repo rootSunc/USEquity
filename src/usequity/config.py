@@ -36,24 +36,14 @@ LAKE_TEMPLATE = """\
 # Or leave one role of one dataset empty (`usequity sources` lists the roles):
 # [datasets.daily_bars]
 # verify = false
-"""
 
-
-DEMO_TEMPLATE = """\
-# A demo lake: no keys. Bars, splits and dividends of a few tickers come from
-# Yahoo (unofficial, today's tickers only); SEC filings and financials of the
-# same companies need only a contact address (SEC_USER_AGENT, see
-# `usequity config`). Add an Alpaca key for the whole market since 2016.
-
-[sources.yahoo]
-enabled = true
-
-[watchlist]
-symbols = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "BRK.B", "JPM", "SPY"]
-
-[sec]
-# "watchlist": only the watchlist's issuers; "all": every listed company (3 GB first fill).
-scope = "watchlist"
+# SEC needs no key, only a contact address (SEC_USER_AGENT). Without the whole
+# market, follow a few companies:
+# [watchlist]
+# symbols = ["AAPL", "MSFT", "NVDA"]
+#
+# [sec]
+# scope = "watchlist"   # "all": every listed company (3 GB first fill)
 """
 
 
@@ -91,11 +81,11 @@ def lake_settings(root: str | Path | None) -> dict:
     return read_toml(Path(root) / LAKE_FILE) if root is not None else {}
 
 
-def write_lake_template(root: str | Path, *, demo: bool = False) -> None:
+def write_lake_template(root: str | Path) -> None:
     """Give a new lake a ``lake.toml`` that explains itself; an existing one is left alone."""
     target = Path(root) / LAKE_FILE
     if not target.exists():
-        target.write_text(DEMO_TEMPLATE if demo else LAKE_TEMPLATE, encoding="utf-8")
+        target.write_text(LAKE_TEMPLATE, encoding="utf-8")
 
 
 def watchlist(root: str | Path | None = None) -> list[str]:

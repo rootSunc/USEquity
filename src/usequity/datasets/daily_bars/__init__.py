@@ -7,8 +7,8 @@ from usequity.roles import Use
 ROLES = (
     Use(
         "primary",
-        # Yahoo only for a watchlist, under today's tickers (see datasets/daily_bars/yahoo.py).
-        ("alpaca", "yahoo"),
+        # A plugin may add a watchlist source (usequity.plugins.WatchlistBars).
+        ("alpaca",),
         gives="the bars, 2016 on, under the ticker each security traded as that day",
         without="no daily bars are fetched",
     ),

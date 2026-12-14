@@ -20,7 +20,7 @@ from usequity.roles import Use
 ROLES = (
     Use(
         "primary",
-        ("massive", "yahoo"),
+        ("massive",),
         gives="splits since 1978 and cash dividends since 2016",
         without="corporate actions and adjustment factors are not refreshed",
     ),

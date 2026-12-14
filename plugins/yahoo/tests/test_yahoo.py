@@ -1,4 +1,4 @@
-"""Yahoo: raw prices restored from adjusted ones, a watchlist kept current, and no mixing of sources."""
+"""Yahoo: the plugin is found, raw prices restored from adjusted ones, a watchlist kept current, and no mixing of sources."""
 
 from __future__ import annotations
 
@@ -10,10 +10,13 @@ import polars as pl
 import pytest
 from equitylake_core.extensions import ExtensionUnavailableError
 from equitylake_core.source import Fetcher, Policy, Response
+from usequity_yahoo import PLUGIN
+from usequity_yahoo.chart import YahooChart, parse_chart
 
 from usequity import REGISTRY, USLake
-from usequity.datasets.daily_bars.yahoo import GUESSED, parse_chart
-from usequity.market import ROLES
+from usequity.datasets.daily_bars.spec import GUESSED
+from usequity.market import roles
+from usequity.plugins import installed, split_answer
 from usequity.roles import resolve
 from usequity.steps.run import backfill, replace_sources, update
 
@@ -76,6 +79,13 @@ def chart(rows, splits=(), dividends=()):
 D1, D2, D3, D4 = date(2026, 6, 1), date(2026, 6, 2), date(2026, 6, 3), date(2026, 6, 4)
 
 
+def test_the_plugin_is_found_and_fills_its_roles_after_the_built_in_vendors():
+    assert installed()["yahoo"] is PLUGIN
+    found = roles()
+    assert found["daily_bars"][0].candidates == ("alpaca", "yahoo")
+    assert found["corporate_actions"][0].candidates == ("massive", "yahoo")
+
+
 def test_split_adjusted_prices_and_dividends_are_restored():
     body = chart(
         [(D1, 400.0), (D2, 404.0), (D3, 101.0)], splits=[(D3, 4, 1)], dividends=[(D2, 0.96)]
@@ -95,8 +105,6 @@ def test_split_adjusted_prices_and_dividends_are_restored():
 def test_one_chart_request_carries_bars_and_actions():
     from equitylake_core.source import gather
 
-    from usequity.datasets.daily_bars.yahoo import YahooChart, split_chart
-
     body = chart(
         [(D1, 400.0), (D2, 404.0), (D3, 101.0)], splits=[(D3, 4, 1)], dividends=[(D2, 0.96)]
     )
@@ -109,7 +117,7 @@ def test_one_chart_request_carries_bars_and_actions():
     )
     assert [symbol for symbol, _period in market.asked] == ["BRK-B", "GONE"]
     assert [exc.status for exc in gathered.failed] == [404]
-    bars, actions = split_chart(gathered.rows)
+    bars, actions = split_answer(gathered.rows)
     direct_bars, direct_actions = parse_chart(body, "BRK.B")
     assert bars.select("trade_date", "symbol", "close", "volume", "flags").rows() == (
         direct_bars.select("trade_date", "symbol", "close", "volume", "flags").rows()
@@ -161,7 +169,7 @@ def lake(tmp_path):
     return made
 
 
-YAHOO = resolve(ROLES, {"alpaca": "no key", "massive": "no key", "sec": "no", "yahoo": ""}, {})
+YAHOO = resolve(roles(), {"alpaca": "no key", "massive": "no key", "sec": "no", "yahoo": ""}, {})
 NOW = datetime(2026, 6, 5, 12, tzinfo=UTC)
 
 
@@ -187,7 +195,7 @@ def test_a_watchlist_lake_keeps_bars_and_actions_from_yahoo(lake):
 def test_sources_are_not_mixed_until_replaced(lake):
     market = Chart({"BRK-B": chart([(D1, 400.0), (D2, 404.0)])})
     update(lake, now=NOW, fetcher=market.fetcher(), roles=YAHOO, identity=False)
-    alpaca = resolve(ROLES, {"alpaca": "", "massive": "no", "sec": "no", "yahoo": ""}, {})
+    alpaca = resolve(roles(), {"alpaca": "", "massive": "no", "sec": "no", "yahoo": ""}, {})
     report = update(
         lake, now=NOW, fetcher=market.fetcher(), roles=alpaca, identity=False, actions=False
     )
@@ -243,7 +251,7 @@ def test_yahoo_switch_rejects_provider_errors_and_incomplete_history_before_retr
 
     market.answers["BRK-B"] = chart([(D1, 400.0)])
     partial = replace_sources(lake, market.fetcher(), YAHOO, D1, D2, now=NOW)
-    assert partial.failures == ["Yahoo replacement is missing 1 stored bars: BRK.B"]
+    assert partial.failures == ["yahoo replacement is missing 1 stored bars: BRK.B"]
     assert not partial.commits and lake.snapshot() == before
 
     market.answers["BRK-B"] = chart([(D1, 400.0), (D2, 404.0), (D3, 411.0)])

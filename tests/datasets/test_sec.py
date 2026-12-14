@@ -375,15 +375,17 @@ def test_without_a_contact_sec_is_not_asked(lake):
 
 
 def test_filings_fill_without_the_facts_role_and_facts_catch_up_when_enabled(lake):
-    from usequity.market import ROLES
+    from usequity.market import BUILT_IN_ROLES
     from usequity.roles import resolve
     from usequity.steps import sec as sec_lake
 
     edgar = Edgar()
     moment = datetime(2025, 11, 4, 12, tzinfo=UTC)
-    disabled = {name: "no" for name in ("alpaca", "massive", "yahoo", "openfigi")}
+    disabled = {name: "no" for name in ("alpaca", "massive", "openfigi")}
     roles = resolve(
-        ROLES, {**disabled, "sec": ""}, {"datasets": {"financial_facts": {"primary": False}}}
+        BUILT_IN_ROLES,
+        {**disabled, "sec": ""},
+        {"datasets": {"financial_facts": {"primary": False}}},
     )
     report = update(lake, now=moment, roles=roles, fetcher=edgar.fetcher(lake.root), identity=False)
     assert not report.failures

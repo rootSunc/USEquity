@@ -31,7 +31,7 @@ from usequity import (
     versions,
 )
 from usequity.datasets.daily_bars import coverage as bar_coverage
-from usequity.market import VENDORS
+from usequity.market import BUILT_IN_VENDORS, vendors
 from usequity.roles import primary
 from usequity.steps.run import (
     Report,
@@ -43,39 +43,12 @@ from usequity.steps.run import (
     update,
 )
 
-#: Where a demo lake goes when no root is named, apart from a real one.
-DEMO_ROOT = "~/usequity-demo"
-
 
 def _init(args: argparse.Namespace) -> int:
-    demo = args.profile == "demo"
-    root = lake_root(args.root or (DEMO_ROOT if demo else None))
-    lake = USLake.init(root, REGISTRY)
-    config.write_lake_template(lake.root, demo=demo)
+    lake = USLake.init(lake_root(args.root), REGISTRY)
+    config.write_lake_template(lake.root)
     print(f"lake ready at {lake.root}")
-    if not demo:
-        return 0
-    print(
-        "filling the demo: a few tickers from Yahoo, and their SEC filings if SEC_USER_AGENT is set"
-    )
-    args.root = str(lake.root)
-    for flag in ("since", "identity", "actions", "sec_fill"):
-        setattr(args, flag, None)
-    code = _update(args)
-    print(
-        f"""
-try it:
-  usequity --root {lake.root} status
-  usequity --root {lake.root} load daily_bars --symbols AAPL --start 2026-01-01 --adjust qfq
-  usequity --root {lake.root} load fundamentals --symbols NVDA --columns item,period_end,days,value
-
-  from usequity import open_lake
-  lake = open_lake("{lake.root}")
-  lake.load("fundamentals", symbols=["AAPL"], as_of="2024-03-01")
-
-The whole market since 2016 needs a free Alpaca key: see `usequity config`."""
-    )
-    return code
+    return 0
 
 
 def _config(args: argparse.Namespace) -> int:
@@ -97,8 +70,12 @@ def _config(args: argparse.Namespace) -> int:
 def _sources(args: argparse.Namespace) -> int:
     root = lake_root(args.root)
     print("vendors")
+    known = vendors()
     for state in access.source_states(root):
-        info = VENDORS[state.name]
+        info = known.get(state.name)
+        if info is None:
+            print(f"  {state.name:<9} {'not usable':<11} {state.reason}")
+            continue
         terms = ("official" if info.official else "unofficial") + (
             ", may be passed on" if info.redistributable else ", not to be passed on"
         )
@@ -418,8 +395,10 @@ def _status(args: argparse.Namespace) -> int:
         role = fed.get(item.dataset, item.dataset)
         if cells is not None and any(r.dataset == role for r in roles) and role not in filled:
             note = "no source (see `usequity sources`)"
-        if item.dataset == "daily_bars" and "yahoo" in stored_sources(lake, "daily_bars"):
-            note += "; Yahoo watchlist, under today's tickers"
+        if item.dataset == "daily_bars":
+            watchlist = sorted(stored_sources(lake, "daily_bars") - set(BUILT_IN_VENDORS))
+            if watchlist:
+                note += f"; {', '.join(watchlist)} watchlist, under today's tickers"
         if item.dataset == "daily_bars" and pending:
             missing = sum(map(len, pending.values()))
             unverified = sum(not symbols for symbols in pending.values())
@@ -499,13 +478,6 @@ def cli(ctx: click.Context, root: str | None) -> None:
 
 
 @cli.command("init", help="make an empty lake")
-@click.option(
-    "--profile",
-    type=click.Choice(["empty", "demo"]),
-    default="empty",
-    help="demo: no keys, ten tickers from Yahoo and their SEC data, filled right away "
-    f"(default root {DEMO_ROOT})",
-)
 @click.pass_context
 def init_command(ctx: click.Context, **options: object) -> int:
     return _call("_init", ctx, **options)

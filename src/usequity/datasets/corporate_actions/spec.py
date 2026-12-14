@@ -46,7 +46,7 @@ SPEC = DatasetSpec(
         "new_symbol": "VARCHAR",
         "new_shares": "DOUBLE",
         # A cash dividend's "regular" or "special"; a merger's "cash", "stock" or
-        # "stock_and_cash"; else the action, or Yahoo's "odd_ratio".
+        # "stock_and_cash"; else the action, or a watchlist source's "odd_ratio".
         "kind": "VARCHAR",
         "source": "VARCHAR",
         # One of CHECKS for a split-family row since 2016 when Alpaca was asked; else null.

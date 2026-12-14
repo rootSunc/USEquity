@@ -33,24 +33,13 @@ import polars as pl
 from equitylake_core.source import Request
 
 from usequity.datasets.daily_bars.spec import GUESSED
-from usequity.sources.yahoo import NAME
+from usequity.plugins import BARS_SCHEMA
+
+NAME = "yahoo"
 
 CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 #: How old an odd-ratio event must be before Yahoo's prices are trusted to include it.
 SETTLED = timedelta(days=120)
-
-BARS_SCHEMA = {
-    "trade_date": pl.Date,
-    "symbol": pl.String,
-    "open": pl.Float64,
-    "high": pl.Float64,
-    "low": pl.Float64,
-    "close": pl.Float64,
-    "volume": pl.Float64,
-    "vwap": pl.Float64,
-    "trades": pl.Int64,
-    "flags": pl.List(pl.String),
-}
 
 
 def vendor_symbol(symbol: str) -> str:
@@ -77,7 +66,7 @@ class YahooChart:
     frame per source, and this answer is the source of two datasets, so
     ``parse`` puts both kinds of row in that frame when ``actions`` is set.
     A row with ``trade_date`` is a bar; a row with ``ex_date`` is a corporate
-    action. The step splits them (:func:`split_chart`) and writes each
+    action. The step splits them (:func:`usequity.plugins.split_answer`) and writes each
     dataset. One request, whether or not the answer was archived.
     """
 
@@ -116,23 +105,6 @@ class YahooChart:
         if bars.is_empty():
             return actions
         return pl.concat([bars, actions], how="diagonal_relaxed")
-
-
-def split_chart(frame: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """The bars and the corporate actions in a :class:`YahooChart` answer."""
-    empty_bars = pl.DataFrame(schema=BARS_SCHEMA)
-    if frame.is_empty() or "trade_date" not in frame.columns:
-        bars = empty_bars
-    else:
-        bars = frame.filter(pl.col("trade_date").is_not_null()).select(list(BARS_SCHEMA))
-    if frame.is_empty() or "ex_date" not in frame.columns:
-        actions = pl.DataFrame()
-    else:
-        keep = [
-            column for column in frame.columns if column == "symbol" or column not in BARS_SCHEMA
-        ]
-        actions = frame.filter(pl.col("ex_date").is_not_null()).select(keep)
-    return bars, actions
 
 
 def chart_request(symbol: str, start: date, end: date) -> Request:

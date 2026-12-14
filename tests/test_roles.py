@@ -11,7 +11,7 @@ from equitylake_core.spec import DatasetSpec
 from usequity import config
 from usequity.cli import main
 from usequity.datasets import __path__ as datasets_path
-from usequity.market import REGISTRY, ROLES, VENDORS
+from usequity.market import REGISTRY, roles, vendors
 from usequity.roles import RoleError, Use, lost, primary, resolve, sources_for
 
 BARS = (
@@ -64,11 +64,12 @@ def test_settings_that_do_not_fit_are_refused(settings, message):
 
 
 def test_every_declared_candidate_is_a_known_vendor_and_every_dataset_has_one_primary():
-    for dataset, uses in ROLES.items():
+    known = vendors()
+    for dataset, uses in roles().items():
         assert dataset in REGISTRY
         assert [use.role for use in uses].count("primary") == 1, dataset
         for use in uses:
-            assert set(use.candidates) <= set(VENDORS), (dataset, use.role)
+            assert set(use.candidates) <= set(known), (dataset, use.role)
 
 
 def test_every_dataset_spec_is_registered():

@@ -10,7 +10,7 @@ uv run usequity status
 uv run usequity load trading_calendar --start 2026-01-02
 ```
 
-用 `--root` 或 `USEQUITY_ROOT` 选择湖目录。设置写在湖的 `lake.toml`，凭证来自环境变量或 `configs/credentials.example.toml` 所示的凭证文件。用 `usequity config` 查看位置，`usequity sources` 查看来源，`init --profile demo` 试用免密钥的 Yahoo 自选清单。
+用 `--root` 或 `USEQUITY_ROOT` 选择湖目录。设置写在湖的 `lake.toml`，凭证来自环境变量或 `configs/credentials.example.toml` 所示的凭证文件。用 `usequity config` 查看位置，`usequity sources` 查看来源。Yahoo 自选清单日线是单独的插件，见 [`plugins/yahoo`](plugins/yahoo/README.md)。
 
 ```python
 from usequity import open_lake

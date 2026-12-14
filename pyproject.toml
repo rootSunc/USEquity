@@ -29,13 +29,21 @@ dev = [
     "exchange-calendars>=4.5",
     "pytest>=8",
     "ruff>=0.15,<0.16",
+    # The plugins under plugins/, so their tests run with this package's.
+    "usequity-yahoo",
 ]
+
+[tool.uv.workspace]
+members = ["plugins/yahoo"]
+
+[tool.uv.sources]
+usequity-yahoo = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/usequity"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "plugins/yahoo/tests"]
 markers = ["failing_step: the test makes an update step fail on purpose"]
 
 [tool.ruff]

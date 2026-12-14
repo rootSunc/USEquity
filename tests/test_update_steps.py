@@ -12,12 +12,12 @@ from equitylake_core.source import Fetcher, Policy, Response
 
 from usequity import REGISTRY, USLake
 from usequity.datasets.corporate_actions.source import SCHEMA
-from usequity.market import ROLES
+from usequity.market import BUILT_IN_ROLES
 from usequity.roles import resolve
 from usequity.steps.run import update
 
 NOW = datetime(2026, 11, 18, 12, tzinfo=UTC)
-MASSIVE_ONLY = resolve(ROLES, {"alpaca": "no", "massive": "", "sec": "no", "yahoo": "no"}, {})
+MASSIVE_ONLY = resolve(BUILT_IN_ROLES, {"alpaca": "no", "massive": "", "sec": "no"}, {})
 
 
 @pytest.fixture
@@ -100,7 +100,7 @@ def test_a_failing_step_is_reported_and_the_rest_still_run(lake, monkeypatch):
     monkeypatch.setattr("usequity.steps.run._refresh_actions", broken)
     ran = []
     monkeypatch.setattr("usequity.steps.run._refresh_sec", lambda *a, **k: ran.append("sec"))
-    roles = resolve(ROLES, {"alpaca": "no", "massive": "", "sec": "", "yahoo": "no"}, {})
+    roles = resolve(BUILT_IN_ROLES, {"alpaca": "no", "massive": "", "sec": ""}, {})
     report = update(lake, now=NOW, fetcher=massive([]), roles=roles, identity=False, actions=True)
     assert len(report.failures) == 1
     assert report.failures[0].startswith("corporate actions: failed")
@@ -118,7 +118,7 @@ def test_each_step_of_an_update_lands_in_the_run_table(lake, monkeypatch):
     from usequity import health
 
     monkeypatch.setattr("usequity.steps.run._refresh_sec", lambda *a, **k: None)
-    roles = resolve(ROLES, {"alpaca": "no", "massive": "", "sec": "", "yahoo": "no"}, {})
+    roles = resolve(BUILT_IN_ROLES, {"alpaca": "no", "massive": "", "sec": ""}, {})
     table = health.journal(lake.root)
     with table.run("update") as run:
         report = update(

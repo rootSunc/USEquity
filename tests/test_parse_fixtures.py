@@ -22,7 +22,6 @@ CASES: dict[tuple[str, str], tuple[str, str]] = {
         "massive/grouped_day.json",
         "grouped",
     ),
-    ("usequity.datasets.daily_bars.yahoo", "parse_chart"): ("yahoo/chart.json", "chart"),
     ("usequity.datasets.official_closes.alpaca", "parse_closing_prints"): (
         "alpaca/trades_page.json",
         "prints",
@@ -88,9 +87,6 @@ def _call(module: str, name: str, kind: str, body: bytes):
         assert frame["symbol"].to_list() == ["AAA"]
     elif kind == "grouped":
         assert function(body)["symbol"].to_list() == ["AAA", "BBB"]
-    elif kind == "chart":
-        bars, actions = function(body, "BRK.B")
-        assert bars.height == 3 and actions.height == 2
     elif kind == "prints":
         assert function(body)["symbol"].to_list() == ["AAA"]
     elif kind == "frame":

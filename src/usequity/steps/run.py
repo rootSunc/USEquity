@@ -23,12 +23,14 @@ from usequity.datasets import (
 )
 from usequity.datasets.daily_bars import closes as bar_closes
 from usequity.datasets.daily_bars import coverage as bar_coverage
-from usequity.datasets.daily_bars.yahoo import GUESSED, YahooChart, split_chart
+from usequity.datasets.daily_bars.spec import GUESSED
 from usequity.datasets.official_closes.prices import closes
 from usequity.health import Report, due, final_session, refreshed_label
-from usequity.market import ROLES, VENDORS
+from usequity.market import roles as market_roles
+from usequity.market import vendors
+from usequity.plugins import WatchlistBars, split_answer, watchlist_vendor
 from usequity.roles import Assignment, lost, primary, resolve
-from usequity.sources import alpaca, massive, sec, yahoo
+from usequity.sources import alpaca, massive, sec
 from usequity.steps import bars as bar_refresh
 from usequity.steps import sec as sec_lake
 from usequity.steps.actions import FACTORS_COMPUTED as _FACTORS_COMPUTED
@@ -54,7 +56,8 @@ def fetcher_for(lake: Lake) -> Fetcher | None:
 def roles_for(fetcher: Fetcher | None) -> list[Assignment]:
     """Fill every role from the vendors *fetcher* may ask, as a lake with no settings would."""
     names = set(fetcher.policies) if fetcher is not None else set()
-    return resolve(ROLES, {name: "" if name in names else "not configured" for name in VENDORS}, {})
+    usable = {name: "" if name in names else "not configured" for name in vendors()}
+    return resolve(market_roles(), usable, {})
 
 
 def update(
@@ -121,14 +124,22 @@ def update(
         # Keep the source check and writes together while another process may switch sources.
         with lake_lock(lake.root):
             bars_from = _settled_source(lake, "daily_bars", primary(roles, "daily_bars"), report)
-            if bars_from == yahoo.NAME:
-                yahoo_actions = primary(roles, "corporate_actions") == yahoo.NAME
-                if yahoo_actions:
-                    yahoo_actions = (
-                        _settled_source(lake, "corporate_actions", yahoo.NAME, report) == yahoo.NAME
+            watch = watchlist_vendor(bars_from)
+            if bars_from is not None and watch is not None:
+                with_actions = primary(roles, "corporate_actions") == bars_from
+                if with_actions:
+                    with_actions = (
+                        _settled_source(lake, "corporate_actions", bars_from, report) == bars_from
                     )
                 _fetch_watchlist(
-                    lake, fetcher, report, moment, actions=yahoo_actions, progress=progress
+                    lake,
+                    fetcher,
+                    report,
+                    moment,
+                    bars_from,
+                    watch,
+                    actions=with_actions,
+                    progress=progress,
                 )
             elif bars_from is not None:
                 bar_refresh.fetch_sessions(
@@ -313,24 +324,26 @@ def _fetch_watchlist(
     fetcher: Fetcher,
     report: Report,
     moment: datetime,
+    vendor: str,
+    watch: WatchlistBars,
     *,
     actions: bool,
     start: date | None = None,
     end: date | None = None,
     progress: Callable[[str], None] = lambda _line: None,
 ) -> None:
-    """Bars (and, with *actions*, splits and dividends) of the watchlist's tickers from Yahoo.
+    """Bars (and, with *actions*, splits and dividends) of the watchlist's tickers from *vendor*.
 
     Each ticker is asked from a little before its last stored session, or
     from *start* (2016) when nothing is stored or its rows still rest on a
-    spin-off Yahoo may not have applied yet. One snapshot for the lot.
+    spin-off the vendor may not have applied yet. One snapshot for the lot.
     """
     symbols = config.watchlist(lake.root)
     final = final_session(lake, moment)
     if not symbols:
         report.notes.append(
-            "daily_bars: Yahoo fills only a watchlist; list tickers under [watchlist] symbols "
-            "in lake.toml"
+            f"daily_bars: {vendor} fills only a watchlist; list tickers under [watchlist] "
+            "symbols in lake.toml"
         )
         return
     if final is None:
@@ -361,7 +374,7 @@ def _fetch_watchlist(
         {"period": [final.isoformat()] * len(due), "entity": list(due)},
         schema={"period": pl.String, "entity": pl.String},
     )
-    gathered = gather(fetcher, YahooChart(due, final, actions=actions), gaps)
+    gathered = gather(fetcher, watch.source(due, final, actions), gaps)
     failed = {
         exc.request.cells[0][1] if exc.request.cells else exc.request.key.split("/")[1]: exc
         for exc in gathered.failed
@@ -370,26 +383,28 @@ def _fetch_watchlist(
         answer = failed.get(symbol)
         if answer is None:
             continue
-        reason = "not on Yahoo (delisted, or not its ticker)" if answer.status == 404 else answer
+        reason = watch.absent if answer.status == 404 else answer
         report.notes.append(f"{symbol}: {reason}")
         if answer.status != 404:
-            report.failures.append(f"Yahoo {symbol}: {answer}")
-    bars, happened = split_chart(gathered.rows)
+            report.failures.append(f"{vendor} {symbol}: {answer}")
+    bars, happened = split_answer(gathered.rows)
     rows = bars
     events = [happened] if actions and happened.height else []
     with lake.write(f"watchlist-{moment:%Y%m%d}") as write:
         if rows.height:
-            accepted = bar_closes.put(write, lake, rows.with_columns(source=pl.lit(yahoo.NAME)))
+            accepted = bar_closes.put(write, lake, rows.with_columns(source=pl.lit(vendor)))
             if accepted != rows.height:
-                report.failures.append(f"Yahoo daily bars: {rows.height - accepted} rejected rows")
+                report.failures.append(
+                    f"{vendor} daily bars: {rows.height - accepted} rejected rows"
+                )
         if actions:
             if events:
-                happened = pl.concat(events, how="diagonal").with_columns(source=pl.lit(yahoo.NAME))
+                happened = pl.concat(events, how="diagonal").with_columns(source=pl.lit(vendor))
                 numbered = corporate_actions.number(happened)
                 accepted = write.put("corporate_actions", numbered)
                 if accepted != numbered.height:
                     report.failures.append(
-                        f"Yahoo corporate actions: {numbered.height - accepted} rejected rows"
+                        f"{vendor} corporate actions: {numbered.height - accepted} rejected rows"
                     )
             write.empty("corporate_actions", [refreshed_label(moment.date())])
         commit = write.commit(message=f"watchlist {moment.date()}")
@@ -474,8 +489,9 @@ def replace_sources(
 
     replacing_bars = "daily_bars" in changed
     replacing_actions = "corporate_actions" in changed
-    yahoo_bars = replacing_bars and bars_from == yahoo.NAME
-    yahoo_actions = replacing_actions and actions_from == yahoo.NAME
+    watch_bars = replacing_bars and watchlist_vendor(bars_from) is not None
+    watch_actions = replacing_actions and watchlist_vendor(actions_from) is not None
+    watched = bars_from if watch_bars else actions_from
     parent = lake.root / "staging"
     parent.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix="replace-", dir=parent) as tmp:
@@ -488,13 +504,16 @@ def replace_sources(
                 write.replace(dataset, Lake.load(lake, dataset, snapshot=base))
             write.commit()
         fetched = Report()
-        if yahoo_bars or yahoo_actions:
+        watch = watchlist_vendor(watched)
+        if (watch_bars or watch_actions) and watched is not None and watch is not None:
             _fetch_watchlist(
                 staged,
                 fetcher,
                 fetched,
                 moment,
-                actions=yahoo_actions,
+                watched,
+                watch,
+                actions=watch_actions,
                 start=start,
                 end=end,
                 progress=progress,
@@ -524,10 +543,10 @@ def replace_sources(
         if report.failures or report.missing:
             return report
         tables = {dataset: Lake.load(staged, dataset) for dataset in sorted(changed)}
-        if yahoo_bars:
-            _check_yahoo_replacement(lake, staged, base, start, end, report)
-        elif yahoo_actions and Lake.load(staged, "daily_bars", columns=["symbol"]).is_empty():
-            report.failures.append("Yahoo returned no bars for the configured watchlist")
+        if watch_bars:
+            _check_watchlist_replacement(lake, staged, base, start, end, watched, report)
+        elif watch_actions and Lake.load(staged, "daily_bars", columns=["symbol"]).is_empty():
+            report.failures.append(f"{watched} returned no bars for the configured watchlist")
         for dataset, rows in tables.items():
             if rows.is_empty() and (dataset == "daily_bars" or actions_from == massive.NAME):
                 report.failures.append(f"{dataset}: the new source returned no rows")
@@ -545,13 +564,19 @@ def replace_sources(
     return report
 
 
-def _check_yahoo_replacement(
-    lake: Lake, staged: Lake, base: int, start: date, end: date | None, report: Report
+def _check_watchlist_replacement(
+    lake: Lake,
+    staged: Lake,
+    base: int,
+    start: date,
+    end: date | None,
+    vendor: str | None,
+    report: Report,
 ) -> None:
     keys = ["trade_date", "symbol"]
     new = Lake.load(staged, "daily_bars", columns=keys)
     if new.is_empty():
-        report.failures.append("Yahoo returned no bars for the configured watchlist")
+        report.failures.append(f"{vendor} returned no bars for the configured watchlist")
         return
     old = Lake.load(
         lake,
@@ -566,7 +591,7 @@ def _check_yahoo_replacement(
     if missing.height:
         symbols = ", ".join(sorted(missing["symbol"].unique()))
         report.failures.append(
-            f"Yahoo replacement is missing {missing.height:,} stored bars: {symbols}"
+            f"{vendor} replacement is missing {missing.height:,} stored bars: {symbols}"
         )
 
 

@@ -4,8 +4,8 @@ set -eu
 cd "$(dirname "$0")/.."
 
 uv sync --locked --offline
-uv run --no-sync ruff check src tests
-uv run --no-sync ruff format --check src tests
+uv run --no-sync ruff check src tests plugins
+uv run --no-sync ruff format --check src tests plugins
 
 if ! uv run --no-sync python - <<'PY'
 import duckdb

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "usequity-yahoo"
+version = "0.1.0"
+description = "Yahoo Finance as a usequity source: a watchlist's daily bars, splits and dividends, unofficial"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "equitylake-core==0.1.0",
+    "polars>=1.32",
+    "usequity==0.2.0",
+]
+
+[project.entry-points."usequity.plugins"]
+yahoo = "usequity_yahoo:PLUGIN"
+
+[tool.uv.sources]
+usequity = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/usequity_yahoo"]

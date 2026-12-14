@@ -19,7 +19,7 @@ stands in when it starts late. A spin-off moves ``price_factor`` and not
 ``share_factor``, because the number of shares does not change. One without
 both prices is left out and flagged.
 
-Massive's (or Yahoo's) splits count. An Alpaca split, reverse split or stock
+Massive's (or a watchlist source's) splits count. An Alpaca split, reverse split or stock
 dividend counts only where Massive has none (``cross_check`` is
 ``alpaca_only``), and then only when the ex-date close against the previous
 close shows it, or when the ratio is under ``SPLIT_VISIBLE`` and too small to

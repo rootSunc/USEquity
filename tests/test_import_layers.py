@@ -20,6 +20,8 @@ RANKS: dict[str, int] = {
     "usequity.sources": 10,
     # One directory per dataset: spec, each vendor's requests and parsing, pure derivations.
     "usequity.datasets": 20,
+    # What a plugin declares, and finding the installed ones.
+    "usequity.plugins": 25,
     # The four market interfaces.
     "usequity.identity": 30,
     "usequity.calendar": 30,

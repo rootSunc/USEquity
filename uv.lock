@@ -13,6 +13,12 @@ resolution-markers = [
     "python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
+[manifest]
+members = [
+    "usequity",
+    "usequity-yahoo",
+]
+
 [[package]]
 name = "click"
 version = "8.5.1"
@@ -549,6 +555,7 @@ dev = [
     { name = "exchange-calendars" },
     { name = "pytest" },
     { name = "ruff" },
+    { name = "usequity-yahoo" },
 ]
 
 [package.metadata]
@@ -565,4 +572,22 @@ dev = [
     { name = "exchange-calendars", specifier = ">=4.5" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.15,<0.16" },
+    { name = "usequity-yahoo", editable = "plugins/yahoo" },
+]
+
+[[package]]
+name = "usequity-yahoo"
+version = "0.1.0"
+source = { editable = "plugins/yahoo" }
+dependencies = [
+    { name = "equitylake-core" },
+    { name = "polars" },
+    { name = "usequity" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "equitylake-core", specifier = "==0.1.0" },
+    { name = "polars", specifier = ">=1.32" },
+    { name = "usequity", editable = "." },
 ]

@@ -9,13 +9,13 @@ from usequity.datasets import flags
 
 #: The second source's open, high, low or close is not the stored one.
 DIVERGENCE = "cross_source_divergence"
-#: Restored through an odd-ratio event Yahoo may not have applied yet.
+#: Restored through an odd-ratio event a watchlist source may not have applied yet.
 GUESSED = "spin_off_guessed"
 FLAGS = {
     DIVERGENCE: "the second source's open, high, low or close is not the stored one",
     GUESSED: (
-        "restored from Yahoo's adjusted prices through a recent odd-ratio event "
-        "Yahoo may not have applied yet"
+        "restored from a watchlist source's adjusted prices through a recent odd-ratio "
+        "event it may not have applied yet"
     ),
 }
 

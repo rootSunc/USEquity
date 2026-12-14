@@ -226,7 +226,7 @@ def reconcile(events: pl.DataFrame) -> pl.DataFrame:
     ticker, the same direction and dates within ``CHECK_WINDOW``; the pair
     with the nearest ratio decides. ``both`` when the ratios agree within
     ``RATIO_TOLERANCE``, ``ratio_differs`` when not, ``unconfirmed`` for a
-    Massive (or Yahoo) row without a pair and ``alpaca_only`` for an Alpaca
+    Massive (or watchlist source) row without a pair and ``alpaca_only`` for an Alpaca
     one. A Massive row agreeing with an Alpaca stock dividend becomes a stock
     dividend. Rows before ``ALPACA_FLOOR`` or after Alpaca's last row, and
     every row when Alpaca reports no split-family row, have none. Computed afresh from
