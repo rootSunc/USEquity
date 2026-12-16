@@ -139,6 +139,13 @@ def test_identifiers_the_sources_no_longer_support_become_aliases():
                 "since": date(2026, 1, 1),
                 "reason": "figi_lost",
             },
+            # Its security left the sources and nothing holds its tickers: dropped.
+            {
+                "alias": "US0008492",
+                "security_id": "USFBEF417477",
+                "since": date(2026, 1, 1),
+                "reason": "id_rule",
+            },
         ],
         schema=ids.ALIASES_SCHEMA,
     )

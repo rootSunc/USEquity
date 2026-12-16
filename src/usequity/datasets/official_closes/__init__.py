@@ -9,7 +9,7 @@ ROLES = (
         "primary",
         ("alpaca",),
         gives="each session's official closes, from the closing prints of the consolidated tape",
-        without="no official closes: reads fall back to daily_bars.close, Alpaca's last sale",
+        without="no official closes: daily_bars.close is the last sale",
     ),
 )
 

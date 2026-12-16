@@ -11,10 +11,11 @@ SPEC = DatasetSpec(
         "The official close of each security that had one, from the consolidated tape: the "
         "listing exchange's own official-close print (condition M, in the data from "
         "2021-06-10), else its closing auction's cross (condition 6). This is the price "
-        "exchanges, indices and most data vendors call the close. It differs from "
-        "`daily_bars.close` (Alpaca's last sale) on some 5% of rows: thinly traded names "
-        "whose cross was an odd lot, and, before mid-2022, liquid funds whose Alpaca close "
-        "took a print from after the auction. A security with neither print has no row."
+        "exchanges, indices and most data vendors call the close, and `daily_bars.close` "
+        "where there is one. It differs from the last sale (`daily_bars.last`) on some 5% "
+        "of rows: thinly traded names whose cross was an odd lot, and, before mid-2022, "
+        "liquid funds whose last sale was a print from after the auction. A security with "
+        "neither print has no row."
     ),
     columns={
         "trade_date": "DATE",

@@ -103,3 +103,20 @@ def assignments(root: str | Path | None = None) -> list[Assignment]:
     """Who fills each role of each dataset in the lake at *root*."""
     usable = {state.name: "" if state.used else state.reason for state in source_states(root)}
     return resolve(roles(), usable, lake_settings(root))
+
+
+#: Datasets written by another dataset's fetch, which owns their roles.
+FED_BY = {
+    "security_attributes": "securities",
+    "security_aliases": "securities",
+    "issuers": "filings",
+}
+
+
+def unsourced(root: str | Path | None = None) -> set[str]:
+    """Datasets fetched from a source that no usable source fills in the lake at *root*."""
+    found = assignments(root)
+    roles = {item.dataset for item in found}
+    filled = {item.dataset for item in found if item.use.role == "primary" and item.source}
+    fetched = roles | {name for name, owner in FED_BY.items() if owner in roles}
+    return {name for name in fetched if FED_BY.get(name, name) not in filled}

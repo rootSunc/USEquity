@@ -1,21 +1,167 @@
 # USEquity
 
-自托管的美股研究数据湖，使用 EquityLake Core。需要 Python 3.11+ 和 uv。
+**A US equity research database you build and keep on your own machine, from free sources.**
+
+USEquity fetches daily prices, corporate actions, security identity and SEC filings into a
+local data lake ([DuckLake](https://ducklake.select/) catalog, Parquet files), keeps it up to
+date every day, and serves it to Python, SQL and the command line. It is survivorship-bias
+free: delisted securities, ticker changes and delisting returns are part of the data, not an
+afterthought.
+
+[中文说明](README.zh-CN.md)
+
+- **Whole US market, daily, from 2016:** common stocks, ADRs, ETFs and closed-end funds listed
+  on NMS exchanges.
+- **Securities, not tickers:** every row keyed by ticker also carries a `security_id` that stays
+  with the security through renames and ticker reuse. It is the share-class FIGI where one
+  exists, so two people's lakes agree on it.
+- **Point in time:** SEC data is read as of a date or an exact EDGAR acceptance time;
+  universes use only what was known on each day.
+- **Reproducible:** every write is a snapshot; read any kept snapshot again, and check the lake
+  with `usequity verify`.
+- **Built on [EquityLake Core](https://pypi.org/project/equitylake-core/)**, the engine
+  [CNEquity](https://github.com/rootSunc/CNEquity) uses for China A-shares.
+
+## Datasets
+
+| Dataset | What it holds |
+|---|---|
+| `trading_calendar` | Regular sessions, open and close times, early closes |
+| `securities`, `security_attributes`, `security_aliases` | Every security the lake knows of, the tickers it traded under and when, and the identifiers it used before |
+| `security_events` | Listings, renames and delistings, with the delisting reason read from SEC filings (merger, bankruptcy, exchange removal, SPAC liquidation, ...) |
+| `daily_bars` | Unadjusted daily bars under the ticker of the day; `close` is the listing exchange's official close where known, `last` the last sale |
+| `official_closes` | The official close of each session (official-close print, else closing auction) |
+| `corporate_actions`, `adj_factors` | Splits, dividends, spin-offs, mergers, rights, worthless removals; price, share and dividend factors per ex-date |
+| `returns` | Daily total and price returns (like CRSP's RET and RETX) and delisting returns |
+| `issuers`, `filings`, `financial_facts`, `fundamentals` | SEC registrants, every filing with its acceptance time, XBRL facts, and standard items (revenue, net income, assets, ...) |
+| `cover_pages`, `shares_outstanding` | Shares outstanding from filing cover pages, by share class, tied to securities |
+
+Each dataset's description says what its rows and columns mean
+(`open_lake().registry["returns"].description`). Not covered: pre- and post-market, intraday bars, OTC, options, real-time quotes.
+
+## Install
+
+Python 3.11 or later and [uv](https://docs.astral.sh/uv/). From a clone of this repository:
 
 ```sh
 uv sync --locked
-uv run usequity init
-uv run usequity update
-uv run usequity status
-uv run usequity load trading_calendar --start 2026-01-02
+uv run usequity doctor
 ```
 
-用 `--root` 或 `USEQUITY_ROOT` 选择湖目录。设置写在湖的 `lake.toml`，凭证来自环境变量或 `configs/credentials.example.toml` 所示的凭证文件。用 `usequity config` 查看位置，`usequity sources` 查看来源。Yahoo 自选清单日线是单独的插件，见 [`plugins/yahoo`](plugins/yahoo/README.md)。
+`doctor` checks the install, the settings, the lake and the scheduled job, one line each.
+
+## Sources and keys
+
+| Source | What it fills | Key |
+|---|---|---|
+| [SEC EDGAR](https://www.sec.gov/edgar) | Issuers, filings, XBRL facts, shares outstanding | None: a name and contact address (`SEC_USER_AGENT`) |
+| [Alpaca](https://alpaca.markets/) | Daily bars, official closes, spin-offs and mergers, renames | Free account |
+| [Massive](https://massive.com/) | Which tickers traded each day, a second opinion on prices, splits and dividends, the reference list | Free account |
+| [OpenFIGI](https://www.openfigi.com/api) | FIGIs for securities the reference list has none for | Optional; free, makes the first fill minutes instead of an hour |
+
+With only `SEC_USER_AGENT` you get the whole SEC side. Prices need the free Alpaca and
+Massive keys. Copy `configs/credentials.example.toml` to `~/.config/usequity/credentials.toml`,
+`chmod 600` it and fill it in, or set the environment variables it names (they win).
+`usequity sources` shows which source fills which role and what is missing without one.
+
+A table comes from one source: adding a key that changes a table's source makes `update` say
+so, and `usequity backfill --start 2016-01-01 --replace` swaps the whole table in one snapshot.
+
+## Use
+
+```sh
+uv run usequity init                 # an empty lake in ~/usequity (or --root, or $USEQUITY_ROOT)
+uv run usequity update               # bring every dataset up to date
+uv run usequity backfill --start 2016-01-01   # daily bars since 2016, a month at a time
+uv run usequity backfill --official-closes --start 2016-01-04
+uv run usequity status               # what each dataset holds and what it still owes
+uv run usequity schedule install     # run update every day at 06:30 New York time
+```
+
+The first `update` with SEC configured downloads SEC's two nightly bulk files (about 3 GB,
+deleted afterwards); after that it asks only for the issuers that filed that day. Every
+source's raw answers are kept under the lake's `raw/`.
+
+### Read
 
 ```python
 from usequity import open_lake
 
-bars = open_lake().load("daily_bars", symbols=["META"], start="2020-01-01")
+lake = open_lake()
+bars = lake.load("daily_bars", symbols=["META"], start="2020-01-01", adjust="total_return")
+lake.load("fundamentals", symbols=["AAPL"], as_of="2024-03-01")
+lake.load("fundamentals", symbols=["AAPL"], as_of="2024-05-02T16:00:00-04:00")
+lake.load("returns", start="2024-01-01", universe="market_cap")
+lake.load("daily_bars", snapshot=917)   # the lake as it was at a kept snapshot
 ```
 
-运行 `sh scripts/check.sh` 执行离线检查。
+- `symbols=["META"]` names a security: its rows from when it traded as FB are included, those
+  of an earlier security that used META are not. Add `as_of` to name the holder on that day.
+  Group by `security_id`, never by `symbol`.
+- `adjust` adds `adj_*` columns beside the stored prices: `hfq` and `qfq` for splits,
+  `total_return` for splits, cash dividends and spin-offs.
+- `as_of` on SEC datasets keeps what was known by then; a timestamp with an offset uses EDGAR's
+  acceptance time.
+- `universe` keeps rows whose ticker was in a pool that day: `listed_common`, `listed_etf`,
+  `liquid` (top 1,000 by dollar volume over the previous 21 sessions) or `market_cap`
+  (top 1,000 common stocks by previous close times the share count filed before the day).
+
+The same reads from the shell write a table, or a `.parquet` or `.csv` file:
+
+```sh
+uv run usequity load daily_bars --symbols AAPL --start 2026-01-01 --adjust qfq
+uv run usequity query "SELECT symbol, count(*) FROM daily_bars GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+```
+
+`query` runs read-only DuckDB SQL; each dataset is a view of its stored rows at one snapshot.
+
+### Check
+
+`usequity verify` checks the stored rows at one snapshot: keys stored once, every dataset's
+rules, a digest of each table that does not depend on row order (two lakes with the same
+digest hold the same rows), the invariants between datasets (one return per bar, at most one
+delisting and one delisting return per security, every `security_id` known), and coverage.
+It exits 1 when a check fails.
+
+Rows are never silently fixed or invented. Missing data stays missing; a structurally broken
+row (no key, high below low) is refused; anything else questionable is stored with a flag
+(`cross_source_divergence`, `stale_prev`, ...) that each dataset declares.
+
+## Configuration
+
+Settings live in three places that never mix: the repository holds code; the lake's own
+`lake.toml` says what this lake fetches (turn a source off, leave a role empty, list a
+watchlist, limit SEC to it); credentials live only in the environment or the credentials file.
+`usequity config` prints where each is.
+
+Each successful `update` expires the snapshots no longer needed: every dataset keeps its five
+newest revisions that were current in the last seven days. `usequity clean` does the same by
+hand (`--dry-run` to look first). A snapshot older than that can no longer be read. `usequity upgrade` lists the
+format migrations a lake owes after an upgrade; `--apply` backs the catalog up and runs them.
+
+## Plugins
+
+Other packages can add sources through the `usequity.plugins` entry point. The
+[`usequity-yahoo`](plugins/yahoo/README.md) plugin fills a watchlist's daily bars, splits and
+dividends from Yahoo Finance with no key. It is unofficial and keyed by today's tickers, so it
+is not survivorship-bias free.
+
+## Data terms
+
+USEquity is a tool for building your own database. Alpaca and Massive do not allow their data
+to be redistributed: keep a lake built with their keys to yourself. SEC data is public.
+FIGIs are public domain.
+
+## Development
+
+```sh
+sh scripts/check.sh
+```
+
+The same offline checks run locally and in CI on Linux, macOS and Windows: the lock file,
+Ruff, a command-line run on a temporary lake, and the tests. No vendor key is needed: parsers
+are tested against saved bodies with the vendors' field shapes and invented numbers.
+
+## License
+
+[Apache-2.0](LICENSE).

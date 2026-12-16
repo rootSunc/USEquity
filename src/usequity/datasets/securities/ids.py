@@ -122,7 +122,8 @@ def assign(
     *previous* is the stored ``security_attributes``: an identifier it used
     that is no longer anyone's becomes an alias of the security holding the
     most of its intervals' days under the same tickers. *aliases* are the
-    stored ones, carried over and pointed at the current identifier. *reason*
+    stored ones, carried over and pointed at the current identifier, or
+    dropped when their security is gone and nothing holds its tickers. *reason*
     overrides the reason recorded for new aliases (a migration).
     """
     renamed = keys(securities, attributes)
@@ -142,6 +143,10 @@ def assign(
             del carried[old]  # back in use: no longer an alias
         elif holder not in current and holder in new:
             carried[old] = (new[holder], since, why)
+        elif holder not in current:
+            # Its security left the sources with no successor: an alias names a
+            # security that exists, so the old identifier now names nothing.
+            del carried[old]
     for old, holder in new.items():
         carried[old] = (holder, today, reason or _reason(old, holder))
     carried = {old: entry for old, entry in carried.items() if old != entry[0]}

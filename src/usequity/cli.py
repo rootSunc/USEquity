@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime, time
 from pathlib import Path
 
 import click
+import duckdb
 from equitylake_core.app import cli as core_cli
 from equitylake_core.catalog import CatalogError
 from equitylake_core.lock import lake_lock
@@ -27,7 +28,9 @@ from usequity import (
     repair,
     retention,
     schedule,
+    sql,
     upgrade,
+    verify,
     versions,
 )
 from usequity.datasets.daily_bars import coverage as bar_coverage
@@ -378,13 +381,7 @@ def _coverage_note(spec, cells) -> str:
 def _status(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
     found = health.coverage(lake)
-    roles = access.assignments(lake.root)
-    filled = {item.dataset for item in roles if item.use.role == "primary" and item.source}
-    fed = {
-        "security_attributes": "securities",
-        "security_aliases": "securities",
-        "issuers": "filings",
-    }
+    unsourced = access.unsourced(lake.root)
     pending = bar_coverage.pending(lake)
     print(f"{lake.root}  snapshot {lake.snapshot()}")
     print(f"{'dataset':<20}{'rows':>13}{'files':>7}  {'first':<12}{'last':<12}coverage")
@@ -392,8 +389,7 @@ def _status(args: argparse.Namespace) -> int:
         spec = lake.registry[item.dataset]
         cells = found.datasets.get(item.dataset) if found is not None else None
         note = _coverage_note(spec, cells) if cells is not None else ""
-        role = fed.get(item.dataset, item.dataset)
-        if cells is not None and any(r.dataset == role for r in roles) and role not in filled:
+        if cells is not None and item.dataset in unsourced:
             note = "no source (see `usequity sources`)"
         if item.dataset == "daily_bars":
             watchlist = sorted(stored_sources(lake, "daily_bars") - set(BUILT_IN_VENDORS))
@@ -436,10 +432,49 @@ def _load(args: argparse.Namespace) -> int:
         as_of=args.as_of,
         adjust=args.adjust,
     )
-    if args.out is None:
+    return _show(frame, args.out)
+
+
+def _query(args: argparse.Namespace) -> int:
+    lake = open_lake(args.root)
+    with sql.views(lake, args.snapshot) as found:
+        try:
+            frame = found.frame(args.sql)
+        except duckdb.Error as exc:
+            # DuckDB's own message names the line and the near miss; a dataset
+            # stored under older columns at this snapshot has no view to find.
+            notes = "".join(
+                f"\n{name} has no view: {why}" for name, why in found.unreadable.items()
+            )
+            raise click.ClickException(f"{exc}{notes}") from exc
+    return _show(frame, args.out)
+
+
+def _verify(args: argparse.Namespace) -> int:
+    found = verify.verify(
+        open_lake(args.root),
+        snapshot=args.snapshot,
+        datasets=args.dataset.split(",") if args.dataset else None,
+    )
+    print(f"snapshot {found.snapshot}")
+    print(f"{'dataset':<20}{'rows':>13}  digest")
+    for table in found.tables:
+        print(f"{table.dataset:<20}{table.rows:>13,}  {table.digest}")
+    print()
+    for check in found.checks:
+        state = "FAIL" if check.state == "fail" else check.state
+        print(f"{state:<6}{check.name:<20}{check.detail}")
+    failed = found.failed
+    print(f"{len(failed)} check(s) failed: {', '.join(failed)}" if failed else "all checks passed")
+    return 1 if failed else 0
+
+
+def _show(frame, out_path: str | None) -> int:
+    """Print *frame*, or write it to *out_path* (``.parquet`` or ``.csv``)."""
+    if out_path is None:
         print(frame)
         return 0
-    out = Path(args.out)
+    out = Path(out_path)
     if out.suffix == ".csv":
         frame.write_csv(out)
     elif out.suffix == ".parquet":
@@ -619,6 +654,26 @@ def config_command(ctx: click.Context) -> int:
 @click.pass_context
 def load_command(ctx: click.Context, **options: object) -> int:
     return _call("_load", ctx, **options)
+
+
+@cli.command("query", help="run read-only SQL; each dataset is a view of its stored rows")
+@click.argument("sql")
+@click.option("--snapshot", type=int, help="read the lake as it was at this snapshot")
+@click.option("--out", help="write to this .parquet or .csv file instead of printing")
+@click.pass_context
+def query_command(ctx: click.Context, **options: object) -> int:
+    return _call("_query", ctx, **options)
+
+
+@cli.command(
+    "verify",
+    help="check stored rows: keys, rules, digests, the invariants between datasets, coverage",
+)
+@click.option("--snapshot", type=int, help="check the lake as it was at this snapshot")
+@click.option("--dataset", help="comma-separated datasets to check (default: all, with invariants)")
+@click.pass_context
+def verify_command(ctx: click.Context, **options: object) -> int:
+    return _call("_verify", ctx, **options)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
