@@ -41,6 +41,7 @@ RANKS: dict[str, int] = {
     # SQL views of a lake's datasets, and `usequity verify`'s checks over them.
     "usequity.sql": 40,
     "usequity.verify": 45,
+    "usequity.sec_snapshot": 45,
     # Entry points.
     "usequity": 50,
     "usequity.cli": 50,

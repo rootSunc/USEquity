@@ -82,6 +82,12 @@ The first `update` with SEC configured downloads SEC's two nightly bulk files (a
 deleted afterwards); after that it asks only for the issuers that filed that day. Every
 source's raw answers are kept under the lake's `raw/`.
 
+A prebuilt copy of the SEC datasets skips that first fill: `usequity sec import <folder or URL>`
+loads one into a new lake in a few minutes, checking every file's SHA-256, and `update` goes on
+from the copy's last day. `usequity sec export <folder>` makes one from a lake, with a manifest
+and a dataset card ready to upload to Hugging Face. A copy holds SEC data only and is refused
+once it is more than 30 days old.
+
 ### Read
 
 ```python

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import zipfile
 from datetime import UTC, date, datetime
@@ -13,7 +14,7 @@ from equitylake_core.raw import RawArchive
 from equitylake_core.read import latest
 from equitylake_core.source import Fetcher, Policy, Response
 
-from usequity import REGISTRY, USLake
+from usequity import REGISTRY, USLake, sec_snapshot, sql
 from usequity.datasets import fundamentals
 from usequity.datasets.filings import sec as filings_sec
 from usequity.datasets.financial_facts import sec as facts_sec
@@ -556,3 +557,78 @@ def test_one_quarter_given_two_ways_is_one_period_and_definitions_never_mix():
     # SalesRevenueNet (ranked lower) is the same quantity; never used where Revenues is.
     assert set(derived.filter(pl.col("item") == "revenue")["concept"]) == {"Revenues"}
     assert {item.name for item in fundamentals.ITEMS} >= {"net_income", "net_income_to_common"}
+
+
+def _copy_of_a_filled_lake(lake, tmp_path):
+    """A lake filled from the fake EDGAR's bulk files, and a copy of its SEC datasets."""
+    edgar = Edgar()
+    sec_step.fill(lake, edgar.fetcher(lake.root), {CIK, OTHER}, download=edgar.download)
+    copy = tmp_path / "copy"
+    manifest = sec_snapshot.export(lake, copy)
+    return edgar, copy, manifest
+
+
+def test_a_copy_of_the_sec_datasets_fills_a_new_lake_that_goes_on_a_day_at_a_time(
+    lake, tmp_path, monkeypatch
+):
+    edgar, copy, manifest = _copy_of_a_filled_lake(lake, tmp_path)
+    assert manifest["indexed_through"] == "2025-10-30"
+    assert "shares_outstanding" not in manifest["datasets"]
+    other = USLake.init(tmp_path / "other", REGISTRY)
+    done = sec_snapshot.import_copy(other, str(copy), today=date(2025, 11, 4))
+    assert done.indexed == date(2025, 10, 30)
+    for name in sec_snapshot.DATASETS:
+        key = ", ".join(REGISTRY[name].key)
+        query = f"SELECT * FROM {name} ORDER BY {key}"
+        assert sql.query(other, query).equals(sql.query(lake, query)), name
+    assert sec_step.last_indexed(other, include_facts=True) == date(2025, 10, 30)
+    with pytest.raises(sec_snapshot.SnapshotError, match="already holds SEC data"):
+        sec_snapshot.import_copy(other, str(copy), today=date(2025, 11, 4))
+
+    # The next update reads the day after the copy's last, not the bulk files.
+    def no_bulk(*args, **kwargs):
+        raise AssertionError("the bulk files were downloaded")
+
+    monkeypatch.setattr(sec, "download", no_bulk)
+    update(
+        other,
+        now=datetime(2025, 11, 4, 12, tzinfo=UTC),
+        fetcher=edgar.fetcher(other.root),
+        identity=False,
+    )
+    assert "A-Q4" in other.load("filings")["accession"].to_list()
+    assert sec_step.last_indexed(other, include_facts=True) == date(2025, 11, 3)
+
+
+def test_a_copy_is_refused_when_old_or_altered_and_a_stopped_load_resumes(
+    lake, tmp_path, monkeypatch
+):
+    _edgar, copy, manifest = _copy_of_a_filled_lake(lake, tmp_path)
+    other = USLake.init(tmp_path / "other", REGISTRY)
+    with pytest.raises(sec_snapshot.SnapshotError, match="more than 30 days ago"):
+        sec_snapshot.import_copy(other, str(copy), today=date(2026, 1, 15))
+    facts = copy / manifest["datasets"]["financial_facts"]["files"][0]["path"]
+    original = facts.read_bytes()
+    facts.write_bytes(original + b"\0")
+    with pytest.raises(sec_snapshot.SnapshotError, match="does not match its SHA-256"):
+        sec_snapshot.import_copy(other, str(copy), today=date(2025, 11, 4))
+    assert sec_step.last_indexed(other, include_facts=True) is None
+    facts.write_bytes(original)
+
+    # Served over HTTP, the stopped load goes on.
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def serve(request, timeout):
+        assert request.full_url.startswith("https://example.org/copy/")
+        return Reply(
+            (copy / request.full_url.removeprefix("https://example.org/copy/")).read_bytes()
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", serve)
+    done = sec_snapshot.import_copy(other, "https://example.org/copy", today=date(2025, 11, 4))
+    assert done.rows == {name: entry["rows"] for name, entry in manifest["datasets"].items()}

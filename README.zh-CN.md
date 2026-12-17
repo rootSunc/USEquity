@@ -65,6 +65,8 @@ uv run usequity schedule install     # 每天纽约时间 06:30 运行 update
 
 配好 SEC 后第一次 `update` 会下载 SEC 的两个夜间批量包（约 3 GB，用完即删）；之后每天只问当天有申报的发行人。每个来源的原始响应都保存在湖的 `raw/` 下。
 
+预构建的 SEC 数据副本可以跳过这次首次填充：`usequity sec import <目录或 URL>` 几分钟内把它载入新湖，逐个文件核对 SHA-256，之后 `update` 从副本的最后一天接着往下走。`usequity sec export <目录>` 从一个湖导出副本，附带清单和可直接上传到 Hugging Face 的数据集说明。副本只含 SEC 数据，超过 30 天的副本会被拒绝。
+
 ### 读取
 
 ```python

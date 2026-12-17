@@ -28,6 +28,7 @@ from usequity import (
     repair,
     retention,
     schedule,
+    sec_snapshot,
     sql,
     upgrade,
     verify,
@@ -469,6 +470,28 @@ def _verify(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def _sec_export(args: argparse.Namespace) -> int:
+    manifest = sec_snapshot.export(
+        open_lake(args.root), Path(args.target), progress=lambda line: print(line, flush=True)
+    )
+    size = sum(f["bytes"] for d in manifest["datasets"].values() for f in d["files"])
+    print(
+        f"snapshot {manifest['snapshot']}, filings through {manifest['indexed_through']}: "
+        f"{size / 1e6:,.0f} MB in {args.target}"
+    )
+    return 0
+
+
+def _sec_import(args: argparse.Namespace) -> int:
+    done = sec_snapshot.import_copy(
+        open_lake(args.root), args.source, progress=lambda line: print(line, flush=True)
+    )
+    rows = ", ".join(f"{name} {count:,}" for name, count in done.rows.items())
+    print(f"{rows}; filings through {done.indexed}")
+    print("`usequity update` goes on from there a day at a time")
+    return 0
+
+
 def _show(frame, out_path: str | None) -> int:
     """Print *frame*, or write it to *out_path* (``.parquet`` or ``.csv``)."""
     if out_path is None:
@@ -674,6 +697,27 @@ def query_command(ctx: click.Context, **options: object) -> int:
 @click.pass_context
 def verify_command(ctx: click.Context, **options: object) -> int:
     return _call("_verify", ctx, **options)
+
+
+@cli.group("sec", help="a prebuilt copy of the SEC datasets, instead of SEC's 3 GB first fill")
+def sec_group() -> None:
+    pass
+
+
+@sec_group.command("export", help="write this lake's SEC datasets and a manifest to a folder")
+@click.argument("target")
+@click.pass_context
+def sec_export_command(ctx: click.Context, **options: object) -> int:
+    return _call("_sec_export", ctx, **options)
+
+
+@sec_group.command(
+    "import", help="fill a lake with no SEC data from a copy: a folder, or the URL of one"
+)
+@click.argument("source")
+@click.pass_context
+def sec_import_command(ctx: click.Context, **options: object) -> int:
+    return _call("_sec_import", ctx, **options)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

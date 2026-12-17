@@ -54,7 +54,7 @@ FACTS_BATCH = 400
 PERIODIC = frozenset(
     {"10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-KT", "10-QT"}
 )
-_BULK_FILL = "bulk-fill"
+BULK_FILL = "bulk-fill"
 
 ISSUER_SCHEMA = {
     "cik": pl.String,
@@ -203,7 +203,7 @@ def last_indexed(lake: Lake, *, include_facts: bool = False) -> date | None:
     with lake.catalog() as catalog:
         attempts = attempted(catalog, "filings")
         facts = attempted(catalog, "financial_facts") if include_facts else None
-    if attempts.filter((pl.col("period") == _BULK_FILL) & (pl.col("outcome") == "partial")).height:
+    if attempts.filter((pl.col("period") == BULK_FILL) & (pl.col("outcome") == "partial")).height:
         return None
     filed_through = _last_indexed(lake, "filings", attempts)
     if facts is None:
@@ -222,7 +222,7 @@ def _last_indexed(lake: Lake, dataset: str, attempts: pl.DataFrame) -> date | No
     return None if last is None else last - timedelta(days=1)
 
 
-def _done(write, day: date, include_facts: bool) -> None:
+def mark_indexed(write, day: date, include_facts: bool) -> None:
     """Record that every filing disseminated on *day* is in the lake."""
     datasets = (
         ("issuers", "filings", "financial_facts") if include_facts else ("issuers", "filings")
@@ -272,7 +272,7 @@ def fill_issuers(
     }
     today = (now or datetime.now(UTC)).date()
     # Each issuer's answer is current, so every day before today is in.
-    commit = _write(
+    commit = write_rows(
         lake,
         f"sec-issuers-{today:%Y%m%d}",
         puts,
@@ -292,7 +292,7 @@ def last_filed(lake: Lake, dataset: str = "filings") -> date | None:
     return frame["filed"].max() if frame.height else None
 
 
-def _write(
+def write_rows(
     lake: Lake,
     run: str,
     puts: dict[str, pl.DataFrame],
@@ -311,7 +311,7 @@ def _write(
                         f"SEC {dataset} contains rejected rows; {run} was not committed"
                     )
         if indexed is not None:
-            _done(write, indexed, include_facts)
+            mark_indexed(write, indexed, include_facts)
         return write.commit(message=message)
 
 
@@ -353,7 +353,7 @@ def fill(
     with TemporaryDirectory(prefix="sec-", dir=parent) as temp:
         staging = Path(temp)
         with lake.write("sec-fill-start") as write:
-            write.partial("filings", [_BULK_FILL])
+            write.partial("filings", [BULK_FILL])
             commit = write.commit(message="sec bulk fill in progress")
         if commit is not None:
             report.commits.append(commit)
@@ -383,8 +383,8 @@ def fill(
         last = last_filed(lake)
         if last is not None:
             with lake.write("sec-fill-indexed") as write:
-                _done(write, last - timedelta(days=1), include_facts)
-                write.complete("filings", [_BULK_FILL])
+                mark_indexed(write, last - timedelta(days=1), include_facts)
+                write.complete("filings", [BULK_FILL])
                 commit = write.commit(message="sec fill: days covered")
             if commit is not None:
                 report.commits.append(commit)
@@ -454,7 +454,7 @@ def _write_by_partition(lake, dataset: str, staging: Path, pattern: str, report,
     years = rows.select(pl.col(spec.time).dt.year().unique()).collect().to_series().drop_nulls()
     for year in sorted(years.to_list()):
         part = rows.filter(pl.col(spec.time).dt.year() == year).collect()
-        commit = _write(
+        commit = write_rows(
             lake, f"sec-{dataset}-fill-{year}", {dataset: part}, f"{dataset} {year} (fill)"
         )
         if commit is not None:
@@ -490,7 +490,7 @@ def refresh(
             if exc.status in (403, 404) and moment >= published and not edgar_open(day):
                 # No filings disseminated that day (a weekend or a holiday).
                 with lake.write(f"sec-{day:%Y%m%d}") as write:
-                    _done(write, day, include_facts)
+                    mark_indexed(write, day, include_facts)
                     write.commit(message=f"sec {day}: no index")
                 continue
             if exc.status in (403, 404) and moment < published:
@@ -543,7 +543,7 @@ def refresh(
         with lake_lock(lake.root):
             if facts.height:
                 puts["fundamentals"] = _derive_for(lake, facts)
-            commit = _write(
+            commit = write_rows(
                 lake,
                 f"sec-{day:%Y%m%d}",
                 puts,

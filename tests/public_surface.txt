@@ -33,6 +33,11 @@ usequity repair --coverage-only
 usequity schedule
 usequity schedule --at
 usequity schedule <action>
+usequity sec
+usequity sec export
+usequity sec export <target>
+usequity sec import
+usequity sec import <source>
 usequity sources
 usequity status
 usequity update
