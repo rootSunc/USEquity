@@ -467,7 +467,16 @@ def _verify(args: argparse.Namespace) -> int:
         print(f"{state:<6}{check.name:<20}{check.detail}")
     failed = found.failed
     print(f"{len(failed)} check(s) failed: {', '.join(failed)}" if failed else "all checks passed")
+    if args.snapshot is None and not args.dataset:
+        verify.save(found, Path(open_lake(args.root).root))
     return 1 if failed else 0
+
+
+def _serve(args: argparse.Namespace) -> int:
+    from usequity import console
+
+    console.serve(args.root, host=args.host, port=args.port, open_browser=args.open)
+    return 0
 
 
 def _sec_export(args: argparse.Namespace) -> int:
@@ -686,6 +695,15 @@ def load_command(ctx: click.Context, **options: object) -> int:
 @click.pass_context
 def query_command(ctx: click.Context, **options: object) -> int:
     return _call("_query", ctx, **options)
+
+
+@cli.command("serve", help="a read-only web console for the lake, on this machine")
+@click.option("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
+@click.option("--port", type=int, default=8765, help="port to listen on (default: 8765)")
+@click.option("--open", "open", is_flag=True, help="open the console in a browser")
+@click.pass_context
+def serve_command(ctx: click.Context, **options: object) -> int:
+    return _call("_serve", ctx, **options)
 
 
 @cli.command(

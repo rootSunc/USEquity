@@ -45,6 +45,8 @@ RANKS: dict[str, int] = {
     # Entry points.
     "usequity": 50,
     "usequity.cli": 50,
+    # `usequity serve`: the core's read-only console with this market's groups and reports.
+    "usequity.console": 50,
     # Checks an install and its lake for `usequity doctor`.
     "usequity.doctor": 50,
 }

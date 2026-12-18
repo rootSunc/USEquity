@@ -14,7 +14,8 @@ dependencies = [
     "click>=8.1",
     "duckdb>=2.0",
     # Pinned exactly while both are 0.x: an engine release may change its API.
-    "equitylake-core==0.1.0",
+    # `serve` brings FastAPI and uvicorn for `usequity serve`.
+    "equitylake-core[serve]==0.1.0",
     "polars>=1.32",
     # zoneinfo has no time zone database of its own on Windows.
     "tzdata; sys_platform == 'win32'",
@@ -27,6 +28,8 @@ usequity = "usequity.cli:main"
 dev = [
     # An independent session calendar, to check ours against. Tests only.
     "exchange-calendars>=4.5",
+    # FastAPI's test client, for the console tests.
+    "httpx>=0.27",
     "pytest>=8",
     "ruff>=0.15,<0.16",
     # The plugins under plugins/, so their tests run with this package's.
@@ -38,6 +41,9 @@ members = ["plugins/yahoo"]
 
 [tool.uv.sources]
 usequity-yahoo = { workspace = true }
+# DEVELOPMENT ONLY until equitylake-core 0.2.0 is on PyPI: the core checkout
+# with the console. Remove before a release.
+equitylake-core = { path = "../CNEquity/src/equitylake_core", editable = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/usequity"]

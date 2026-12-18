@@ -38,6 +38,10 @@ usequity sec export
 usequity sec export <target>
 usequity sec import
 usequity sec import <source>
+usequity serve
+usequity serve --host
+usequity serve --open
+usequity serve --port
 usequity sources
 usequity status
 usequity update

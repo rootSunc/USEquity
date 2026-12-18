@@ -1,0 +1,82 @@
+"""`usequity serve`: the core's read-only console, with what this market adds.
+
+The datasets are grouped as the update builds them; coverage is the same plan
+`usequity status` reports; the check report is the last whole-lake
+`usequity verify`; runs come from the lake's run table.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from pathlib import Path
+
+from equitylake_core.app.serve import Check, Console, Report
+from equitylake_core.app.serve import serve as serve_console
+
+from usequity import health, open_lake, verify
+
+GROUPS = {
+    "calendar and identity": (
+        "trading_calendar",
+        "securities",
+        "security_attributes",
+        "security_aliases",
+        "security_events",
+    ),
+    "prices and actions": (
+        "daily_bars",
+        "official_closes",
+        "corporate_actions",
+        "adj_factors",
+        "returns",
+    ),
+    "SEC": (
+        "issuers",
+        "filings",
+        "financial_facts",
+        "fundamentals",
+        "cover_pages",
+        "shares_outstanding",
+    ),
+}
+#: Where coverage starts, so where the heatmap starts.
+SINCE = date(2016, 1, 1)
+
+
+def report(root: Path) -> Report | None:
+    """The last whole-lake `usequity verify`, as the console shows it."""
+    body = verify.saved(root)
+    if body is None:
+        return None
+    return Report(
+        checks=[Check(c["name"], c["state"], c["detail"]) for c in body["checks"]],
+        at=datetime.fromisoformat(body["at"]),
+        snapshot=body.get("snapshot"),
+        command="usequity verify",
+    )
+
+
+def build(root: str | Path | None = None) -> Console:
+    lake = open_lake(root)
+    where = Path(lake.root)
+    return Console(
+        lake=lake,
+        title="USEquity",
+        market="US equities",
+        groups=GROUPS,
+        coverage=lambda: health.coverage(lake),
+        report=lambda: report(where),
+        journal=health.journal(where),
+        example="AAPL, META",
+        since=SINCE,
+    )
+
+
+def serve(
+    root: str | Path | None = None,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    open_browser: bool = False,
+) -> None:
+    serve_console(build(root), host=host, port=port, open_browser=open_browser)

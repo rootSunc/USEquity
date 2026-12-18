@@ -13,9 +13,12 @@ It is DuckDB's hash, so compare digests made by the same DuckDB version.
 
 from __future__ import annotations
 
+import json
+import os
 from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
 
 from equitylake_core.catalog import quote_identifier
 from equitylake_core.lake import Lake
@@ -53,11 +56,16 @@ class Table:
     refused: dict[str, int]
 
 
+#: Where a whole-lake check is kept for the console, under the lake.
+REPORT = Path("logs") / "verify.json"
+
+
 @dataclass(frozen=True)
 class Verification:
     snapshot: int
     tables: list[Table]
     checks: list[Check]
+    at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     @property
     def failed(self) -> list[str]:
@@ -277,3 +285,30 @@ def verify(
     if snapshot is None and datasets is None:
         checks += _coverage(lake, now)
     return Verification(at, tables, checks)
+
+
+def save(found: Verification, root: Path) -> Path:
+    """Keep *found* as the lake's latest whole-lake check (``logs/verify.json``)."""
+    path = Path(root) / REPORT
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = {
+        "format": 1,
+        "at": found.at.isoformat(),
+        "snapshot": found.snapshot,
+        "checks": [asdict(check) for check in found.checks],
+        "tables": [asdict(table) for table in found.tables],
+    }
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(body, indent=1), encoding="utf-8")
+    os.replace(temp, path)
+    return path
+
+
+def saved(root: Path) -> dict | None:
+    """The latest whole-lake check kept by `usequity verify`, or ``None``."""
+    path = Path(root) / REPORT
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return body if body.get("format") == 1 else None
