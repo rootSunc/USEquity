@@ -14,7 +14,7 @@ from usequity.datasets.trading_calendar.spec import SPEC
 
 
 def derive(today: date) -> pl.DataFrame:
-    """Every session from 2016 through the end of the year after *today*."""
+    """Every session from 1994 through the end of the year after *today*."""
     return rows(sessions(FIRST_DAY, date(today.year + 1, 12, 31)))
 
 

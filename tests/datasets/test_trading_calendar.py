@@ -23,10 +23,10 @@ def lake(tmp_path):
         pytest.skip(str(exc))
 
 
-def test_the_rows_reach_from_2016_to_the_end_of_next_year():
+def test_the_rows_reach_from_1994_to_the_end_of_next_year():
     frame = derive(date(2026, 11, 15))
     assert frame.columns == list(trading_calendar.SPEC.columns)
-    assert frame["trade_date"].min() == date(2016, 1, 4)
+    assert frame["trade_date"].min() == date(1994, 1, 3)
     assert frame["trade_date"].max() == date(2027, 12, 31)
     assert frame["trade_date"].is_unique().all()
     assert frame.filter(pl.col("trade_date").dt.year() == 2024).height == 252

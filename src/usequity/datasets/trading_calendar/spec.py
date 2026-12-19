@@ -5,7 +5,7 @@ from equitylake_core.spec import DatasetSpec, Rule
 SPEC = DatasetSpec(
     name="trading_calendar",
     description=(
-        "Regular sessions of the US listed-equity market since 2016, through the end of "
+        "Regular sessions of the US listed-equity market since 1994, through the end of "
         "next year. A day without a row is not a trading day."
     ),
     columns={

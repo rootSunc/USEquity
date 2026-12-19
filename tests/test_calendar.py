@@ -32,6 +32,9 @@ def test_weekends_and_holidays_are_not_sessions():
         (date(2021, 12, 24), "Christmas Day"),  # the 25th fell on a Saturday
         (date(2022, 6, 20), "Juneteenth"),  # first observed in 2022, on a Monday
         (date(2018, 12, 5), "National Day of Mourning for George H. W. Bush"),
+        (date(2001, 9, 11), "September 11 attacks"),
+        (date(2012, 10, 30), "Hurricane Sandy"),
+        (date(1999, 1, 18), "Martin Luther King Jr. Day"),
     ],
 )
 def test_a_holiday_closes_the_day_it_is_observed_on(day, name):

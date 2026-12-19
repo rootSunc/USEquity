@@ -30,7 +30,7 @@ def test_init_update_status_load(root, capsys, tmp_path):
 
     assert main(["--root", str(root), "status"]) == 0
     status = capsys.readouterr().out
-    assert "trading_calendar" in status and "2016-01-04" in status
+    assert "trading_calendar" in status and "1994-01-03" in status
 
     out = tmp_path / "january.parquet"
     arguments = ["--root", str(root), "load", "trading_calendar"]
@@ -45,7 +45,7 @@ def test_init_update_status_load(root, capsys, tmp_path):
         == 0
     )
     assert (
-        (tmp_path / "all.csv").read_text().startswith("trade_date,early_close\n2016-01-04,false\n")
+        (tmp_path / "all.csv").read_text().startswith("trade_date,early_close\n1994-01-03,false\n")
     )
 
 
