@@ -98,7 +98,7 @@ uv run usequity load daily_bars --symbols AAPL --start 2026-01-01 --adjust qfq
 uv run usequity query "SELECT symbol, count(*) FROM daily_bars GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
 ```
 
-`query` 运行只读的 DuckDB SQL，每个数据集是同一快照下其存储行的视图。
+`query` 运行只读的 DuckDB SQL，每个数据集是同一快照下其存储行的视图。复权日线是表宏，结果与 `load` 相同：`daily_bars_hfq`、`daily_bars_qfq`、`daily_bars_total_return(start_date, end_date, symbols := ['AAPL'])`，例如 `SELECT * FROM daily_bars_qfq('2026-01-01', NULL, symbols := ['AAPL'])`。
 
 ### 检查
 

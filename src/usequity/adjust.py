@@ -98,4 +98,114 @@ class SplitAdjustment:
         return joined.with_columns(pl.col("factor") * pl.col("_dividend"))
 
     def views(self, dataset: str) -> tuple[str, ...]:
-        return ()
+        if dataset != "daily_bars":
+            return ()
+        from usequity.datasets.daily_bars import SPEC
+
+        return tuple(_macro(mode, SPEC.prices) for mode in ("hfq", "qfq", "total_return"))
+
+
+#: The intervals that name a bar's security: a when-issued line trades beside
+#: its security and names nothing (``usequity.intervals.IDENTITY``).
+_INTERVALS = (
+    # Qualified: inside a macro a bare ``start_date`` is the macro's parameter.
+    "SELECT s.symbol, s.start_date AS _from, s.end_date AS _until, s.security_id "
+    "FROM security_attributes s "
+    "WHERE s.line IS NULL OR s.line <> 'when_issued'"
+)
+
+
+def _owner(rows: str, time: str) -> str:
+    """*rows* with ``_entity``: the security whose interval holds the row, else the ticker."""
+    return (
+        f"SELECT r.*, a.security_id AS _security, "
+        f"coalesce(a.security_id, 'ticker:' || r.symbol) AS _entity FROM {rows} r "
+        "LEFT JOIN intervals a ON a.symbol = r.symbol "
+        f"AND (a._from IS NULL OR r.{time} >= a._from) "
+        f"AND (a._until IS NULL OR r.{time} <= a._until) "
+        f"QUALIFY row_number() OVER (PARTITION BY r.symbol, r.{time} "
+        "ORDER BY a._from NULLS FIRST, a.security_id) = 1"
+    )
+
+
+def _macro(mode: str, prices) -> str:
+    """The SQL twin of ``load("daily_bars", adjust=mode, start=..., end=..., symbols=...)``.
+
+    ``symbols`` name securities as in ``load``: each the one that holds the
+    ticker now or held it last, read through every ticker it had. ``qfq``
+    anchors each security on its last bar in the window, as ``load``.
+    """
+    factor = {
+        "hfq": "f.factor",
+        "total_return": "f.factor * f.dividend",
+        "qfq": "f.factor / q.factor",
+    }[mode]
+    shares = "f.shares / q.shares" if mode == "qfq" else "f.shares"
+    anchor = (
+        """,
+            anchors AS (
+                SELECT _entity, arg_max(factor, trade_date) AS factor,
+                       arg_max(shares, trade_date) AS shares
+                FROM factored GROUP BY _entity
+            )"""
+        if mode == "qfq"
+        else ""
+    )
+    joined = "JOIN anchors q USING (_entity)" if mode == "qfq" else ""
+    adjusted = ",\n                ".join(
+        f"f.{price} * ({factor}) AS adj_{price}" for price in prices
+    )
+    return f"""
+        CREATE OR REPLACE TEMP MACRO daily_bars_{mode}(start_date, end_date, symbols := NULL) AS TABLE (
+            WITH intervals AS ({_INTERVALS}),
+            named AS (
+                -- A ticker names the security that holds it now or held it last,
+                -- and a ticker no interval knows names itself (``Identity.named``).
+                SELECT coalesce((
+                    SELECT a.security_id FROM intervals a WHERE a.symbol = w.symbol
+                    ORDER BY coalesce(a._until, DATE '9999-12-31') DESC, a._from DESC NULLS LAST
+                    LIMIT 1
+                ), 'ticker:' || w.symbol) AS _entity
+                FROM (SELECT unnest(symbols) AS symbol) w
+            ),
+            tickers AS (
+                SELECT symbol FROM intervals WHERE security_id IN (SELECT _entity FROM named)
+                UNION SELECT unnest(symbols)
+            ),
+            bars AS (
+                SELECT * FROM daily_bars
+                WHERE (start_date IS NULL OR trade_date >= CAST(start_date AS DATE))
+                  AND (end_date IS NULL OR trade_date <= CAST(end_date AS DATE))
+                  AND (symbols IS NULL OR symbol IN (SELECT symbol FROM tickers))
+            ),
+            owned AS (
+                SELECT * FROM ({_owner("bars", "trade_date")})
+                WHERE symbols IS NULL OR _entity IN (SELECT _entity FROM named)
+            ),
+            events AS (
+                SELECT _entity, ex_date, product(price_factor) AS price,
+                       product(share_factor) AS shares, product(dividend_factor) AS dividend
+                FROM ({_owner("adj_factors", "ex_date")}) GROUP BY _entity, ex_date
+            ),
+            steps AS (
+                SELECT _entity, ex_date,
+                    product(1.0 / price) OVER running AS factor,
+                    product(1.0 / shares) OVER running AS shares,
+                    product(1.0 / dividend) OVER running AS dividend
+                FROM events
+                WINDOW running AS (PARTITION BY _entity ORDER BY ex_date ROWS UNBOUNDED PRECEDING)
+            ),
+            factored AS (
+                SELECT b.*, coalesce(s.factor, 1.0) AS factor, coalesce(s.shares, 1.0) AS shares,
+                       coalesce(s.dividend, 1.0) AS dividend
+                FROM owned b ASOF LEFT JOIN steps s
+                  ON b._entity = s._entity AND b.trade_date >= s.ex_date
+            ){anchor}
+            SELECT f.* EXCLUDE (_security, _entity, factor, shares, dividend),
+                f._security AS security_id,
+                {adjusted},
+                f.volume / ({shares}) AS adj_volume,
+                true AS adj_is_exact
+            FROM factored f {joined}
+        )
+        """

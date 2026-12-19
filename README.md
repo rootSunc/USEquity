@@ -133,6 +133,10 @@ uv run usequity query "SELECT symbol, count(*) FROM daily_bars GROUP BY 1 ORDER 
 ```
 
 `query` runs read-only DuckDB SQL; each dataset is a view of its stored rows at one snapshot.
+Adjusted bars are table macros that return what `load` does:
+`daily_bars_hfq`, `daily_bars_qfq` and `daily_bars_total_return(start_date, end_date,
+symbols := ['AAPL'])`, for example
+`SELECT * FROM daily_bars_qfq('2026-01-01', NULL, symbols := ['AAPL'])`.
 
 ### Check
 

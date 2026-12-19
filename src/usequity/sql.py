@@ -2,6 +2,9 @@
 
 A view holds a dataset's rows as stored, with its declared columns: no
 adjustment, no point-in-time cut, no identity join (those are ``load``'s).
+The market's table macros give the adjusted reads: ``daily_bars_hfq``,
+``daily_bars_qfq`` and ``daily_bars_total_return(start_date, end_date,
+symbols := [...])`` return what ``load("daily_bars", adjust=...)`` does.
 The catalog is opened read-only, so a statement cannot change the lake.
 """
 
@@ -82,6 +85,10 @@ def views(lake: Lake, snapshot: int | None = None) -> Iterator[Views]:
                 f"FROM {ALIAS}.{quote_identifier(name)} AT (VERSION => {int(at)})"
             )
             made.append(name)
+        for name in lake.registry.names():
+            if name not in unreadable:
+                for statement in lake.adjustment.views(name):
+                    con.execute(statement)
         yield Views(con, at, tuple(made), unreadable)
 
 

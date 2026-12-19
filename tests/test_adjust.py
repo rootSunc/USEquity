@@ -107,3 +107,25 @@ def test_only_datasets_with_prices_adjust(lake):
         lake.load("adj_factors", adjust="hfq")
     with pytest.raises(ValueError, match="unsupported adjust type"):
         lake.load("daily_bars", adjust="split")
+
+
+def test_the_sql_macros_return_what_load_does(lake):
+    from usequity.sql import views
+
+    quoted = lambda day: "NULL" if day is None else f"'{day}'"  # noqa: E731
+    order = ["symbol", "trade_date"]
+    windows = [(None, None, None), (None, D2, None), (D2, D3, None), (None, None, ["NEW"])]
+    with views(lake) as found:
+        for mode in ("hfq", "qfq", "total_return"):
+            for start, end, symbols in windows:
+                loaded = lake.load("daily_bars", adjust=mode, start=start, end=end, symbols=symbols)
+                given = f", symbols := {symbols!r}" if symbols else ""
+                made = found.frame(
+                    f"SELECT * FROM daily_bars_{mode}({quoted(start)}, {quoted(end)}{given})"
+                )
+                assert made.select(loaded.columns).sort(order).equals(loaded.sort(order)), (
+                    mode,
+                    start,
+                    end,
+                    symbols,
+                )
