@@ -34,7 +34,10 @@ afterthought.
 | `corporate_actions`, `adj_factors` | Splits, dividends, spin-offs, mergers, rights, worthless removals; price, share and dividend factors per ex-date |
 | `returns` | Daily total and price returns (like CRSP's RET and RETX) and delisting returns |
 | `issuers`, `filings`, `financial_facts`, `fundamentals` | SEC registrants, every filing with its acceptance time, XBRL facts, and standard items (revenue, net income, assets, ...) |
+| `industry_classification` | Each issuer's SEC industry code (SIC) over time; SEC gives only the current one, so the history grows from the day the lake starts |
+| `filing_events`, `earnings_announcements` | Every Form 8-K item as an event (earnings, bankruptcy, auditor change, restatement warning, officer change, ...); earnings releases with their acceptance time, before or after the session, and the session the market could react in |
 | `cover_pages`, `shares_outstanding` | Shares outstanding from filing cover pages, by share class, tied to securities |
+| `treasury_rates` | The Treasury's daily par yield curve since 1990, 1-month to 30-year: the risk-free rate |
 
 Each dataset's description says what its rows and columns mean
 (`open_lake().registry["returns"].description`). Not covered: pre- and post-market, intraday bars, OTC, options, real-time quotes.
@@ -58,8 +61,9 @@ uv run usequity doctor
 | [Alpaca](https://alpaca.markets/) | Daily bars, official closes, spin-offs and mergers, renames | Free account |
 | [Massive](https://massive.com/) | Which tickers traded each day, a second opinion on prices, splits and dividends, the reference list | Free account |
 | [OpenFIGI](https://www.openfigi.com/api) | FIGIs for securities the reference list has none for | Optional; free, makes the first fill minutes instead of an hour |
+| [U.S. Treasury](https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics) | The daily par yield curve | None |
 
-With only `SEC_USER_AGENT` you get the whole SEC side. Prices need the free Alpaca and
+With only `SEC_USER_AGENT` you get the whole SEC side and the Treasury rates. Prices need the free Alpaca and
 Massive keys. Copy `configs/credentials.example.toml` to `~/.config/usequity/credentials.toml`,
 `chmod 600` it and fill it in, or set the environment variables it names (they win).
 `usequity sources` shows which source fills which role and what is missing without one.

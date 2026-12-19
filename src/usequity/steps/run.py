@@ -40,7 +40,10 @@ from usequity.steps.bars import fetch_official_closes
 from usequity.steps.calendar import commit as _derive
 from usequity.steps.cover import refresh as _refresh_cover
 from usequity.steps.events import rederive as _rederive_events
+from usequity.steps.filing_events import rederive as _rederive_filing_events
 from usequity.steps.identity import refresh as _refresh_identity
+from usequity.steps.industry import record as _record_industry
+from usequity.steps.rates import refresh as _refresh_rates
 from usequity.steps.returns import rederive as _rederive_returns
 from usequity.steps.shares import rederive as _rederive_shares
 
@@ -104,6 +107,7 @@ def update(
         _rederive_events(lake, report)
         _rederive_returns(lake, report)
         _rederive_shares(lake, report)
+        _rederive_filing_events(lake, report)
         return report
     report.notes.extend(lost(roles))
 
@@ -193,6 +197,14 @@ def update(
         _refresh_sec(lake, fetcher, report, roles, moment, fill_sec, progress)
         return None
 
+    def rates_step() -> str | None:
+        if primary(roles, "treasury_rates") is None:
+            return "no_source"
+        if not due(lake, "treasury_rates", moment):
+            return "not_due"
+        _refresh_rates(lake, fetcher, report, moment, progress)
+        return None
+
     def retention_step() -> None:
         done = retention.apply(lake, now=moment)
         if done.expired or done.files_deleted or done.orphans_deleted:
@@ -213,9 +225,12 @@ def update(
         ("adjustment factors", lambda: _rederive_factors(lake, report)),
         ("sec", sec_step),
         ("security events", lambda: _rederive_events(lake, report)),
+        ("filing events", lambda: _rederive_filing_events(lake, report)),
+        ("industry classification", lambda: _record_industry(lake, report, moment)),
         ("returns", lambda: _rederive_returns(lake, report)),
         ("cover pages", cover_step),
         ("shares outstanding", lambda: _rederive_shares(lake, report)),
+        ("treasury rates", rates_step),
     )
     steps = [Step(name, _reported(body, report)) for name, body in fetches]
     steps.append(

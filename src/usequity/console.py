@@ -30,9 +30,13 @@ GROUPS = {
         "adj_factors",
         "returns",
     ),
+    "rates": ("treasury_rates",),
     "SEC": (
         "issuers",
+        "industry_classification",
         "filings",
+        "filing_events",
+        "earnings_announcements",
         "financial_facts",
         "fundamentals",
         "cover_pages",

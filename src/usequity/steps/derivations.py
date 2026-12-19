@@ -1,7 +1,8 @@
 """When a derived table is built again: its rule changed, or an input was written since.
 
 Each table derived whole from others (``adj_factors``, ``security_events``,
-``returns``, ``shares_outstanding``) declares a rule version and its inputs.
+``returns``, ``shares_outstanding``, ``filing_events``,
+``earnings_announcements``) declares a rule version and its inputs.
 A build records the cell ``("computed", "v<version>")`` in the answer ledger
 (the core's ``_attempts``) in the snapshot it commits. The table is due again
 when no build of the present version is recorded, or when an input has a
@@ -102,6 +103,20 @@ DERIVATIONS: dict[str, Derivation] = {
             },
             {"security_attributes"},
             ("usequity.datasets.shares_outstanding.derive", "usequity.steps.shares"),
+        ),
+        _derivation(
+            "filing_events",
+            1,
+            {"filings"},
+            {"filings"},
+            ("usequity.datasets.filing_events.derive", "usequity.datasets.filing_events.items"),
+        ),
+        _derivation(
+            "earnings_announcements",
+            1,
+            {"filing_events", "trading_calendar"},
+            {"filing_events", "trading_calendar"},
+            ("usequity.datasets.earnings_announcements.derive",),
         ),
     )
 }

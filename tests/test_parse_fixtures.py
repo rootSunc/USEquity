@@ -66,6 +66,10 @@ CASES: dict[tuple[str, str], tuple[str, str]] = {
         "sec/companyfacts.json",
         "facts",
     ),
+    ("usequity.datasets.treasury_rates.treasury", "parse_curve"): (
+        "treasury/yield_curve_2026.csv",
+        "curve",
+    ),
 }
 
 
@@ -109,6 +113,9 @@ def _call(module: str, name: str, kind: str, body: bytes):
         assert len(function(body)) == 3
     elif kind == "facts":
         assert function(body)["concept"].to_list() == ["Revenues"]
+    elif kind == "curve":
+        found = function(body)
+        assert found.height == 7 and set(found["tenor"]) == {"1M", "1.5M", "3M", "30Y"}
     else:
         raise AssertionError(kind)
 

@@ -44,6 +44,17 @@ def no_configured_sources(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def treasury_offline(monkeypatch):
+    """The Treasury needs no key, so every sync asks it; a test sync reads no curve.
+
+    ``tests/datasets/test_treasury_rates.py`` tests the refresh itself.
+    """
+    import usequity.steps.run as module
+
+    monkeypatch.setattr(module, "_refresh_rates", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
 def no_failed_steps(monkeypatch, request):
     """An update in a test never hides a failed step behind the numbers it asserts.
 

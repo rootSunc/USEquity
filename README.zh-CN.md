@@ -24,7 +24,10 @@ USEquity 把日线、公司行动、证券身份和 SEC 申报抓进本地数据
 | `corporate_actions`、`adj_factors` | 拆股、分红、拆分、并购、配股权、注销；每个除权日的价格、股数和分红因子 |
 | `returns` | 日总收益和价格收益（类似 CRSP 的 RET、RETX），以及退市收益 |
 | `issuers`、`filings`、`financial_facts`、`fundamentals` | SEC 发行人、带受理时刻的全部申报、XBRL 事实、标准科目（营收、净利润、总资产等） |
+| `industry_classification` | 每个发行人随时间变化的 SEC 行业代码（SIC）；SEC 只给当前代码，历史从湖开始运行那天起积累 |
+| `filing_events`、`earnings_announcements` | 每份 8-K 的每个条目作为一个事件（财报、破产、更换审计师、财报不可依赖、高管变动等）；财报发布带受理时刻、盘前还是盘后，以及市场能反应的交易日 |
 | `cover_pages`、`shares_outstanding` | 申报封面页上的流通股数，按股类，对到证券 |
+| `treasury_rates` | 美国财政部 1990 年起的每日平价收益率曲线，1 个月到 30 年：无风险利率 |
 
 每个数据集的说明写明了各行各列的含义（`open_lake().registry["returns"].description`）。不包括：盘前盘后、分钟线、OTC、期权、实时行情。
 
@@ -47,8 +50,9 @@ uv run usequity doctor
 | [Alpaca](https://alpaca.markets/) | 日线、官方收盘价、拆分和并购、改名 | 免费账户 |
 | [Massive](https://massive.com/) | 每天有哪些代码交易、价格的第二来源、拆股和分红、参考列表 | 免费账户 |
 | [OpenFIGI](https://www.openfigi.com/api) | 参考列表里没有 FIGI 的证券的 FIGI | 可选；免费，第一次补全从一小时缩到几分钟 |
+| [美国财政部](https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics) | 每日平价收益率曲线 | 不要 |
 
-只设 `SEC_USER_AGENT` 就有完整的 SEC 部分；行情需要 Alpaca 和 Massive 的免费密钥。把 `configs/credentials.example.toml` 复制到 `~/.config/usequity/credentials.toml`，`chmod 600` 后填写，或者设置其中列出的环境变量（环境变量优先）。`usequity sources` 列出每个角色由哪个来源填、缺了会少什么。
+只设 `SEC_USER_AGENT` 就有完整的 SEC 部分和国债利率；行情需要 Alpaca 和 Massive 的免费密钥。把 `configs/credentials.example.toml` 复制到 `~/.config/usequity/credentials.toml`，`chmod 600` 后填写，或者设置其中列出的环境变量（环境变量优先）。`usequity sources` 列出每个角色由哪个来源填、缺了会少什么。
 
 一张表只来自一个来源。新加的密钥会改变某张表的来源时，`sync` 会提示；`usequity sync --start 2016-01-01 --replace` 用一个快照整体替换这张表。
 
