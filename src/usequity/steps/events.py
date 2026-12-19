@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 import polars as pl
-from equitylake_core.coverage import attempted
 from equitylake_core.lake import Lake
 from equitylake_core.lock import lake_lock
 
 from usequity.datasets import security_events
 from usequity.health import Report
-
-EVENT_INPUTS = {"securities", "security_attributes", "filings", "issuers", "daily_bars"}
-EVENTS_COMPUTED = "computed"
+from usequity.steps import derivations
 
 
 def compute(lake: Lake) -> pl.DataFrame:
@@ -57,27 +52,14 @@ def _load(lake: Lake, name: str, **options) -> pl.DataFrame:
 
 
 def rederive(lake: Lake, report: Report) -> None:
-    """Recompute when an input changed since the last computation."""
+    """Recompute when the rule or an input changed since the last build."""
     with lake_lock(lake.root):
-        revisions = {row["dataset"]: row["committed_at"] for row in lake.revisions()}
-        if not {"securities", "security_attributes"} <= revisions.keys():
-            return
-        latest_input = max(revisions[name] for name in EVENT_INPUTS & revisions.keys())
-        with lake.catalog() as catalog:
-            checks = attempted(catalog, "security_events")
-        checked = checks.filter(
-            (pl.col("period") == EVENTS_COMPUTED) & (pl.col("outcome") == "complete")
-        )["at"].max()
-        done = max(
-            filter(None, (checked, revisions.get("security_events"))),
-            default=datetime.min.replace(tzinfo=UTC),
-        )
-        if done >= latest_input:
+        if not derivations.due(lake, "security_events"):
             return
         events = compute(lake)
         with lake.write("security-events") as write:
             write.replace("security_events", events)
-            write.complete("security_events", [EVENTS_COMPUTED])
+            derivations.built(write, "security_events")
             commit = write.commit(message="security_events")
     if commit is not None:
         report.commits.append(commit)

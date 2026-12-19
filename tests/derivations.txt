@@ -1,0 +1,4 @@
+adj_factors v1 09274a43f9dab9e9
+returns v1 15bbeb913c9d0dd7
+security_events v1 329798cac2aaddb3
+shares_outstanding v1 6daa7550f5069fde

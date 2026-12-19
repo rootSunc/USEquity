@@ -32,8 +32,8 @@ from usequity.plugins import WatchlistBars, split_answer, watchlist_vendor
 from usequity.roles import Assignment, lost, primary, resolve
 from usequity.sources import alpaca, massive, sec
 from usequity.steps import bars as bar_refresh
+from usequity.steps import derivations
 from usequity.steps import sec as sec_lake
-from usequity.steps.actions import FACTORS_COMPUTED as _FACTORS_COMPUTED
 from usequity.steps.actions import rederive as _rederive_factors
 from usequity.steps.actions import refresh as _refresh_actions
 from usequity.steps.bars import fetch_official_closes
@@ -622,7 +622,7 @@ def _publish_sources(
             for dataset, rows in {**tables, "adj_factors": factors}.items():
                 if write.replace(dataset, rows) != rows.height:
                     raise ValueError(f"{dataset}: replacement contains rejected rows")
-            write.complete("adj_factors", [_FACTORS_COMPUTED])
+            derivations.built(write, "adj_factors")
             if bars is not None:
                 for day, pending in bar_coverage.pending(lake).items():
                     bar_coverage.record(write, day, pending, None)

@@ -2,26 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 import polars as pl
-from equitylake_core.coverage import attempted
 from equitylake_core.lake import Lake
 from equitylake_core.lock import lake_lock
 
 from usequity.datasets import returns
 from usequity.health import Report
+from usequity.steps import derivations
 
-RETURN_INPUTS = {
-    "securities",
-    "daily_bars",
-    "adj_factors",
-    "corporate_actions",
-    "security_attributes",
-    "security_events",
-    "filings",
-}
-RETURNS_COMPUTED = "computed"
 #: The actions a delisting return reads.
 _TERMINAL = ("cash_merger", "stock_merger", "worthless")
 
@@ -77,27 +65,14 @@ def coverage(frame: pl.DataFrame) -> dict[str, int]:
 
 
 def rederive(lake: Lake, report: Report) -> None:
-    """Recompute when an input changed since the last computation."""
+    """Recompute when the rule or an input changed since the last build."""
     with lake_lock(lake.root):
-        revisions = {row["dataset"]: row["committed_at"] for row in lake.revisions()}
-        if not {"daily_bars", "security_attributes"} <= revisions.keys():
-            return
-        latest_input = max(revisions[name] for name in RETURN_INPUTS & revisions.keys())
-        with lake.catalog() as catalog:
-            checks = attempted(catalog, "returns")
-        checked = checks.filter(
-            (pl.col("period") == RETURNS_COMPUTED) & (pl.col("outcome") == "complete")
-        )["at"].max()
-        done = max(
-            filter(None, (checked, revisions.get("returns"))),
-            default=datetime.min.replace(tzinfo=UTC),
-        )
-        if done >= latest_input:
+        if not derivations.due(lake, "returns"):
             return
         frame = compute(lake)
         with lake.write("returns") as write:
             write.replace("returns", frame)
-            write.complete("returns", [RETURNS_COMPUTED])
+            derivations.built(write, "returns")
             commit = write.commit(message="returns")
     if commit is not None:
         report.commits.append(commit)

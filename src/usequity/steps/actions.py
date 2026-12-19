@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import date
 
 import polars as pl
-from equitylake_core.coverage import attempted
 from equitylake_core.lake import Lake
 from equitylake_core.lock import lake_lock
 from equitylake_core.source import Fetcher, FetchError
@@ -16,37 +15,20 @@ from usequity.datasets.official_closes.prices import closes
 from usequity.health import Report, refreshed_label, refreshed_on
 from usequity.roles import Assignment, sources_for
 from usequity.sources import alpaca
-
-FACTOR_INPUTS = {"corporate_actions", "daily_bars", "official_closes", "security_attributes"}
-FACTORS_COMPUTED = "computed"
+from usequity.steps import derivations
 
 
 def rederive(lake: Lake, report: Report) -> None:
-    """Recompute when inputs changed, including after an interrupted update or backfill."""
+    """Recompute when the rule or an input changed, including after an interrupted sync."""
     with lake_lock(lake.root):
-        revisions = {row["dataset"]: row["committed_at"] for row in lake.revisions()}
-        if "corporate_actions" not in revisions:
-            return
-        latest_input = max(revisions[name] for name in FACTOR_INPUTS & revisions.keys())
-        with lake.catalog() as catalog:
-            checks = attempted(catalog, "adj_factors")
-        checked = checks.filter(
-            (pl.col("period") == FACTORS_COMPUTED) & (pl.col("outcome") == "complete")
-        )["at"].max()
-        if (
-            max(
-                filter(None, (checked, revisions.get("adj_factors"))),
-                default=datetime.min.replace(tzinfo=UTC),
-            )
-            >= latest_input
-        ):
+        if not derivations.due(lake, "adj_factors"):
             return
         actions = Lake.load(lake, "corporate_actions")
         history = Lake.load(lake, "security_attributes")
         factors = adj_factors.derive(actions, closes(lake, actions, history), history)
         with lake.write("adjustment-factors") as write:
             write.replace("adj_factors", factors)
-            write.complete("adj_factors", [FACTORS_COMPUTED])
+            derivations.built(write, "adj_factors")
             commit = write.commit(message="adj_factors")
     if commit is not None:
         report.commits.append(commit)
@@ -108,7 +90,7 @@ def refresh(
             write.replace("corporate_actions", actions)
             write.empty("corporate_actions", [refreshed_label(date.today())])
             write.replace("adj_factors", factors)
-            write.complete("adj_factors", [FACTORS_COMPUTED])
+            derivations.built(write, "adj_factors")
             commit = write.commit(message="corporate actions")
     if commit is not None:
         report.commits.append(commit)

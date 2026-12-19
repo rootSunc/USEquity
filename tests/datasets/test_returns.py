@@ -218,6 +218,25 @@ def test_the_step_writes_returns_once_per_change_of_its_inputs(lake):
     assert len(report.commits) == 1
 
 
+def test_a_new_rule_version_or_a_new_input_revision_derives_again(lake, monkeypatch):
+    from dataclasses import replace
+
+    from usequity.steps import derivations
+
+    test_the_step_writes_returns_once_per_change_of_its_inputs(lake)
+    assert not derivations.due(lake, "returns")
+    raised = replace(derivations.DERIVATIONS["returns"], version=99)
+    monkeypatch.setitem(derivations.DERIVATIONS, "returns", raised)
+    assert derivations.due(lake, "returns")
+    report = Report()
+    rederive(lake, report)
+    assert not derivations.due(lake, "returns")
+    with lake.write("later") as write:
+        write.put("daily_bars", _bars([("B", D[2], 1.0)]))
+        write.commit()
+    assert derivations.due(lake, "returns")
+
+
 def test_a_return_after_a_long_run_without_trades_is_empty_and_flagged():
     from datetime import timedelta
 

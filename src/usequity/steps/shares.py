@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 import polars as pl
-from equitylake_core.coverage import attempted
 from equitylake_core.lake import Lake
 from equitylake_core.lock import lake_lock
 
@@ -14,16 +11,7 @@ from usequity.datasets.cover_pages.sec import SCHEMA as COVER_SCHEMA
 from usequity.datasets.cover_pages.sec import SHARES
 from usequity.health import Report
 from usequity.intervals import attach
-
-SHARES_INPUTS = {
-    "cover_pages",
-    "financial_facts",
-    "filings",
-    "securities",
-    "security_attributes",
-    "daily_bars",
-}
-SHARES_COMPUTED = "computed"
+from usequity.steps import derivations
 
 
 def compute(lake: Lake) -> pl.DataFrame:
@@ -102,29 +90,17 @@ def coverage(frame: pl.DataFrame) -> dict[str, int]:
 
 
 def rederive(lake: Lake, report: Report) -> None:
-    """Recompute when an input changed since the last computation."""
+    """Recompute when the rule or an input changed since the last build."""
     with lake_lock(lake.root):
-        revisions = {row["dataset"]: row["committed_at"] for row in lake.revisions()}
-        if "security_attributes" not in revisions:
+        present = {row["dataset"] for row in lake.revisions()}
+        if not {"cover_pages", "financial_facts"} & present:
             return
-        if not {"cover_pages", "financial_facts"} & revisions.keys():
-            return
-        latest_input = max(revisions[name] for name in SHARES_INPUTS & revisions.keys())
-        with lake.catalog() as catalog:
-            checks = attempted(catalog, "shares_outstanding")
-        checked = checks.filter(
-            (pl.col("period") == SHARES_COMPUTED) & (pl.col("outcome") == "complete")
-        )["at"].max()
-        done = max(
-            filter(None, (checked, revisions.get("shares_outstanding"))),
-            default=datetime.min.replace(tzinfo=UTC),
-        )
-        if done >= latest_input:
+        if not derivations.due(lake, "shares_outstanding"):
             return
         frame = compute(lake)
         with lake.write("shares-outstanding") as write:
             write.replace("shares_outstanding", frame)
-            write.complete("shares_outstanding", [SHARES_COMPUTED])
+            derivations.built(write, "shares_outstanding")
             commit = write.commit(message="shares outstanding")
     if commit is not None:
         report.commits.append(commit)

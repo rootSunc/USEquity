@@ -27,8 +27,6 @@ from usequity.datasets.corporate_actions.spec import SPEC
 from usequity.datasets.official_closes.prices import closes
 
 MIGRATION = "corporate-actions-classes"
-#: The ``adj_factors`` check the factor step records; a migration computes them too.
-FACTORS_COMPUTED = "computed"
 
 
 def owes_classes(lake: Lake) -> bool:
@@ -106,6 +104,5 @@ def migrate(lake: Lake, *, apply: bool) -> dict[str, int]:
             write.rebuild(adj_factors.SPEC.name)
             if write.replace(adj_factors.SPEC.name, factors) != factors.height:
                 raise ValueError("adj_factors: factors were rejected")
-            write.complete(adj_factors.SPEC.name, [FACTORS_COMPUTED])
             write.commit(message="action classes; price and share factors")
     return report
