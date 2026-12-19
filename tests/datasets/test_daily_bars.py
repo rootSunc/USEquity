@@ -58,13 +58,15 @@ class Market:
         self.bars: dict[date, dict[str, float]] = {}
         self.page_rows = 10000
         self.asked: list[tuple[str, dict]] = []
+        #: symbol -> the trades Alpaca reports in any closing window.
+        self.trades: dict[str, list[dict]] = {}
 
     def transport(self, url, headers, timeout):
         parts = urlparse(url)
         query = {name: values[0] for name, values in parse_qs(parts.query).items()}
         self.asked.append((parts.netloc, query))
         if parts.path.endswith("/trades"):
-            return Response(200, json.dumps({"trades": {}}).encode())
+            return Response(200, json.dumps({"trades": self.trades}).encode())
         if parts.netloc == "api.massive.com":
             day = date.fromisoformat(parts.path.rsplit("/", 1)[1])
             if day not in self.grouped:
@@ -241,12 +243,13 @@ def test_an_update_stores_each_finished_session_and_flags_a_disagreement(lake):
         ("2026-11",),
         None,
     ]
-    # Both sources' answers are kept as they arrived.
+    # Both sources' answers are kept as they arrived, the closing trades too.
     archive = RawArchive(lake.root)
     assert [entry["key"] for entry in archive.entries("massive")] == ["grouped/2026-11-13"]
     assert [entry["key"] for entry in archive.entries("alpaca")] == [
         "bars/2026-11-13/2026-11-13/0",
         "bars/2026-11-13/2026-11-13/0#2",
+        "trades/2026-11-13T21:00:00Z/2026-11-13T21:05:00Z/0",
     ]
     replayed = parse_bars(archive.latest("alpaca", "bars/2026-11-13/2026-11-13/0"))
     assert replayed["symbol"].to_list() == ["AAA"]
@@ -664,8 +667,14 @@ def test_repair_replays_flags_from_the_archive_and_drops_test_issues(lake):
         200,
         json.dumps(previous).encode(),
     )
+    before = lake.load("daily_bars")
     done = repair.daily_bars(lake)
     assert done.removed == {"ZZZTT": 1}
+    # Every row dropped or changed is kept as it was: the test issue, and both reflagged bars.
+    assert done.kept is not None and done.kept.parent == lake.root / repair.REMOVED / "daily_bars"
+    kept = pl.read_parquet(done.kept)
+    assert done.kept_rows == kept.height == 3
+    assert kept.sort("symbol").equals(before.select(kept.columns).sort("symbol"))
     assert done.flags_before == 2 and done.flags_after == 0
     assert done.missing == {FRIDAY: 1}
     assert sorted(lake.load("daily_bars")["symbol"].to_list()) == ["AAA", "BBB"]
@@ -699,3 +708,31 @@ def test_a_session_marked_lost_is_not_asked_for_until_withdrawn(lake):
     back = mark_lost(lake, "daily_bars", FRIDAY, FRIDAY, reason=None, withdraw=True, apply=True)
     assert back.cells == seen.cells
     assert sync().missing == [FRIDAY]
+
+
+def test_the_replay_check_finds_a_published_bar_no_kept_answer_holds(lake):
+    from usequity.replay import replay
+
+    market = Market()
+    market.grouped[FRIDAY] = {"AAA": 11.0, "BBB": 11.25}
+    market.bars[FRIDAY] = {"AAA": 11.0, "BBB": 11.25}
+    market.trades = {
+        "AAA": [{"t": f"{FRIDAY}T21:00:01Z", "p": 10.75, "s": 9, "x": "N", "c": ["6"]}]
+    }
+    update(
+        lake,
+        now=datetime(2026, 11, 14, 12, 0, tzinfo=UTC),
+        since=FRIDAY,
+        identity=False,
+        actions=False,
+        fetcher=market.fetcher(lake.root),
+    )
+    found = {name: (state, detail) for name, state, detail in replay(lake)}
+    assert found["replay daily_bars"] == ("ok", "2026-11-13: 2 rows match their kept answers")
+    assert found["replay official_closes"] == ("ok", "2026-11-13: 1 rows match their kept answers")
+    changed = lake.load("daily_bars").filter(pl.col("symbol") == "BBB")
+    with lake.write("tamper") as write:
+        write.put("daily_bars", changed.with_columns(high=pl.col("high") + 1))
+        write.commit()
+    state, detail = {name: (s, d) for name, s, d in replay(lake)}["replay daily_bars"]
+    assert state == "fail" and "1 rows differ from every kept answer (2026-11-13 BBB)" in detail

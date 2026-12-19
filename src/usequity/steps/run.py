@@ -165,6 +165,7 @@ def update(
                     report,
                     since or moment.date() - bar_refresh.LOOKBACK,
                     progress=progress,
+                    archive=True,
                 )
 
     def actions_step() -> str | None:

@@ -98,11 +98,10 @@ def test_without_an_auction_the_listing_venues_official_close_and_no_other():
     assert picked(found) == {"RSPS": (32.59, "official_close", "P")}
 
 
-def test_a_session_replays_from_saved_pages_and_keeps_prints_unarchived():
+def test_a_session_replays_from_saved_pages_and_archives_only_when_asked():
     """Two pages, in the multi-symbol trades shape from Alpaca's API description.
 
-    The numbers are invented. Trades are not kept in the raw archive, so this
-    is not a copy of one. A trade whose conditions are only tape and a blank
+    The numbers are invented; this is not a copy of an archived session. A trade whose conditions are only tape and a blank
     is not a closing print.
     """
     from pathlib import Path
@@ -118,6 +117,8 @@ def test_a_session_replays_from_saved_pages_and_keeps_prints_unarchived():
     source = ClosingPrints(CLOSE, CLOSE + WINDOW)
     planned = source.plan(gaps)
     assert len(planned) == 1 and planned[0].archive is False
+    kept = ClosingPrints(CLOSE, CLOSE + WINDOW, archive=True).plan(gaps)
+    assert [request.archive for request in kept] == [True]
     replay = ReplayFetcher(
         {
             planned[0].key: [(fixtures / "trades_page.json").read_bytes()],

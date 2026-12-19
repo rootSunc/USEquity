@@ -231,11 +231,13 @@ def fetch_official_closes(
     end: date | None = None,
     *,
     progress: Callable[[str], None] = lambda _line: None,
+    archive: bool = False,
 ) -> int:
     """Official closes of every session from *start* that has bars and none yet; one snapshot a month.
 
     Returns the sessions fetched. A month is written as soon as its sessions are
-    in, so a long backfill can stop and be run again.
+    in, so a long backfill can stop and be run again. *archive* keeps the trades
+    read (the daily sync does, for the replay check; a backfill does not).
     """
     calendar = Lake.load(lake, "trading_calendar", start=start, end=end)
     bars = Lake.load(lake, "daily_bars", start=start, end=end, columns=["trade_date", "symbol"])
@@ -274,6 +276,7 @@ def fetch_official_closes(
                     close_at[day],
                     symbols,
                     listing_on(history, known, day),
+                    archive=archive,
                 )
             except FetchError as exc:
                 report.notes.append(f"{day}: official closes not fetched ({exc})")

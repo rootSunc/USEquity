@@ -286,6 +286,8 @@ def _repair(args: argparse.Namespace) -> int:
     done = repair.daily_bars(lake, coverage_only=args.coverage_only)
     for symbol, rows in sorted(done.removed.items()):
         print(f"daily_bars: removed {rows:,} row(s) of {symbol} (not a security)")
+    if done.kept is not None:
+        print(f"daily_bars: {done.kept_rows:,} row(s) as they were kept in {done.kept}")
     if args.coverage_only:
         print(f"daily_bars: checked coverage against {done.checked_sessions} archived session(s)")
     else:

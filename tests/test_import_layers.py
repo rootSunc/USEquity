@@ -40,6 +40,8 @@ RANKS: dict[str, int] = {
     "usequity.schedule": 40,
     # SQL views of a lake's datasets, and `usequity check`'s checks over them.
     "usequity.sql": 40,
+    # Kept answers of the last sessions, parsed again and compared with the published rows.
+    "usequity.replay": 42,
     "usequity.verify": 45,
     "usequity.sec_snapshot": 45,
     # What the interfaces decide and do, one implementation each.

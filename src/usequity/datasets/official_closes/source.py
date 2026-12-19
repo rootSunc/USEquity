@@ -122,6 +122,8 @@ def fetch_session(
     close_at: datetime,
     symbols: Sequence[str],
     listing: dict[str, str | None],
+    *,
+    archive: bool = False,
 ) -> pl.DataFrame:
     """The official closes of session *day* for *symbols*, from Alpaca's trades.
 
@@ -130,7 +132,7 @@ def fetch_session(
     """
     gathered = gather(
         fetcher,
-        ClosingPrints(close_at, close_at + WINDOW),
+        ClosingPrints(close_at, close_at + WINDOW, archive=archive),
         _gaps(day.isoformat(), list(symbols)),
     )
     if gathered.failed:

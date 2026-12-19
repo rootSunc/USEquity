@@ -27,12 +27,18 @@ PRINTS_SCHEMA = {
 
 
 def trades_requests(
-    symbols: Sequence[str], start: datetime, end: datetime, *, chunk: int = SYMBOLS_PER_REQUEST
+    symbols: Sequence[str],
+    start: datetime,
+    end: datetime,
+    *,
+    chunk: int = SYMBOLS_PER_REQUEST,
+    archive: bool = False,
 ) -> Iterator[Request]:
     """Every trade of *symbols* from *start* to *end*, under the ticker of the day.
 
-    Not archived: a session's closing minutes are some 200,000 trades, and
-    Alpaca serves the same again.
+    Archived only when *archive*: a session's closing minutes are some 300,000
+    trades (about 5.7 MB gzipped, 1.4 GB a year), and Alpaca serves the same
+    again, so a backfill of past sessions does not keep them.
     """
     ordered = sorted(set(symbols))
     stamp = lambda moment: moment.astimezone(UTC).isoformat().replace("+00:00", "Z")  # noqa: E731
@@ -49,7 +55,7 @@ def trades_requests(
                 ("asof", "-"),
                 ("limit", str(PAGE_ROWS)),
             ),
-            archive=False,
+            archive=archive,
         )
 
 
@@ -58,12 +64,19 @@ class ClosingPrints:
 
     The window is the step's (the close, plus the minutes prints still arrive),
     not one cell. One request covers up to ``SYMBOLS_PER_REQUEST`` symbols and
-    is not archived: the closing minutes are large, and Alpaca serves them
-    again. Pages follow ``next_page``.
+    is archived only when *archive* (see :func:`trades_requests`). Pages follow
+    ``next_page``.
     """
 
-    def __init__(self, start: datetime, end: datetime, *, chunk: int = SYMBOLS_PER_REQUEST):
-        self.start, self.end, self.chunk = start, end, chunk
+    def __init__(
+        self,
+        start: datetime,
+        end: datetime,
+        *,
+        chunk: int = SYMBOLS_PER_REQUEST,
+        archive: bool = False,
+    ):
+        self.start, self.end, self.chunk, self.archive = start, end, chunk, archive
 
     def plan(self, gaps: pl.DataFrame) -> list[Request]:
         symbols = sorted({entity for entity in gaps["entity"].to_list() if entity})
@@ -72,7 +85,9 @@ class ClosingPrints:
             if entity:
                 cells.setdefault(entity, []).append((period, entity))
         planned = []
-        for request in trades_requests(symbols, self.start, self.end, chunk=self.chunk):
+        for request in trades_requests(
+            symbols, self.start, self.end, chunk=self.chunk, archive=self.archive
+        ):
             asked = dict(request.params)["symbols"].split(",")
             owned = tuple(cell for symbol in asked for cell in cells.get(symbol, ()))
             planned.append(replace(request, cells=owned))

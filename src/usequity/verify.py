@@ -3,8 +3,9 @@
 Each dataset: its rows, a digest of them, keys stored twice, and rows its
 rules refuse now (a rule added after they were written). Across datasets: the
 invariants the derived tables promise each other. With the latest snapshot,
-also the cells the coverage ledger still owes. Read-only: nothing is fetched
-or written.
+also the cells the coverage ledger still owes, and the last sessions' kept
+answers replayed against the rows published from them (:mod:`usequity.replay`).
+Read-only: nothing is fetched or written.
 
 A digest is the sum of a hash of every row, so it does not depend on row
 order; two lakes or two snapshots with the same digest hold the same rows.
@@ -23,7 +24,7 @@ from pathlib import Path
 from equitylake_core.catalog import quote_identifier
 from equitylake_core.lake import Lake
 
-from usequity import access, health
+from usequity import access, health, replay
 from usequity.datasets.security_events.spec import DELISTING
 from usequity.sql import Views, views
 
@@ -284,6 +285,7 @@ def verify(
         at = found.snapshot
     if snapshot is None and datasets is None:
         checks += _coverage(lake, now)
+        checks += [Check(*found) for found in replay.replay(lake)]
     return Verification(at, tables, checks)
 
 
