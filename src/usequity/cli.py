@@ -538,6 +538,14 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _mcp(args: argparse.Namespace) -> int:
+    from usequity import mcp
+
+    open_lake(args.root)  # say "no lake" here, not in the agent's first tool call
+    mcp.serve(args.root)
+    return 0
+
+
 def _sec_export(args: argparse.Namespace) -> int:
     manifest = sec_snapshot.export(
         open_lake(args.root), Path(args.target), progress=lambda line: print(line, flush=True)
@@ -877,6 +885,12 @@ def query_command(ctx: click.Context, **options: object) -> int:
 @click.pass_context
 def serve_command(ctx: click.Context, **options: object) -> int:
     return _call("_serve", ctx, **options)
+
+
+@cli.command("mcp", help="serve the lake to an AI agent as read-only MCP tools, over stdio")
+@click.pass_context
+def mcp_command(ctx: click.Context, **options: object) -> int:
+    return _call("_mcp", ctx, **options)
 
 
 def _check_options(command):

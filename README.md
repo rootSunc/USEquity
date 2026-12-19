@@ -138,6 +138,15 @@ Adjusted bars are table macros that return what `load` does:
 symbols := ['AAPL'])`, for example
 `SELECT * FROM daily_bars_qfq('2026-01-01', NULL, symbols := ['AAPL'])`.
 
+`usequity mcp` serves the lake to an AI agent (Claude, Cursor and other MCP clients) over stdio,
+as six read-only tools: `describe_lake`, `resolve_symbol`, `query_bars`, `query_fundamentals`,
+`query_dataset` and `run_sql`. It needs no network, and its SQL can read the lake's data files
+and nothing else on the machine. A client's configuration names the command:
+
+```json
+{"mcpServers": {"usequity": {"command": "uv", "args": ["run", "usequity", "mcp"]}}}
+```
+
 ### Check
 
 `usequity check` checks the stored rows at one snapshot: keys stored once, every dataset's

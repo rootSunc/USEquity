@@ -100,6 +100,12 @@ uv run usequity query "SELECT symbol, count(*) FROM daily_bars GROUP BY 1 ORDER 
 
 `query` 运行只读的 DuckDB SQL，每个数据集是同一快照下其存储行的视图。复权日线是表宏，结果与 `load` 相同：`daily_bars_hfq`、`daily_bars_qfq`、`daily_bars_total_return(start_date, end_date, symbols := ['AAPL'])`，例如 `SELECT * FROM daily_bars_qfq('2026-01-01', NULL, symbols := ['AAPL'])`。
 
+`usequity mcp` 经 stdio 把湖提供给 AI 智能体（Claude、Cursor 等 MCP 客户端），共六个只读工具：`describe_lake`、`resolve_symbol`、`query_bars`、`query_fundamentals`、`query_dataset`、`run_sql`。它不需要网络，SQL 只能读湖的数据文件，读不到本机其他文件。在客户端配置里写上命令：
+
+```json
+{"mcpServers": {"usequity": {"command": "uv", "args": ["run", "usequity", "mcp"]}}}
+```
+
 ### 检查
 
 `usequity check` 在一个快照上检查存储的行：主键只存一次、每个数据集的规则、每张表与行序无关的摘要（两个湖摘要相同就是行相同）、数据集之间的不变量（每根日线一个收益、每只证券最多一次退市和一个退市收益、每个 `security_id` 都在证券表里），以及覆盖情况。有检查失败时退出码为 1。

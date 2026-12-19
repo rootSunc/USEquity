@@ -129,3 +129,22 @@ def test_the_sql_macros_return_what_load_does(lake):
                     end,
                     symbols,
                 )
+
+
+def test_a_receipt_names_what_a_read_was_made_from(lake):
+    frame, receipt = lake.load_with_receipt("daily_bars", adjust="qfq", end=D2)
+    assert frame.equals(lake.load("daily_bars", adjust="qfq", end=D2))
+    assert set(receipt.inputs) == {"daily_bars", "security_attributes", "adj_factors"}
+    assert all(receipt.inputs.values()) and receipt.rules == {"adj_factors": 1}
+    assert receipt.options == {"adjust": "qfq", "end": D2}
+    with lake.write("unrelated") as write:
+        write.put("trading_calendar", pl.DataFrame({"trade_date": [D1]}))
+        write.commit()
+    _, later = lake.load_with_receipt("daily_bars", adjust="qfq", end=D2)
+    assert later.snapshot > receipt.snapshot and later.same_rows(receipt)
+    with lake.write("more") as write:
+        write.put(
+            "daily_bars", pl.DataFrame({"trade_date": [D2], "symbol": ["OLD"], "close": [9.0]})
+        )
+        write.commit()
+    assert not lake.load_with_receipt("daily_bars", adjust="qfq", end=D2)[1].same_rows(receipt)

@@ -49,10 +49,14 @@ RANKS: dict[str, int] = {
     # Entry points.
     "usequity": 50,
     "usequity.cli": 50,
+    # What a read was made from: snapshot, input revisions, rule versions, code.
+    "usequity.receipt": 50,
     # The lake's job queue: the executor, its workers, terminal commands' turns.
     "usequity.jobs": 50,
     # `usequity serve`: the core's read-only console with this market's groups and reports.
     "usequity.console": 50,
+    # `usequity mcp`: the lake as read-only tools for an agent; the protocol has no market in it.
+    "usequity.mcp": 50,
     # Checks an install and its lake for `usequity doctor`.
     "usequity.doctor": 50,
 }

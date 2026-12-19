@@ -209,6 +209,12 @@ class USLake(Lake):
             *columns, *(column for column in kept.columns if column not in spec.columns)
         )
 
+    def load_with_receipt(self, dataset: str, **options):
+        """:meth:`load`, and a :class:`usequity.receipt.Receipt` naming what it read."""
+        from usequity.receipt import load_with_receipt
+
+        return load_with_receipt(self, dataset, **options)
+
     def _load_by_issuer(self, load, dataset, start, end, columns, where, symbols, day, moment):
         spec = self.registry[dataset]
         named = pl.lit(True)

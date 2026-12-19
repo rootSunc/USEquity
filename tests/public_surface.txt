@@ -28,6 +28,7 @@ usequity mark-lost --reason
 usequity mark-lost --start
 usequity mark-lost --withdraw
 usequity mark-lost <dataset>
+usequity mcp
 usequity query
 usequity query --out
 usequity query --snapshot
