@@ -1,10 +1,10 @@
-"""Running ``usequity update`` once a day without anyone starting it.
+"""Running ``usequity sync`` once a day without anyone starting it.
 
 One timer per lake, from the core (`equitylake_core.app.schedule`): a launchd
 agent on macOS, a Task Scheduler task on Windows, a crontab line on Linux. It
 ticks every minute; a tick at or after the set New York time (06:30 by default:
 the last session's bars are final and EDGAR has published the previous day's
-index) claims the New York day and queues ``update`` in the lake's job queue
+index) claims the New York day and queues ``sync`` in the lake's job queue
 (:mod:`usequity.jobs`), starting the executor that runs it, so each day runs
 once, a day the machine slept through runs when it wakes, the time does not
 drift with summer time, and an update never collides with a write already
@@ -146,6 +146,6 @@ def _remove_daily_job(root: Path) -> bool:
 
 
 def scheduled_at(found: Timer) -> str | None:
-    """The New York time an installed timer runs ``update`` at, from its command."""
+    """The New York time an installed timer runs ``sync`` at, from its command."""
     argv = found.argv
     return argv[argv.index("--at") + 1] if "--at" in argv[:-1] else None

@@ -155,9 +155,7 @@ def backfill(
     history = Lake.load(lake, "security_attributes")
     if history.is_empty():
         if due or not retries:
-            report.notes.append(
-                "security identity is empty: run `usequity update --identity` first"
-            )
+            report.notes.append("security identity is empty: run `usequity sync --identity` first")
             report.missing.extend(due)
         return
     known = set(history["symbol"].unique().to_list())

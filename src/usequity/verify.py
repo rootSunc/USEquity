@@ -1,4 +1,4 @@
-"""Checks a lake's stored rows at one snapshot, for `usequity verify`.
+"""Checks a lake's stored rows at one snapshot, for `usequity check`.
 
 Each dataset: its rows, a digest of them, keys stored twice, and rows its
 rules refuse now (a rule added after they were written). Across datasets: the
@@ -248,7 +248,7 @@ def _coverage(lake: Lake, now: datetime | None) -> list[Check]:
         return [Check("coverage", "ok", f"no owed cell is missing{idle}")]
     detail = ", ".join(f"{dataset} {n:,}" for dataset, n in sorted(gaps.items())) + idle
     # Today's session is owed from its settle time until the next scheduled
-    # update, so a gap is a warning: `usequity update` is what fills it.
+    # update, so a gap is a warning: `usequity sync` is what fills it.
     return [Check("coverage", "warn", f"cells still owed: {detail}")]
 
 
@@ -305,7 +305,7 @@ def save(found: Verification, root: Path) -> Path:
 
 
 def saved(root: Path) -> dict | None:
-    """The latest whole-lake check kept by `usequity verify`, or ``None``."""
+    """The latest whole-lake check kept by `usequity check`, or ``None``."""
     path = Path(root) / REPORT
     try:
         body = json.loads(path.read_text(encoding="utf-8"))

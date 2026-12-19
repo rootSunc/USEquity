@@ -38,10 +38,12 @@ RANKS: dict[str, int] = {
     "usequity.upgrade": 40,
     "usequity.shared_names": 40,
     "usequity.schedule": 40,
-    # SQL views of a lake's datasets, and `usequity verify`'s checks over them.
+    # SQL views of a lake's datasets, and `usequity check`'s checks over them.
     "usequity.sql": 40,
     "usequity.verify": 45,
     "usequity.sec_snapshot": 45,
+    # What the interfaces decide and do, one implementation each.
+    "usequity.services": 47,
     # Entry points.
     "usequity": 50,
     "usequity.cli": 50,

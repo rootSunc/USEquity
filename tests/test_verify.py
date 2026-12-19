@@ -1,4 +1,4 @@
-"""`usequity query` and `usequity verify`: SQL views at one snapshot, and the checks over them."""
+"""`usequity query` and `usequity check`: SQL views at one snapshot, and the checks over them."""
 
 from __future__ import annotations
 

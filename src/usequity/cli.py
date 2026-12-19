@@ -39,6 +39,7 @@ from usequity import (
 from usequity.datasets.daily_bars import coverage as bar_coverage
 from usequity.market import BUILT_IN_VENDORS, vendors
 from usequity.roles import primary
+from usequity.services import lost
 from usequity.steps.run import (
     Report,
     backfill,
@@ -109,7 +110,7 @@ def _update(args: argparse.Namespace) -> int:
         "update", code=code_versions, metadata={"since": args.since}
     ) as run:
         print(
-            f"usequity update {started:%Y-%m-%d %H:%M:%S} UTC "
+            f"usequity sync {started:%Y-%m-%d %H:%M:%S} UTC "
             f"(usequity {code_versions['usequity']}, core {code_versions['equitylake-core']})",
             flush=True,
         )
@@ -195,7 +196,7 @@ def _backfill(args: argparse.Namespace) -> int:
             print("source replacement was not published", file=sys.stderr)
         return _print_report(report)
     if primary(roles, "daily_bars") != "alpaca":
-        raise ValueError("backfill by month needs Alpaca; a watchlist lake fills with `update`")
+        raise ValueError("filling past sessions needs Alpaca; a watchlist lake fills with `sync`")
     if args.official_closes:
         if primary(roles, "official_closes") != "alpaca":
             raise ValueError("official close backfill needs its Alpaca source enabled")
@@ -233,6 +234,38 @@ def _backfill(args: argparse.Namespace) -> int:
     if report.missing:
         print(f"{len(report.missing)} session(s) still owe bars")
         return 2
+    return 0
+
+
+def _mark_lost(args: argparse.Namespace) -> int:
+    lake = open_lake(args.root)
+    start = date.fromisoformat(args.start)
+    end = date.fromisoformat(args.end) if args.end else start
+    found = lost.mark_lost(
+        lake,
+        args.dataset,
+        start,
+        end,
+        reason=args.reason,
+        apply=args.apply,
+        withdraw=args.withdraw,
+    )
+    window = f"{args.dataset} {start} to {end}"
+    if found.action == "mark_lost":
+        shown = ", ".join(f"{state} {n:,}" for state, n in found.states.items()) or "no cells"
+        print(f"{window}: {shown}")
+    verb = "owe again" if args.withdraw else "mark lost"
+    if not found.cells:
+        print(f"nothing to {verb}")
+        return 0
+    for period, entity in found.cells[: lost.SAMPLE]:
+        print(f"  {period}{' ' + entity if entity else ''}")
+    if len(found.cells) > lost.SAMPLE:
+        print(f"  ... and {len(found.cells) - lost.SAMPLE:,} more")
+    if not found.applied:
+        print(f"{len(found.cells):,} cell(s) to {verb}; add --apply to record it")
+        return 0
+    print(f"{len(found.cells):,} cell(s): {verb}, run {found.run}, snapshot {found.snapshot}")
     return 0
 
 
@@ -306,12 +339,12 @@ def _schedule(args: argparse.Namespace) -> int:
         if schedule.claim(root, at) is None:
             return 0
         if jobs.direct():
-            return main(["--root", str(root), "update"])
+            return main(["--root", str(root), "sync"])
         # Queued, not run here: it takes its turn after any write already running,
         # and the executor that runs it outlives this tick.
         job = jobs.submit(
             root,
-            ["update"],
+            ["sync"],
             priority=jobs.PRIORITY["daily"],
             requested_by="schedule",
             log=root / schedule.LOG,
@@ -330,7 +363,7 @@ def _schedule(args: argparse.Namespace) -> int:
             if pinned.edits:
                 print("  uncommitted changes in the checkout are not part of it")
         found = schedule.install(root, at, pinned.executable)
-        print(f"installed {found.name} ({found.kind}): update daily from {at:%H:%M} New York")
+        print(f"installed {found.name} ({found.kind}): sync daily from {at:%H:%M} New York")
         print(f"  runs   {' '.join(found.argv)}  (every minute)")
         print(f"  logs   {root / schedule.LOG}")
         return 0
@@ -340,7 +373,7 @@ def _schedule(args: argparse.Namespace) -> int:
         return 0
     found = schedule.installed(root)
     if found is None:
-        print("not scheduled: `usequity schedule install` runs `update` every day")
+        print("not scheduled: `usequity schedule install` runs `sync` every day")
         return 1
     seen = found.observe()
     active = bool(seen["active"] and seen.get("owned"))
@@ -521,7 +554,7 @@ def _sec_import(args: argparse.Namespace) -> int:
     )
     rows = ", ".join(f"{name} {count:,}" for name, count in done.rows.items())
     print(f"{rows}; filings through {done.indexed}")
-    print("`usequity update` goes on from there a day at a time")
+    print("`usequity sync` goes on from there a day at a time")
     return 0
 
 
@@ -609,56 +642,128 @@ def init_command(ctx: click.Context, **options: object) -> int:
     return _call("_init", ctx, **options)
 
 
-@cli.command("update", help="bring every dataset up to date")
-@click.option(
-    "--since", help="look for sessions without bars from this date (default: 10 days back)"
-)
-@click.option(
-    "--identity",
-    is_flag=True,
-    help="rebuild security identity now instead of once a week (a few minutes)",
-)
-@click.option(
-    "--actions", is_flag=True, help="fetch splits and dividends and recompute adjustment factors"
-)
-@click.option(
-    "--sec-fill",
-    is_flag=True,
-    help="refill issuers, filings and facts from SEC's bulk files (about 3 GB, 15 minutes)",
-)
-@_detach_option
-@click.pass_context
+_CATCH_UP = ("since", "identity", "actions", "sec_fill")
+_WINDOW = ("end", "uncovered", "official_closes", "replace")
+
+
+def _sync_options(command):
+    """The options of `sync`: catching up (no ``--start``), or a window of past sessions."""
+    options = [
+        click.option(
+            "--since",
+            help="look for sessions without bars from this date (default: 10 days back)",
+        ),
+        click.option(
+            "--identity",
+            is_flag=True,
+            help="rebuild security identity now instead of once a week (a few minutes)",
+        ),
+        click.option(
+            "--actions",
+            is_flag=True,
+            help="fetch splits and dividends and recompute adjustment factors",
+        ),
+        click.option(
+            "--sec-fill",
+            is_flag=True,
+            help="refill issuers, filings and facts from SEC's bulk files (about 3 GB, 15 minutes)",
+        ),
+        click.option(
+            "--start",
+            help="fill daily bars of past sessions from this date, a month at a time "
+            "(bars exist from 2016)",
+        ),
+        click.option("--end", help="last date of the window, YYYY-MM-DD (default: today)"),
+        click.option(
+            "--uncovered",
+            is_flag=True,
+            help="in the window, fetch tickers no identity interval covers on sessions with bars",
+        ),
+        click.option(
+            "--official-closes",
+            is_flag=True,
+            help="in the window, fetch the official close of every session that has bars and "
+            "none yet (a month per snapshot; can stop and run again)",
+        ),
+        click.option(
+            "--replace",
+            is_flag=True,
+            help="stage the new source for the window, then publish the replacement together",
+        ),
+        _detach_option,
+        click.pass_context,
+    ]
+    for option in reversed(options):
+        command = option(command)
+    return command
+
+
+def _sync(ctx: click.Context, options: dict) -> int:
+    """Catch every dataset up, or (``--start``) fill a window of past sessions."""
+    detach = options.pop("detach", False)
+    if options.get("start"):
+        given = [name for name in _CATCH_UP if options.get(name)]
+        if given:
+            raise click.UsageError(
+                f"--{given[0].replace('_', '-')} catches up and cannot be used with --start"
+            )
+        chosen = [name for name in ("uncovered", "official_closes", "replace") if options[name]]
+        if len(chosen) > 1:
+            flags = " and ".join("--" + name.replace("_", "-") for name in chosen)
+            raise click.UsageError(f"{flags} cannot be used together")
+        window = {name: options[name] for name in ("start", *_WINDOW)}
+        return _queued("_backfill", ctx, "window", detach=detach, **window)
+    given = [name for name in _WINDOW if options.get(name)]
+    if given:
+        raise click.UsageError(f"--{given[0].replace('_', '-')} needs --start")
+    catch_up = {name: options[name] for name in _CATCH_UP}
+    return _queued("_update", ctx, "daily", detach=detach, **catch_up)
+
+
+@cli.command("sync", help="bring every dataset up to date; --start fills past sessions")
+@_sync_options
+def sync_command(ctx: click.Context, **options: object) -> int:
+    return _sync(ctx, options)
+
+
+def _renamed(old: str, new: str) -> None:
+    print(
+        f"usequity: `{old}` is now `{new}`; the old name goes in the next release",
+        file=sys.stderr,
+    )
+
+
+@cli.command("update", hidden=True, help="renamed: `usequity sync`")
+@_sync_options
 def update_command(ctx: click.Context, **options: object) -> int:
-    return _queued("_update", ctx, "daily", **options)
+    _renamed("usequity update", "usequity sync")
+    return _sync(ctx, options)
 
 
-@cli.command("backfill", help="fetch daily bars of past sessions, a month at a time")
-@click.option("--start", required=True, help="first date, YYYY-MM-DD (bars exist from 2016)")
-@click.option("--end", help="last date, YYYY-MM-DD (default: today)")
-@click.option(
-    "--uncovered",
-    is_flag=True,
-    help="on sessions that already have bars, fetch tickers no identity interval covers",
-)
-@click.option(
-    "--official-closes",
-    is_flag=True,
-    help="fetch the official close of every session from --start that has bars and none yet "
-    "(a month per snapshot; can stop and run again)",
-)
-@click.option(
-    "--replace",
-    is_flag=True,
-    help="stage the new source for the requested dates, then publish the replacement together",
-)
-@_detach_option
-@click.pass_context
+@cli.command("backfill", hidden=True, help="renamed: `usequity sync --start`")
+@_sync_options
 def backfill_command(ctx: click.Context, **options: object) -> int:
-    chosen = [name for name in ("uncovered", "official_closes", "replace") if options[name]]
-    if len(chosen) > 1:
-        flags = " and ".join("--" + name.replace("_", "-") for name in chosen)
-        raise click.UsageError(f"{flags} cannot be used together")
-    return _queued("_backfill", ctx, "window", **options)
+    _renamed("usequity backfill", "usequity sync --start")
+    if not options.get("start"):
+        raise click.UsageError("Missing option '--start'.")
+    return _sync(ctx, options)
+
+
+@cli.command(
+    "mark-lost",
+    help="record that a dataset's owed cells can no longer be had, so they are not asked again",
+)
+@click.argument("dataset", type=click.Choice(lost.fillable(REGISTRY)))
+@click.option("--start", required=True, help="first date, YYYY-MM-DD")
+@click.option("--end", help="last date, YYYY-MM-DD (default: --start)")
+@click.option("--reason", help="why the data can no longer be had (required to mark)")
+@click.option("--withdraw", is_flag=True, help="owe the lost cells in the window again")
+@click.option("--apply", is_flag=True, help="write it (without: show what would be marked)")
+@click.pass_context
+def mark_lost_command(ctx: click.Context, **options: object) -> int:
+    if not options["apply"]:
+        return _call("_mark_lost", ctx, **options)
+    return _queued("_mark_lost", ctx, "upkeep", **options)
 
 
 @cli.command("status", help="what each dataset holds")
@@ -702,7 +807,7 @@ def upgrade_command(ctx: click.Context, **options: object) -> int:
     return _queued("_upgrade", ctx, "upkeep", **options)
 
 
-@cli.command("schedule", help="run `update` every day")
+@cli.command("schedule", help="run `sync` every day")
 @click.argument("action", type=click.Choice(["install", "status", "remove", "tick"]))
 @click.option("--at", default="06:30", help="New York time to run at, HH:MM (default: 06:30)")
 @click.pass_context
@@ -772,14 +877,29 @@ def serve_command(ctx: click.Context, **options: object) -> int:
     return _call("_serve", ctx, **options)
 
 
+def _check_options(command):
+    command = click.option(
+        "--dataset", help="comma-separated datasets to check (default: all, with invariants)"
+    )(command)
+    command = click.option(
+        "--snapshot", type=int, help="check the lake as it was at this snapshot"
+    )(command)
+    return click.pass_context(command)
+
+
 @cli.command(
-    "verify",
+    "check",
     help="check stored rows: keys, rules, digests, the invariants between datasets, coverage",
 )
-@click.option("--snapshot", type=int, help="check the lake as it was at this snapshot")
-@click.option("--dataset", help="comma-separated datasets to check (default: all, with invariants)")
-@click.pass_context
+@_check_options
+def check_command(ctx: click.Context, **options: object) -> int:
+    return _call("_verify", ctx, **options)
+
+
+@cli.command("verify", hidden=True, help="renamed: `usequity check`")
+@_check_options
 def verify_command(ctx: click.Context, **options: object) -> int:
+    _renamed("usequity verify", "usequity check")
     return _call("_verify", ctx, **options)
 
 

@@ -304,7 +304,7 @@ def _settled_source(lake: Lake, dataset: str, chosen: str | None, report: Report
     """*chosen*, unless the stored rows came from another vendor: one table, one source.
 
     Moving a table to another vendor (a key added, a key gone) is a deliberate
-    replacement, ``usequity backfill --replace``, never a quiet mix.
+    replacement, ``usequity sync --start ... --replace``, never a quiet mix.
     """
     if chosen is None:
         return None
@@ -313,7 +313,7 @@ def _settled_source(lake: Lake, dataset: str, chosen: str | None, report: Report
         return chosen
     report.notes.append(
         f"{dataset}: its rows come from {', '.join(sorted(stored))} and this lake now takes them "
-        f"from {chosen}; not mixed. Run `usequity backfill --start 2016-01-01 --replace` to "
+        f"from {chosen}; not mixed. Run `usequity sync --start 2016-01-01 --replace` to "
         "replace them, or turn the new source off in lake.toml"
     )
     return None

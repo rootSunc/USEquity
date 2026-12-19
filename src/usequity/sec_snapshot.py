@@ -9,7 +9,7 @@ page packages read. All of it is SEC's public data or derived from it alone:
 derives it from its own identity.
 
 :func:`import_copy` writes such a copy, from a folder or a URL, into a lake that has
-no SEC data yet, and records what it covers, so the next ``usequity update``
+no SEC data yet, and records what it covers, so the next ``usequity sync``
 goes on a day at a time from where the copy ends. A copy more than
 ``steps.sec.CATCH_UP`` old is refused: the update would read the bulk files
 anyway.
@@ -72,7 +72,7 @@ def export(
     with lake_lock(lake.root):
         indexed = sec_lake.last_indexed(lake, include_facts=True)
         if indexed is None:
-            raise SnapshotError("the lake's SEC datasets are not filled: run `usequity update`")
+            raise SnapshotError("the lake's SEC datasets are not filled: run `usequity sync`")
         packages = sorted(cover.done(lake))
         datasets: dict[str, dict] = {}
         with sql.views(lake) as found:
@@ -169,7 +169,7 @@ def import_copy(
     if today - indexed > sec_lake.CATCH_UP:
         raise SnapshotError(
             f"the copy ends {indexed}, more than {sec_lake.CATCH_UP.days} days ago; "
-            "`usequity update` would fill from SEC's bulk files anyway"
+            "`usequity sync` would fill from SEC's bulk files anyway"
         )
     if config.sec_scope(lake.root) != "all":
         raise SnapshotError(
@@ -217,7 +217,7 @@ def import_copy(
 def _check_unfilled(lake: Lake) -> None:
     """Refuse a lake that holds SEC data, unless an earlier load of a copy stopped part way."""
     if sec_lake.last_indexed(lake, include_facts=True) is not None:
-        raise SnapshotError("the lake already holds SEC data: `usequity update` keeps it current")
+        raise SnapshotError("the lake already holds SEC data: `usequity sync` keeps it current")
     filled = [name for name in DATASETS if _rows(lake, name)]
     if filled and not _stopped_part_way(lake):
         raise SnapshotError(f"the lake already holds {', '.join(filled)}")

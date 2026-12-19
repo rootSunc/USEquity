@@ -454,7 +454,7 @@ def test_a_backfill_fetches_the_sessions_without_bars_a_month_at_a_time(lake):
     fetcher = market.fetcher(lake.root)
     now = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
     assert backfill(lake, fetcher, october, now=now).notes == [
-        "security identity is empty: run `usequity update --identity` first"
+        "security identity is empty: run `usequity sync --identity` first"
     ]
     update(lake, now=now, since=FRIDAY, identity=False, actions=False, fetcher=fetcher)
     history = pl.DataFrame(
@@ -670,3 +670,32 @@ def test_repair_replays_flags_from_the_archive_and_drops_test_issues(lake):
     assert done.missing == {FRIDAY: 1}
     assert sorted(lake.load("daily_bars")["symbol"].to_list()) == ["AAA", "BBB"]
     assert repair.daily_bars(lake).commit is None
+
+
+def test_a_session_marked_lost_is_not_asked_for_until_withdrawn(lake):
+    from usequity.services.lost import mark_lost
+
+    market = Market()
+    now = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
+
+    def sync():
+        return update(
+            lake,
+            now=now,
+            since=FRIDAY,
+            identity=False,
+            actions=False,
+            fetcher=market.fetcher(lake.root, with_massive=False),
+        )
+
+    assert sync().missing == [FRIDAY]
+    seen = mark_lost(lake, "daily_bars", FRIDAY, FRIDAY, reason="never served", now=now)
+    assert seen.states == {"gap": len(seen.cells)} and seen.cells and not seen.applied
+    marked = mark_lost(lake, "daily_bars", FRIDAY, FRIDAY, reason="gone", apply=True, now=now)
+    assert marked.applied and marked.cells == seen.cells
+    again = mark_lost(lake, "daily_bars", FRIDAY, FRIDAY, reason="gone", now=now)
+    assert again.cells == [] and again.states == {"lost": len(seen.cells)}
+    assert sync().missing == []
+    back = mark_lost(lake, "daily_bars", FRIDAY, FRIDAY, reason=None, withdraw=True, apply=True)
+    assert back.cells == seen.cells
+    assert sync().missing == [FRIDAY]

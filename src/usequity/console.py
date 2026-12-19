@@ -2,7 +2,7 @@
 
 The datasets are grouped as the update builds them; coverage is the same plan
 `usequity status` reports; the check report is the last whole-lake
-`usequity verify`; runs come from the lake's run table.
+`usequity check`; runs come from the lake's run table.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ SINCE = date(2016, 1, 1)
 
 
 def report(root: Path) -> Report | None:
-    """The last whole-lake `usequity verify`, as the console shows it."""
+    """The last whole-lake `usequity check`, as the console shows it."""
     body = verify.saved(root)
     if body is None:
         return None
@@ -52,7 +52,7 @@ def report(root: Path) -> Report | None:
         checks=[Check(c["name"], c["state"], c["detail"]) for c in body["checks"]],
         at=datetime.fromisoformat(body["at"]),
         snapshot=body.get("snapshot"),
-        command="usequity verify",
+        command="usequity check",
     )
 
 

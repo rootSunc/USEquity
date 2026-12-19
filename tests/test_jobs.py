@@ -84,7 +84,7 @@ def test_a_write_waits_for_the_write_already_running(lake, queued, capsys):
         import time
         from pathlib import Path
         from usequity import jobs
-        with jobs.turn(Path({str(lake)!r}), ["update"], priority=30):
+        with jobs.turn(Path({str(lake)!r}), ["sync"], priority=30):
             print("holding", flush=True)
             time.sleep(4)
             jobs.finish(Path({str(lake)!r}), 0)
@@ -102,9 +102,9 @@ def test_a_write_waits_for_the_write_already_running(lake, queued, capsys):
     finally:
         other.wait(timeout=60)
     assert waited > 1.5
-    assert "waiting for `usequity update`" in capsys.readouterr().err
+    assert "waiting for `usequity sync`" in capsys.readouterr().err
     states = {tuple(job.payload["argv"]): job.state for job in jobs.jobs(lake).list()}
-    assert states == {("update",): JobState.DONE, ("clean",): JobState.DONE}
+    assert states == {("sync",): JobState.DONE, ("clean",): JobState.DONE}
 
 
 def test_detach_hands_the_command_to_the_executor(lake, queued, capsys):
@@ -130,21 +130,21 @@ def test_the_timer_queues_the_day_and_the_executor_runs_it(lake, queued, monkeyp
     monkeypatch.setattr(schedule, "claim", lambda root, at: object())
     assert main(["--root", str(lake), "schedule", "tick", "--at", "06:30"]) == 0
     [job] = jobs.jobs(lake).list()
-    assert job.payload["argv"] == ["update"]
+    assert job.payload["argv"] == ["sync"]
     assert job.requested_by == "schedule"
     assert job.priority == jobs.PRIORITY["daily"]
     _wait(lambda: jobs.jobs(lake).get(job.job_id).state is not JobState.QUEUED)
     _wait(lambda: jobs.jobs(lake).get(job.job_id).state is not JobState.RUNNING, 120)
     assert jobs.jobs(lake).get(job.job_id).state is JobState.DONE
-    assert "usequity update" in (lake / schedule.LOG).read_text()
+    assert "usequity sync" in (lake / schedule.LOG).read_text()
 
 
 def test_status_lists_the_queue(lake, capsys):
     jobs.jobs(lake).submit(
-        "command", {"argv": ["update"]}, exclusion=jobs.WRITE, requested_by="schedule"
+        "command", {"argv": ["sync"]}, exclusion=jobs.WRITE, requested_by="schedule"
     )
-    assert [job.payload["argv"] for job in jobs.active(lake)] == [["update"]]
+    assert [job.payload["argv"] for job in jobs.active(lake)] == [["sync"]]
     main(["--root", str(lake), "status"])
     out = capsys.readouterr().out
     assert "job queue" in out
-    assert "queued   usequity update  (from schedule" in out
+    assert "queued   usequity sync  (from schedule" in out

@@ -18,7 +18,7 @@ afterthought.
 - **Point in time:** SEC data is read as of a date or an exact EDGAR acceptance time;
   universes use only what was known on each day.
 - **Reproducible:** every write is a snapshot; read any kept snapshot again, and check the lake
-  with `usequity verify`.
+  with `usequity check`.
 - **Built on [EquityLake Core](https://pypi.org/project/equitylake-core/)**, the engine
   [CNEquity](https://github.com/rootSunc/CNEquity) uses for China A-shares.
 
@@ -64,32 +64,39 @@ Massive keys. Copy `configs/credentials.example.toml` to `~/.config/usequity/cre
 `chmod 600` it and fill it in, or set the environment variables it names (they win).
 `usequity sources` shows which source fills which role and what is missing without one.
 
-A table comes from one source: adding a key that changes a table's source makes `update` say
-so, and `usequity backfill --start 2016-01-01 --replace` swaps the whole table in one snapshot.
+A table comes from one source: adding a key that changes a table's source makes `sync` say
+so, and `usequity sync --start 2016-01-01 --replace` swaps the whole table in one snapshot.
 
 ## Use
 
 ```sh
 uv run usequity init                 # an empty lake in ~/usequity (or --root, or $USEQUITY_ROOT)
-uv run usequity update               # bring every dataset up to date
-uv run usequity backfill --start 2016-01-01   # daily bars since 2016, a month at a time
-uv run usequity backfill --official-closes --start 2016-01-04
+uv run usequity sync                 # bring every dataset up to date
+uv run usequity sync --start 2016-01-01       # daily bars since 2016, a month at a time
+uv run usequity sync --official-closes --start 2016-01-04
 uv run usequity status               # what each dataset holds and what it still owes
-uv run usequity schedule install     # run update every day at 06:30 New York time
+uv run usequity schedule install     # run sync every day at 06:30 New York time
 ```
 
-The first `update` with SEC configured downloads SEC's two nightly bulk files (about 3 GB,
+The first `sync` with SEC configured downloads SEC's two nightly bulk files (about 3 GB,
 deleted afterwards); after that it asks only for the issuers that filed that day. Every
 source's raw answers are kept under the lake's `raw/`.
 
-Commands that write the lake (`update`, `backfill`, `repair`, `clean`, `upgrade --apply`,
+Commands that write the lake (`sync`, `repair`, `clean`, `mark-lost --apply`, `upgrade --apply`,
 `sec import`) take turns: one started while another write is running waits for it and says what
-it waits for, instead of failing. `--detach` hands `update`, `backfill` or `repair` to a
-background process and returns at once; the scheduled update runs the same way, and `status`
-lists what is queued and running.
+it waits for, instead of failing. `--detach` hands `sync` or `repair` to a background process and
+returns at once; the scheduled sync runs the same way, and `status` lists what is queued and
+running.
+
+When a source can no longer serve some days (it dropped them for good), `usequity mark-lost
+<dataset> --start … --end … --reason "…" --apply` records that, so they are not asked for again
+and `status` shows why; rows that arrive later still count. `--withdraw` undoes it.
+
+`update`, `backfill` and `verify` are now `sync`, `sync --start` and `check`; the old names still
+work, with a note, until the next release.
 
 A prebuilt copy of the SEC datasets skips that first fill: `usequity sec import <folder or URL>`
-loads one into a new lake in a few minutes, checking every file's SHA-256, and `update` goes on
+loads one into a new lake in a few minutes, checking every file's SHA-256, and `sync` goes on
 from the copy's last day. `usequity sec export <folder>` makes one from a lake, with a manifest
 and a dataset card ready to upload to Hugging Face. A copy holds SEC data only and is refused
 once it is more than 30 days old.
@@ -129,7 +136,7 @@ uv run usequity query "SELECT symbol, count(*) FROM daily_bars GROUP BY 1 ORDER 
 
 ### Check
 
-`usequity verify` checks the stored rows at one snapshot: keys stored once, every dataset's
+`usequity check` checks the stored rows at one snapshot: keys stored once, every dataset's
 rules, a digest of each table that does not depend on row order (two lakes with the same
 digest hold the same rows), the invariants between datasets (one return per bar, at most one
 delisting and one delisting return per security, every `security_id` known), and coverage.
@@ -146,7 +153,7 @@ Settings live in three places that never mix: the repository holds code; the lak
 watchlist, limit SEC to it); credentials live only in the environment or the credentials file.
 `usequity config` prints where each is.
 
-Each successful `update` expires the snapshots no longer needed: every dataset keeps its five
+Each successful `sync` expires the snapshots no longer needed: every dataset keeps its five
 newest revisions that were current in the last seven days. `usequity clean` does the same by
 hand (`--dry-run` to look first). A snapshot older than that can no longer be read. `usequity upgrade` lists the
 format migrations a lake owes after an upgrade; `--apply` backs the catalog up and runs them.

@@ -1,13 +1,9 @@
 usequity
 usequity --root
 usequity --version
-usequity backfill
-usequity backfill --detach
-usequity backfill --end
-usequity backfill --official-closes
-usequity backfill --replace
-usequity backfill --start
-usequity backfill --uncovered
+usequity check
+usequity check --dataset
+usequity check --snapshot
 usequity clean
 usequity clean --dry-run
 usequity clean --keep
@@ -25,6 +21,13 @@ usequity load --snapshot
 usequity load --start
 usequity load --symbols
 usequity load <dataset>
+usequity mark-lost
+usequity mark-lost --apply
+usequity mark-lost --end
+usequity mark-lost --reason
+usequity mark-lost --start
+usequity mark-lost --withdraw
+usequity mark-lost <dataset>
 usequity query
 usequity query --out
 usequity query --snapshot
@@ -46,17 +49,19 @@ usequity serve --open
 usequity serve --port
 usequity sources
 usequity status
-usequity update
-usequity update --actions
-usequity update --detach
-usequity update --identity
-usequity update --sec-fill
-usequity update --since
+usequity sync
+usequity sync --actions
+usequity sync --detach
+usequity sync --end
+usequity sync --identity
+usequity sync --official-closes
+usequity sync --replace
+usequity sync --sec-fill
+usequity sync --since
+usequity sync --start
+usequity sync --uncovered
 usequity upgrade
 usequity upgrade --apply
-usequity verify
-usequity verify --dataset
-usequity verify --snapshot
 usequity.DEFAULT_ROOT
 usequity.REGISTRY
 usequity.ROOT_ENV

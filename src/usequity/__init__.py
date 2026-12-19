@@ -183,7 +183,7 @@ class USLake(Lake):
             return Lake.load(self, name, snapshot=version, **options)
 
         if adjust is not None and load("adj_factors", columns=["ex_date"]).is_empty():
-            raise ValueError("no adjustment factors: run `usequity update --actions`")
+            raise ValueError("no adjustment factors: run `usequity sync --actions`")
         frame = Lake.load(
             self,
             dataset,

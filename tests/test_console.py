@@ -18,7 +18,7 @@ def test_a_saved_verify_is_the_console_report(tmp_path):
     )
     verify.save(found, tmp_path)
     report = console.report(tmp_path)
-    assert (report.snapshot, report.at, report.command) == (7, found.at, "usequity verify")
+    assert (report.snapshot, report.at, report.command) == (7, found.at, "usequity check")
     assert [(c.name, c.state) for c in report.checks] == [("keys", "ok"), ("ids", "fail")]
     (tmp_path / verify.REPORT).write_text("not json", encoding="utf-8")
     assert console.report(tmp_path) is None
