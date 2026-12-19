@@ -15,7 +15,7 @@ dependencies = [
     "duckdb>=2.0",
     # Pinned exactly while both are 0.x: an engine release may change its API.
     # `serve` brings FastAPI and uvicorn for `usequity serve`.
-    "equitylake-core[serve]==0.1.0",
+    "equitylake-core[serve]==0.2.0",
     "polars>=1.32",
     # zoneinfo has no time zone database of its own on Windows.
     "tzdata; sys_platform == 'win32'",
@@ -42,7 +42,8 @@ members = ["plugins/yahoo"]
 [tool.uv.sources]
 usequity-yahoo = { workspace = true }
 # DEVELOPMENT ONLY until equitylake-core 0.2.0 is on PyPI: the core checkout
-# with the console. Remove before a release.
+# (job queue, executor, lost cells). An absolute path, so every worktree of
+# this repository finds it. Remove before a release.
 equitylake-core = { path = "../CNEquity/src/equitylake_core", editable = true }
 
 [tool.hatch.build.targets.wheel]

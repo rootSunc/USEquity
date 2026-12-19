@@ -17,6 +17,18 @@ def no_network(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def commands_run_directly(monkeypatch):
+    """Commands run in the test's process, outside the lake's job queue.
+
+    The queue's own tests (`tests/test_jobs.py`) take this away.
+    """
+    from usequity.jobs import DIRECT_ENV, JOB_ENV
+
+    monkeypatch.setenv(DIRECT_ENV, "1")
+    monkeypatch.delenv(JOB_ENV, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def no_configured_sources(monkeypatch, tmp_path):
     """No test reads the developer's credentials or reaches a real source."""
     monkeypatch.setenv(CREDENTIALS_ENV, str(tmp_path / "no-credentials.toml"))

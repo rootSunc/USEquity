@@ -4,10 +4,12 @@ One timer per lake, from the core (`equitylake_core.app.schedule`): a launchd
 agent on macOS, a Task Scheduler task on Windows, a crontab line on Linux. It
 ticks every minute; a tick at or after the set New York time (06:30 by default:
 the last session's bars are final and EDGAR has published the previous day's
-index) claims the New York day and runs ``update``, so each day runs once, a
-day the machine slept through runs when it wakes, and the time does not drift
-with summer time. Output goes to ``logs/update.log`` in the lake; each run also
-lands in the run table, ``logs/runs.sqlite`` (see ``usequity status``).
+index) claims the New York day and queues ``update`` in the lake's job queue
+(:mod:`usequity.jobs`), starting the executor that runs it, so each day runs
+once, a day the machine slept through runs when it wakes, the time does not
+drift with summer time, and an update never collides with a write already
+running. Output goes to ``logs/update.log`` in the lake; each run also lands in
+the run table, ``logs/runs.sqlite`` (see ``usequity status``).
 
 Run from a checkout (an editable install), ``install`` first installs the
 checkout's current commit as a uv tool, with the versions its ``uv.lock``

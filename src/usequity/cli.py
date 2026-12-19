@@ -6,6 +6,7 @@ import argparse
 import logging
 import sys
 from collections.abc import Sequence
+from contextvars import ContextVar
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from usequity import (
     config,
     doctor,
     health,
+    jobs,
     lake_root,
     open_lake,
     repair,
@@ -303,7 +305,19 @@ def _schedule(args: argparse.Namespace) -> int:
         # The timer's every-minute call: quiet unless today's update is due and unclaimed.
         if schedule.claim(root, at) is None:
             return 0
-        return main(["--root", str(root), "update"])
+        if jobs.direct():
+            return main(["--root", str(root), "update"])
+        # Queued, not run here: it takes its turn after any write already running,
+        # and the executor that runs it outlives this tick.
+        job = jobs.submit(
+            root,
+            ["update"],
+            priority=jobs.PRIORITY["daily"],
+            requested_by="schedule",
+            log=root / schedule.LOG,
+        )
+        print(f"queued today's update as job {job.job_id[:8]}")
+        return 0
     found = schedule.timer(root)
     if found.backend is None:
         print(f"usequity: no system scheduler is known on this platform ({sys.platform})")
@@ -418,6 +432,16 @@ def _status(args: argparse.Namespace) -> int:
             print(
                 f"  {run['started']}  {_outcome(run)}  {run['snapshots']} snapshot(s), "
                 f"{run['notes']} note(s){missing}"
+            )
+    active = jobs.active(lake.root)
+    if active:
+        print()
+        print("job queue")
+        for job in active:
+            command = " ".join(job.payload.get("argv") or [job.kind])
+            print(
+                f"  {job.job_id[:8]}  {job.state.value:<8} usequity {command}  "
+                f"(from {job.requested_by or 'unknown'}, {job.created_at})"
             )
     return 0
 
@@ -534,6 +558,41 @@ def _call(handler: str, ctx: click.Context, **options: object) -> int:
     return globals()[handler](args)
 
 
+#: The arguments `usequity` was started with, for the queue to name and hand on a command.
+_ARGV: ContextVar[tuple[str, ...]] = ContextVar("usequity_argv", default=())
+
+
+def _command_argv(ctx: click.Context) -> list[str]:
+    """This command and its arguments as typed, without group options and ``--detach``."""
+    path = ctx.command_path.split()[1:]
+    typed = list(_ARGV.get())
+    start = 0
+    for name in path:
+        start = typed.index(name, start) + 1 if name in typed[start:] else start
+    return [*path, *(part for part in typed[start:] if part != "--detach")]
+
+
+def _queued(handler: str, ctx: click.Context, priority: str, **options: object) -> int:
+    """Run *handler* as this lake's job: after conflicting work, or by the executor (``--detach``)."""
+    detach = bool(options.pop("detach", False))
+    root = lake_root(ctx.obj["root"]).resolve()
+    open_lake(root)  # refuse a directory that is not a lake before queueing in it
+    argv = _command_argv(ctx)
+    rank = jobs.PRIORITY[priority]
+    if detach and not jobs.direct():
+        return jobs.detach(root, argv, priority=rank)
+    with jobs.turn(root, argv, priority=rank):
+        return jobs.finish(root, _call(handler, ctx, **options))
+
+
+def _detach_option(command):
+    return click.option(
+        "--detach",
+        is_flag=True,
+        help="hand the command to the lake's executor and return at once",
+    )(command)
+
+
 @click.group(
     "usequity", cls=UsequityGroup, context_settings=core_cli.CONTEXT_SETTINGS, help=__doc__
 )
@@ -567,9 +626,10 @@ def init_command(ctx: click.Context, **options: object) -> int:
     is_flag=True,
     help="refill issuers, filings and facts from SEC's bulk files (about 3 GB, 15 minutes)",
 )
+@_detach_option
 @click.pass_context
 def update_command(ctx: click.Context, **options: object) -> int:
-    return _call("_update", ctx, **options)
+    return _queued("_update", ctx, "daily", **options)
 
 
 @cli.command("backfill", help="fetch daily bars of past sessions, a month at a time")
@@ -591,13 +651,14 @@ def update_command(ctx: click.Context, **options: object) -> int:
     is_flag=True,
     help="stage the new source for the requested dates, then publish the replacement together",
 )
+@_detach_option
 @click.pass_context
 def backfill_command(ctx: click.Context, **options: object) -> int:
     chosen = [name for name in ("uncovered", "official_closes", "replace") if options[name]]
     if len(chosen) > 1:
         flags = " and ".join("--" + name.replace("_", "-") for name in chosen)
         raise click.UsageError(f"{flags} cannot be used together")
-    return _call("_backfill", ctx, **options)
+    return _queued("_backfill", ctx, "window", **options)
 
 
 @cli.command("status", help="what each dataset holds")
@@ -619,21 +680,26 @@ def status_command(ctx: click.Context) -> int:
 @click.option("--dry-run", is_flag=True)
 @click.pass_context
 def clean_command(ctx: click.Context, **options: object) -> int:
-    return _call("_clean", ctx, **options)
+    if options["dry_run"]:
+        return _call("_clean", ctx, **options)
+    return _queued("_clean", ctx, "upkeep", **options)
 
 
 @cli.command("repair", help="apply today's rules to stored rows (test issues, divergence flags)")
 @click.option("--coverage-only", is_flag=True, help="record gaps from archived market responses")
+@_detach_option
 @click.pass_context
 def repair_command(ctx: click.Context, **options: object) -> int:
-    return _call("_repair", ctx, **options)
+    return _queued("_repair", ctx, "upkeep", **options)
 
 
 @cli.command("upgrade", help="list the format migrations the lake owes; --apply runs them")
 @click.option("--apply", is_flag=True, help="hold and back up the lake, then migrate it")
 @click.pass_context
 def upgrade_command(ctx: click.Context, **options: object) -> int:
-    return _call("_upgrade", ctx, **options)
+    if not options["apply"]:
+        return _call("_upgrade", ctx, **options)
+    return _queued("_upgrade", ctx, "upkeep", **options)
 
 
 @cli.command("schedule", help="run `update` every day")
@@ -735,12 +801,16 @@ def sec_export_command(ctx: click.Context, **options: object) -> int:
 @click.argument("source")
 @click.pass_context
 def sec_import_command(ctx: click.Context, **options: object) -> int:
-    return _call("_sec_import", ctx, **options)
+    return _queued("_sec_import", ctx, "upkeep", **options)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run `usequity` on *argv* (default: the process's arguments); the exit code."""
-    return core_cli.run(cli, argv)
+    token = _ARGV.set(tuple(sys.argv[1:] if argv is None else argv))
+    try:
+        return core_cli.run(cli, argv)
+    finally:
+        _ARGV.reset(token)
 
 
 if __name__ == "__main__":

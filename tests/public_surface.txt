@@ -2,6 +2,7 @@ usequity
 usequity --root
 usequity --version
 usequity backfill
+usequity backfill --detach
 usequity backfill --end
 usequity backfill --official-closes
 usequity backfill --replace
@@ -30,6 +31,7 @@ usequity query --snapshot
 usequity query <sql>
 usequity repair
 usequity repair --coverage-only
+usequity repair --detach
 usequity schedule
 usequity schedule --at
 usequity schedule <action>
@@ -46,6 +48,7 @@ usequity sources
 usequity status
 usequity update
 usequity update --actions
+usequity update --detach
 usequity update --identity
 usequity update --sec-fill
 usequity update --since

@@ -38,6 +38,7 @@ def test_each_new_york_day_is_claimed_once(tmp_path):
 
 
 def test_a_tick_runs_update_only_when_it_claims_the_day(tmp_path, monkeypatch):
+    assert main(["--root", str(tmp_path), "init"]) == 0
     ran = []
     monkeypatch.setattr("usequity.cli._update", lambda args: ran.append(args.root) or 0)
     claims = iter([None, datetime(2026, 12, 8).date()])

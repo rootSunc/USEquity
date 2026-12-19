@@ -82,6 +82,12 @@ The first `update` with SEC configured downloads SEC's two nightly bulk files (a
 deleted afterwards); after that it asks only for the issuers that filed that day. Every
 source's raw answers are kept under the lake's `raw/`.
 
+Commands that write the lake (`update`, `backfill`, `repair`, `clean`, `upgrade --apply`,
+`sec import`) take turns: one started while another write is running waits for it and says what
+it waits for, instead of failing. `--detach` hands `update`, `backfill` or `repair` to a
+background process and returns at once; the scheduled update runs the same way, and `status`
+lists what is queued and running.
+
 A prebuilt copy of the SEC datasets skips that first fill: `usequity sec import <folder or URL>`
 loads one into a new lake in a few minutes, checking every file's SHA-256, and `update` goes on
 from the copy's last day. `usequity sec export <folder>` makes one from a lake, with a manifest
