@@ -18,13 +18,12 @@ from equitylake_core.source import Fetcher, FetchError, gather
 
 from usequity import access, config, retention
 from usequity.datasets import (
-    adj_factors,
     corporate_actions,
 )
 from usequity.datasets.daily_bars import closes as bar_closes
 from usequity.datasets.daily_bars import coverage as bar_coverage
 from usequity.datasets.daily_bars.spec import GUESSED
-from usequity.datasets.official_closes.prices import closes
+from usequity.datasets.official_closes.prices import factors as derive_factors
 from usequity.health import Report, due, final_session, refreshed_label
 from usequity.market import roles as market_roles
 from usequity.market import vendors
@@ -670,12 +669,7 @@ def _publish_sources(
             actions = Lake.load(lake, "corporate_actions")
         history = Lake.load(lake, "security_attributes")
         bars = tables.get("daily_bars")
-        prices = (
-            closes(lake, actions, history)
-            if bars is None
-            else bars.select("symbol", "trade_date", "close")
-        )
-        factors = adj_factors.derive(actions, prices, history)
+        factors = derive_factors(lake, actions, history, bars)
         with lake.write(f"replace-{moment:%Y%m%d}") as write:
             for dataset, rows in {**tables, "adj_factors": factors}.items():
                 if write.replace(dataset, rows) != rows.height:

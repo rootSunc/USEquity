@@ -118,7 +118,7 @@ uv run usequity query "SELECT symbol, count(*) FROM daily_bars GROUP BY 1 ORDER 
 
 `usequity check` 在一个快照上检查存储的行：主键只存一次、每个数据集的规则、每张表与行序无关的摘要（两个湖摘要相同就是行相同）、数据集之间的不变量（每根日线一个收益、每只证券最多一次退市和一个退市收益、每个 `security_id` 都在证券表里），以及覆盖情况。有检查失败时退出码为 1。
 
-数据不会被悄悄修正或补造。缺失就是缺失；结构上坏掉的行（没有主键、最高价低于最低价）会被拒收；其他可疑的行照常保存，带上各数据集声明的标记（`cross_source_divergence`、`stale_prev` 等）。
+数据不会被悄悄修正或补造。缺失就是缺失；结构上坏掉的行（没有主键、最高价低于最低价）会被拒收；其他可疑的行照常保存，带上各数据集声明的标记（`cross_source_divergence`、`stale_prev` 等）。纠正只在派生表里做，只用写成代码的规则，每条被纠正的行都带标记：`adj_factors` 把拆股记在收盘价显示它的那一天（`split_redated`），收盘价、成交量和 8-K 第 5.03 项一致时补上来源漏记的反向拆股（`split_inferred`；没有 8-K 只标 `suspected_unrecorded_split`）；`returns` 把次日即回到原价的坏价两天收益置空（`suspected_bad_print`），并标出名称变更前后的跳变（`suspected_reverse_merger`）。来源表从不改写；`usequity check` 报告每种标记的数量和没有标记解释的十倍收益。
 
 ## 配置
 

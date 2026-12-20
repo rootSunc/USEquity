@@ -47,7 +47,11 @@ import polars as pl
 from usequity.datasets.returns.spec import (
     DELISTING_RETURN_ESTIMATED,
     DELISTING_RETURN_MISSING,
+    SPLIT_INFERRED,
     STALE_PREV,
+    SUSPECTED_BAD_PRINT,
+    SUSPECTED_REVERSE_MERGER,
+    SUSPECTED_UNRECORDED_SPLIT,
 )
 from usequity.intervals import attach
 
@@ -75,6 +79,15 @@ ESTIMATED_REASONS = ("spac_liquidation",)
 #: Bars without a trade before a bar after which its previous close is too old (measured
 #: 2026-12-09: before a jump over 10x there are either 0-4 such bars or 20 and more).
 STALE_BARS = 20
+#: A bar's close this many times the previous one (either way), split-adjusted, is a jump.
+JUMP = 10.0
+#: A jump the next bar takes back to within this share of it, in logs, is a bad print.
+BOUNCE = 0.25
+#: How near a jump a change of the security's name or ticker marks a reverse merger.
+RENAMED_DAYS = 5
+#: The adj_factors flags a bar a factor is due on carries.
+CARRIED = (SPLIT_INFERRED, SUSPECTED_UNRECORDED_SPLIT)
+_NO_FLAGS = pl.lit([], dtype=pl.List(pl.String))
 #: Whose return chain a bar is on: its security, else its own ticker.
 OWNER: pl.Expr = pl.coalesce(pl.col("security_id"), pl.lit("ticker:") + pl.col("symbol"))
 
@@ -87,8 +100,10 @@ def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> p
     """``trade_date``, ``symbol``, ``security_id``, ``close``, ``prev_date``, ``ret``, ``retx``.
 
     *bars* has ``symbol``, ``trade_date``, ``close`` and may have ``volume``; *factors* is
-    ``adj_factors``. ``_stale`` is set where :data:`STALE_BARS` or more bars without a trade
-    come right before the bar.
+    ``adj_factors``. ``_flags`` lists what empties or marks a return: ``stale_prev`` where
+    :data:`STALE_BARS` or more bars without a trade come right before the bar, a bad print
+    (:data:`JUMP`, :data:`BOUNCE`) on it and the bar after, and the flags of
+    :data:`CARRIED` of the factors due on it.
     """
     volume = pl.col("volume").fill_null(0) > 0 if "volume" in bars.columns else pl.lit(True)
     owned = _owned(
@@ -124,21 +139,64 @@ def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> p
     )
     due = _due(factors, days.select("_entity", "trade_date"), history)
     rows = rows.join(due, on=["_entity", "trade_date"], how="left").with_columns(
-        pl.col("_pf").fill_null(1.0), pl.col("_sf").fill_null(1.0), pl.col("_df").fill_null(1.0)
+        pl.col("_pf").fill_null(1.0),
+        pl.col("_sf").fill_null(1.0),
+        pl.col("_df").fill_null(1.0),
+        pl.col("_carried").fill_null(_NO_FLAGS),
     )
     prev = pl.col("_prev_close")
     priced = prev.is_not_null() & (prev > 0)
-    fresh = priced & ~pl.col("_stale")
+    rows = rows.with_columns(
+        pl.when(priced).then(pl.col("close") / (prev * pl.col("_sf"))).alias("_x"),
+        (priced & pl.col("_stale")).alias("_stale"),
+        pl.col("_carried").list.contains(SPLIT_INFERRED).alias("_inferred"),
+    )
+    rows = _bad_prints(rows)
+    flags = pl.concat_list(
+        pl.when(pl.col("_stale")).then(pl.lit([STALE_PREV])).otherwise(_NO_FLAGS),
+        pl.when(pl.col("_bad")).then(pl.lit([SUSPECTED_BAD_PRINT])).otherwise(_NO_FLAGS),
+        pl.col("_carried"),
+    )
+    fresh = priced & ~pl.col("_stale") & ~pl.col("_bad") & ~pl.col("_inferred")
     return rows.select(
         "trade_date",
         "symbol",
         "security_id",
         "close",
         "_entity",
+        "_x",
         pl.when(priced).then(pl.col("prev_date")).alias("prev_date"),
         pl.when(fresh).then(pl.col("close") / (prev * pl.col("_pf")) - pl.col("_df")).alias("ret"),
-        pl.when(fresh).then(pl.col("close") / (prev * pl.col("_sf")) - 1).alias("retx"),
-        (priced & pl.col("_stale")).alias("_stale"),
+        pl.when(fresh).then(pl.col("_x") - 1).alias("retx"),
+        flags.alias("_flags"),
+    )
+
+
+def _jump(x: pl.Expr) -> pl.Expr:
+    return x.log().abs() >= pl.lit(JUMP).log()
+
+
+def _bad_prints(rows: pl.DataFrame) -> pl.DataFrame:
+    """*rows* with ``_bad`` on each bar of a bad print: a jump and the bar after that undoes it.
+
+    ``_x`` is a bar's close over the previous one, split-adjusted. A bar whose
+    ``_x`` is a jump (:data:`JUMP`) and whose next bar brings the close back to
+    within :data:`BOUNCE` of the jump, in logs, is one; a bar a split is
+    inferred on is not. Measured 2026-12-19: of the 602 tenfold returns, 43
+    are bad prints, 36 of them on warrants (mostly sub-penny SPAC warrants in
+    late 2022).
+    """
+    order = rows.with_row_index("_order").sort("_entity", "trade_date", "_order")
+    x = pl.col("_x")
+    after = x.shift(-1).over("_entity")
+    start = (
+        _jump(x) & ~pl.col("_inferred") & ((x * after).log().abs() < BOUNCE * x.log().abs())
+    ).fill_null(False)
+    return (
+        order.with_columns(start.alias("_bad"))
+        .with_columns((pl.col("_bad") | pl.col("_bad").shift(1).over("_entity")).fill_null(False))
+        .sort("_order")
+        .drop("_order")
     )
 
 
@@ -150,6 +208,7 @@ def _due(factors: pl.DataFrame, days: pl.DataFrame, history: pl.DataFrame) -> pl
         "_pf": pl.Float64,
         "_sf": pl.Float64,
         "_df": pl.Float64,
+        "_carried": pl.List(pl.String),
     }
     if factors.is_empty():
         return pl.DataFrame(schema=schema)
@@ -169,7 +228,13 @@ def _due(factors: pl.DataFrame, days: pl.DataFrame, history: pl.DataFrame) -> pl
             pl.col("price_factor").product().alias("_pf"),
             pl.col("share_factor").product().alias("_sf"),
             pl.col("dividend_factor").product().alias("_df"),
+            pl.col("flags")
+            .list.explode(keep_nulls=False, empty_as_null=False)
+            .unique()
+            .sort()
+            .alias("_carried"),
         )
+        .with_columns(pl.col("_carried").list.filter(pl.element().is_in(CARRIED)))
         .select(list(schema))
         .cast(schema)  # type: ignore[arg-type]
     )
@@ -331,6 +396,47 @@ def _filed_425(last: pl.DataFrame, filings: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _reverse_mergers(rows: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
+    """*rows* (:func:`chain`) with ``suspected_reverse_merger`` on jumps beside a change of name.
+
+    A jump (:data:`JUMP`) no split explains, that is no bad print, within
+    :data:`RENAMED_DAYS` of a day the security's name or ticker changed in
+    *history*. Only marked: whether the listing is still the same company is
+    a judgement no rule makes.
+    """
+    if "name" not in history.columns or history.is_empty():
+        return rows
+    named = history.select("security_id", "symbol", "name", "start_date").sort(
+        "security_id", "start_date"
+    )
+    changes = named.filter(
+        (pl.col("name") != pl.col("name").shift(1).over("security_id"))
+        | (pl.col("symbol") != pl.col("symbol").shift(1).over("security_id"))
+    ).select("security_id", pl.col("start_date").alias("_changed"))
+    marked = pl.col("_flags").list.contains(SUSPECTED_BAD_PRINT) | pl.col("_flags").list.contains(
+        SPLIT_INFERRED
+    )
+    jumps = rows.filter(
+        pl.col("security_id").is_not_null() & _jump(pl.col("_x")).fill_null(False) & ~marked
+    ).select("security_id", "trade_date")
+    near = (
+        jumps.join(changes, on="security_id")
+        .filter((pl.col("_changed") - pl.col("trade_date")).dt.total_days().abs() <= RENAMED_DAYS)
+        .select("security_id", "trade_date", pl.lit(True).alias("_merged"))
+        .unique()
+    )
+    return (
+        rows.join(near, on=["security_id", "trade_date"], how="left", maintain_order="left")
+        .with_columns(
+            pl.when(pl.col("_merged").fill_null(False))
+            .then(pl.col("_flags").list.concat(pl.lit([SUSPECTED_REVERSE_MERGER])))
+            .otherwise(pl.col("_flags"))
+            .alias("_flags")
+        )
+        .drop("_merged")
+    )
+
+
 def derive(
     bars: pl.DataFrame,
     factors: pl.DataFrame,
@@ -343,17 +449,12 @@ def derive(
     """``returns``: one row per row of *bars*, with delisting returns on last bars."""
     if bars.is_empty():
         return pl.DataFrame(schema=SCHEMA)
-    rows = chain(bars, factors, history)
+    rows = _reverse_mergers(chain(bars, factors, history), history)
     ends = delisting_returns(rows, events, actions, filings, types)
     return (
         rows.join(ends, on=["trade_date", "symbol"], how="left")
-        .with_columns(pl.col("flags").fill_null(pl.lit([], dtype=pl.List(pl.String))))
-        .with_columns(
-            pl.when(pl.col("_stale"))
-            .then(pl.col("flags").list.concat(pl.lit([STALE_PREV], dtype=pl.List(pl.String))))
-            .otherwise(pl.col("flags"))
-            .alias("flags")
-        )
+        .with_columns(pl.col("flags").fill_null(_NO_FLAGS))
+        .with_columns(pl.col("_flags").list.concat("flags").alias("flags"))
         .select(list(SCHEMA))
         .cast(SCHEMA)  # type: ignore[arg-type]
         .sort("trade_date", "symbol")

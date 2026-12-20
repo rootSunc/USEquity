@@ -24,7 +24,7 @@ from usequity.datasets.corporate_actions.source import (
     share_action,
 )
 from usequity.datasets.corporate_actions.spec import SPEC
-from usequity.datasets.official_closes.prices import closes
+from usequity.datasets.official_closes.prices import factors as derive_factors
 
 MIGRATION = "corporate-actions-classes"
 
@@ -86,7 +86,7 @@ def migrate(lake: Lake, *, apply: bool) -> dict[str, int]:
         )
     relabelled = relabel(actions)
     history = Lake.load(lake, "security_attributes")
-    factors = adj_factors.derive(relabelled, closes(lake, relabelled, history), history)
+    factors = derive_factors(lake, relabelled, history)
     report = {
         "affected": relabelled.height,
         "reverse_splits": relabelled.filter(pl.col("action_type") == "reverse_split").height,

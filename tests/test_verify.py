@@ -122,3 +122,22 @@ def test_the_commands(lake, capsys):
     assert main(["--root", root, "verify", "--dataset", "daily_bars"]) == 1
     assert "1 check(s) failed: daily_bars" in capsys.readouterr().out
     assert open_lake(root).snapshot() == lake.snapshot()
+
+
+def test_the_flags_and_the_tenfold_returns_none_explains_are_counted(lake):
+    _insert(
+        lake,
+        "returns",
+        "DATE '2026-06-05' AS trade_date, 'AAA' AS symbol, DATE '2026-06-04' AS prev_date, "
+        "12.0 AS ret, 12.0 AS retx, []::VARCHAR[] AS flags",
+    )
+    _insert(
+        lake,
+        "returns",
+        "DATE '2026-06-08' AS trade_date, 'AAA' AS symbol, DATE '2026-06-05' AS prev_date, "
+        "-0.5 AS ret, -0.5 AS retx, ['suspected_reverse_merger'] AS flags",
+    )
+    checks = {check.name: check for check in verify(lake).checks}
+    assert checks["returns flags"].detail == (
+        "suspected_reverse_merger 1; tenfold returns no flag explains: 1"
+    )

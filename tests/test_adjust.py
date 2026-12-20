@@ -9,6 +9,7 @@ import pytest
 from equitylake_core.extensions import ExtensionUnavailableError
 
 from usequity import REGISTRY, USLake
+from usequity.steps.derivations import DERIVATIONS
 
 D1, D2, D3 = date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 4)
 
@@ -135,7 +136,9 @@ def test_a_receipt_names_what_a_read_was_made_from(lake):
     frame, receipt = lake.load_with_receipt("daily_bars", adjust="qfq", end=D2)
     assert frame.equals(lake.load("daily_bars", adjust="qfq", end=D2))
     assert set(receipt.inputs) == {"daily_bars", "security_attributes", "adj_factors"}
-    assert all(receipt.inputs.values()) and receipt.rules == {"adj_factors": 1}
+    assert all(receipt.inputs.values()) and receipt.rules == {
+        "adj_factors": DERIVATIONS["adj_factors"].version
+    }
     assert receipt.options == {"adjust": "qfq", "end": D2}
     with lake.write("unrelated") as write:
         write.put("trading_calendar", pl.DataFrame({"trade_date": [D1]}))

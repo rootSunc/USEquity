@@ -1,11 +1,53 @@
-"""The closing prices used to derive adjustment factors."""
+"""The closing prices used to derive adjustment factors, and the factors from the lake."""
 
 from __future__ import annotations
 
 import polars as pl
 from equitylake_core.lake import Lake
 
-from usequity.datasets.adj_factors import needed_sessions
+from usequity.datasets.adj_factors import derive, infer, needed_sessions
+
+
+def factors(
+    lake: Lake,
+    actions: pl.DataFrame,
+    history: pl.DataFrame,
+    bars: pl.DataFrame | None = None,
+) -> pl.DataFrame:
+    """``adj_factors`` from *actions*, the stored bars (or *bars*, when replacing them) and 8-Ks.
+
+    The splits are inferred from the whole history's jumps, read with four
+    columns and kept only where a close jumps (a few hundred rows); the
+    recorded actions read only the closes they look at (:func:`closes`).
+    """
+    if bars is None:
+        prices = closes(lake, actions, history)
+        whole = Lake.load(lake, "daily_bars", columns=["symbol", "trade_date", "close", "volume"])
+    else:
+        prices = bars.select("symbol", "trade_date", "close")
+        whole = bars.select("symbol", "trade_date", "close", "volume")
+    found = infer.jumps(whole, history)
+    del whole
+    charters = _present(
+        lake,
+        "filings",
+        ["cik", "filed", "items"],
+        pl.col("form").is_in(["8-K", "8-K/A"])
+        & pl.col("items").str.contains(infer.CHARTER_ITEM, literal=True),
+    )
+    types = _present(lake, "securities", ["security_id", "asset_type", "cik"], None)
+    return derive(actions, prices, history, jumps=found, filings=charters, types=types)
+
+
+def _present(lake: Lake, name: str, columns: list[str], where) -> pl.DataFrame:
+    """*columns* of *name*, or none of its rows while it is not stored yet."""
+    with lake.catalog() as catalog:
+        stored = catalog.has_table(name)
+    if stored:
+        return Lake.load(lake, name, columns=columns, where=where)
+    spec = lake.registry[name]
+    types = {"DATE": pl.Date, "TIMESTAMPTZ": pl.Datetime("us", "UTC")}
+    return pl.DataFrame(schema={c: types.get(spec.columns[c], pl.String) for c in columns})
 
 
 def closes(

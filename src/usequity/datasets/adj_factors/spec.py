@@ -8,6 +8,9 @@ MISSING_PRIOR_CLOSE = "missing_prior_close"
 DIVIDEND_EXCEEDS_PRICE = "dividend_exceeds_price"
 MISSING_SPIN_OFF_PRICE = "missing_spin_off_price"
 SPLIT_NOT_IN_PRICES = "split_not_in_prices"
+SPLIT_REDATED = "split_redated"
+SPLIT_INFERRED = "split_inferred"
+SUSPECTED_UNRECORDED_SPLIT = "suspected_unrecorded_split"
 FLAGS = {
     MISSING_PRIOR_CLOSE: (
         "no close before the ex-date to price the dividend against: the dividend is left out"
@@ -18,6 +21,19 @@ FLAGS = {
     MISSING_SPIN_OFF_PRICE: "a spin-off's new shares have no price: the spin-off is left out",
     SPLIT_NOT_IN_PRICES: (
         "the closes around the ex-date do not move by the split's ratio: the split is left out"
+    ),
+    SPLIT_REDATED: (
+        "the closes show the split on a later session than its ex-date, within ten days: "
+        "it counts on that session"
+    ),
+    SPLIT_INFERRED: (
+        "no source records a split, but the close jumped at least tenfold, stayed there, "
+        "volume fell by about as much, and the issuer filed an 8-K item 5.03 within 30 days: "
+        "a reverse split of the nearest usual ratio counts on that session"
+    ),
+    SUSPECTED_UNRECORDED_SPLIT: (
+        "the same as split_inferred without the 8-K item 5.03: nothing counts, the row only "
+        "marks the session"
     ),
 }
 
@@ -33,8 +49,11 @@ SPEC = DatasetSpec(
         "is cash dividends, for total returns. A price is restated by the product of the rows "
         "after it, through every ticker the security had. A split counts when the closes "
         "around it move by its ratio, or when its ratio is too small to tell (under 1.5); "
-        "one the closes do not show is left out and flagged. A row is absent when nothing "
-        "changes."
+        "one the closes show only on a later session within ten days counts there and is "
+        "flagged `split_redated`, and one they do not show is left out and flagged. A reverse "
+        "split no source records but the closes, volume and an 8-K item 5.03 point to is "
+        "counted and flagged `split_inferred`; without the 8-K it is only marked. A row is "
+        "absent when nothing changes."
     ),
     columns={
         "ex_date": "DATE",

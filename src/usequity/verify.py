@@ -219,6 +219,23 @@ def _figures(found: Views) -> list[Check]:
                 f"{with_return:,} of {events:,} delisting events have a delisting return",
             )
         )
+    for name in ("adj_factors", "returns"):
+        if name not in have:
+            continue
+        counted = found.con.execute(
+            f"SELECT flag, count(*) FROM (SELECT unnest(flags) AS flag FROM {name}) "
+            "GROUP BY 1 ORDER BY 1"
+        ).fetchall()
+        detail = ", ".join(f"{flag} {n:,}" for flag, n in counted) or "none"
+        if name == "returns":
+            # A tenfold move no rule explains or marks: what the correction rules leave.
+            left = _count(
+                found,
+                "SELECT count(*) FROM returns WHERE len(flags) = 0 AND retx IS NOT NULL "
+                "AND (retx <= -0.9 OR retx >= 9)",
+            )
+            detail += f"; tenfold returns no flag explains: {left:,}"
+        checks.append(Check(f"{name} flags", "info", detail))
     if "daily_bars" in have:
         bases = found.con.execute(
             "SELECT coalesce(close_basis, 'none'), count(*) FROM daily_bars GROUP BY 1 ORDER BY 2 DESC"

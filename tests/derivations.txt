@@ -1,7 +1,7 @@
-adj_factors v1 09274a43f9dab9e9
+adj_factors v2 e004ae646ffca247
 earnings_announcements v1 9bd0631c5a9bd87f
 filing_events v1 9252a019e3d2815a
-returns v1 15bbeb913c9d0dd7
+returns v2 954f35783622d808
 security_cusips v1 9561ae2c551e10fa
 security_events v1 329798cac2aaddb3
 shares_outstanding v1 6daa7550f5069fde

@@ -165,7 +165,14 @@ It exits 1 when a check fails.
 
 Rows are never silently fixed or invented. Missing data stays missing; a structurally broken
 row (no key, high below low) is refused; anything else questionable is stored with a flag
-(`cross_source_divergence`, `stale_prev`, ...) that each dataset declares.
+(`cross_source_divergence`, `stale_prev`, ...) that each dataset declares. Corrections happen
+only in derived tables, by written rules, and every corrected row says so: `adj_factors` counts
+a split on the session the closes show it (`split_redated`) and infers a reverse split no
+source records when the closes, volume and an 8-K item 5.03 agree (`split_inferred`; without
+the 8-K only `suspected_unrecorded_split`); `returns` leaves empty the two returns of a print the
+next bar takes back (`suspected_bad_print`) and marks a jump beside a change of name
+(`suspected_reverse_merger`). Source tables are never rewritten, and `usequity check` counts
+each flag and the tenfold returns no flag explains.
 
 ## Configuration
 

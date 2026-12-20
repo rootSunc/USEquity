@@ -10,8 +10,8 @@ from equitylake_core.lake import Lake
 from equitylake_core.lock import lake_lock
 from equitylake_core.source import Fetcher, FetchError
 
-from usequity.datasets import adj_factors, corporate_actions
-from usequity.datasets.official_closes.prices import closes
+from usequity.datasets import corporate_actions
+from usequity.datasets.official_closes.prices import factors as derive_factors
 from usequity.health import Report, refreshed_label, refreshed_on
 from usequity.roles import Assignment, sources_for
 from usequity.sources import alpaca
@@ -25,7 +25,7 @@ def rederive(lake: Lake, report: Report) -> None:
             return
         actions = Lake.load(lake, "corporate_actions")
         history = Lake.load(lake, "security_attributes")
-        factors = adj_factors.derive(actions, closes(lake, actions, history), history)
+        factors = derive_factors(lake, actions, history)
         with lake.write("adjustment-factors") as write:
             write.replace("adj_factors", factors)
             derivations.built(write, "adj_factors")
@@ -85,7 +85,7 @@ def refresh(
                 Lake.load(lake, "corporate_actions"), fresh, since, alpaca_since
             )
         history = Lake.load(lake, "security_attributes")
-        factors = adj_factors.derive(actions, closes(lake, actions, history), history)
+        factors = derive_factors(lake, actions, history)
         with lake.write(f"actions-{date.today():%Y%m%d}") as write:
             write.replace("corporate_actions", actions)
             write.empty("corporate_actions", [refreshed_label(date.today())])
