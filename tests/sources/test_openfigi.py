@@ -7,8 +7,9 @@ import json
 import polars as pl
 from equitylake_core.source import Fetcher, Policy, Response
 
-from usequity.datasets.securities import Ticker, openfigi
+from usequity.datasets.securities import Ticker
 from usequity.datasets.securities.source import fill_figis
+from usequity.datasets.securities.vendors import openfigi
 
 
 def test_lookups_are_batched_by_whether_there_is_a_key():

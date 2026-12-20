@@ -82,6 +82,7 @@ usequity.bars
 usequity.intraday
 usequity.intraday_with_receipt
 usequity.lake_root
+usequity.load_bars
 usequity.open_lake
 usequity.quote
 usequity.quote_with_receipt

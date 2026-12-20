@@ -24,10 +24,10 @@ import polars as pl
 from equitylake_core.source import ReplayFetcher, gather
 
 from usequity.datasets.securities import Ticker, ids
-from usequity.datasets.securities.alpaca import NameChanges
-from usequity.datasets.securities.massive import tickers_request
-from usequity.datasets.securities.openfigi import FigiLookup
 from usequity.datasets.securities.source import FIRST_NAME_CHANGE, fetch, fill_figis
+from usequity.datasets.securities.vendors.alpaca import NameChanges
+from usequity.datasets.securities.vendors.massive import tickers_request
+from usequity.datasets.securities.vendors.openfigi import FigiLookup
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 TODAY = date(2026, 11, 15)

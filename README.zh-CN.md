@@ -60,6 +60,16 @@ uv run usequity doctor
 
 一张表只来自一个来源。新加的密钥会改变某张表的来源时，`sync` 会提示；`usequity sync --start 2016-01-01 --replace` 用一个快照整体替换这张表。
 
+## 先取日线，不用建湖
+
+```python
+import usequity
+
+bars = usequity.bars("AAPL", start="2024-01-01")
+```
+
+有湖时读湖里的日线。没有湖时，向 Yahoo 的 chart 接口取今天这个代码的日线，缓存在 `~/.cache/usequity/bars`，返回未复权价。Yahoo 不是官方来源，没有退市历史，历史也按今天的代码给。要做无幸存者偏差的研究，还是建湖。
+
 ## 使用
 
 ```sh

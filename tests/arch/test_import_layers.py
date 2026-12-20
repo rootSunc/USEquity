@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "src" / "usequity"
+PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "src" / "usequity"
 
 RANKS: dict[str, int] = {
     # Helpers with no lake knowledge.
@@ -47,6 +47,7 @@ RANKS: dict[str, int] = {
     # What the interfaces decide and do, one implementation each.
     "usequity.services": 47,
     # Entry points.
+    "usequity.ondemand": 50,
     "usequity": 50,
     "usequity.cli": 50,
     # What a read was made from: snapshot, input revisions, rule versions, code.

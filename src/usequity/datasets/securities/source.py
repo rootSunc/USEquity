@@ -10,10 +10,10 @@ import polars as pl
 from equitylake_core.source import Fetcher, gather
 
 from usequity.datasets.securities import ids, overlaps, types, when_issued
-from usequity.datasets.securities.alpaca import NameChanges
 from usequity.datasets.securities.build import FLOOR, Rename, Ticker, build
-from usequity.datasets.securities.massive import ReferenceList
-from usequity.datasets.securities.openfigi import FigiLookup, choose, same_name
+from usequity.datasets.securities.vendors.alpaca import NameChanges
+from usequity.datasets.securities.vendors.massive import ReferenceList
+from usequity.datasets.securities.vendors.openfigi import FigiLookup, choose, same_name
 from usequity.sources import alpaca, massive, openfigi
 
 #: Alpaca has no name change before this.

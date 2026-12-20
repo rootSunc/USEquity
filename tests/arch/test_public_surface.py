@@ -3,7 +3,7 @@
 Removing or renaming any of it breaks someone's scripts, so it is a deliberate
 change: regenerate the snapshot and say so in the release notes.
 
-    python tests/test_public_surface.py > tests/public_surface.txt
+    python tests/arch/test_public_surface.py > tests/arch/public_surface.txt
 """
 
 from __future__ import annotations

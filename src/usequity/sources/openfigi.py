@@ -4,7 +4,7 @@ FIGIs are dedicated to the public domain, so an identifier taken from here may
 be passed on; the names and other descriptions it returns may not be assumed
 to be. It answers without a key at 25 requests a minute of 10 lookups each; a
 free key raises that to 250 requests of 100 lookups. The lookup itself is
-:mod:`usequity.datasets.securities.openfigi`.
+:mod:`usequity.datasets.securities.vendors.openfigi`.
 """
 
 from __future__ import annotations

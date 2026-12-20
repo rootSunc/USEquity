@@ -38,15 +38,15 @@ CASES: dict[tuple[str, str], tuple[str, str]] = {
         "alpaca/actions_page.json",
         "frame",
     ),
-    ("usequity.datasets.securities.massive", "parse_tickers"): (
+    ("usequity.datasets.securities.vendors.massive", "parse_tickers"): (
         "massive/tickers_active.json",
         "records",
     ),
-    ("usequity.datasets.securities.alpaca", "parse_name_changes"): (
+    ("usequity.datasets.securities.vendors.alpaca", "parse_name_changes"): (
         "alpaca/name_changes_page.json",
         "records",
     ),
-    ("usequity.datasets.securities.openfigi", "parse_mapping"): (
+    ("usequity.datasets.securities.vendors.openfigi", "parse_mapping"): (
         "openfigi/mapping.json",
         "mapping",
     ),

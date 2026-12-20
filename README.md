@@ -76,6 +76,19 @@ Massive keys. Copy `configs/credentials.example.toml` to `~/.config/usequity/cre
 A table comes from one source: adding a key that changes a table's source makes `sync` say
 so, and `usequity sync --start 2016-01-01 --replace` swaps the whole table in one snapshot.
 
+## First bars, no lake
+
+```python
+import usequity
+
+bars = usequity.bars("AAPL", start="2024-01-01")
+```
+
+With a lake, this reads the lake's daily bars. With no lake, it fetches Yahoo's
+chart for today's ticker, caches it under `~/.cache/usequity/bars`, and returns
+unadjusted prices. Yahoo is unofficial, has no delisted history, and keys
+history by today's ticker. Build a lake for survivorship-free research.
+
 ## Use
 
 ```sh
