@@ -2,7 +2,7 @@
 
 Describe the lake, resolve a name to a ticker, read bars, read fundamentals
 point-in-time, read any other dataset, aggregate in SQL: six tools, with the
-dataset an argument, under CNEquity's names and arguments so an agent that
+dataset an argument, and three for current prices (:mod:`usequity.mcp.realtime`), under CNEquity's names and arguments so an agent that
 knows one lake knows the other. Each is a plain function over a lake; the
 protocol is :mod:`usequity.mcp.protocol`.
 
@@ -25,6 +25,8 @@ import polars as pl
 
 from usequity import open_lake
 from usequity.mcp.protocol import ToolError
+from usequity.mcp.realtime import tools as realtime_tools
+from usequity.mcp.realtime import with_now
 from usequity.sql import views
 from usequity.universe import NAMES as UNIVERSES
 
@@ -201,8 +203,17 @@ def make(root: Path) -> dict[str, Callable[..., Any]]:
         universe: str | None = None,
         limit: int | None = None,
         offset: int = 0,
+        include_now: bool = False,
     ) -> dict:
         first, last, named = _day(start, "start"), _day(end, "end"), _symbols(symbols)
+        if include_now:
+            if universe:
+                raise ToolError(
+                    "include_now cannot honour universe: today's membership is not known until "
+                    "the lake updates. Drop one of the two."
+                )
+            if not named:
+                raise ToolError("include_now needs symbols: it fetches one quote per symbol")
         _narrow("daily_bars", first, last, named)
         frame = _read(
             lake,
@@ -213,7 +224,18 @@ def make(root: Path) -> dict[str, Callable[..., Any]]:
             adjust=adjust,
             universe=universe,
         )
-        return page(frame.sort("symbol", "trade_date"), _limit(limit), int(offset))
+        added = 0
+        if include_now:
+            frame, added = with_now(root, frame, named, adjust=adjust, start=first, end=last)
+        payload = page(frame.sort("symbol", "trade_date"), _limit(limit), int(offset))
+        if added:
+            payload["realtime_rows"] = added
+            payload["realtime_note"] = (
+                f"{added} row(s) with origin='realtime' are the current session so far, from "
+                "the consolidated tape 15 minutes behind: close is the regular session's latest "
+                "price, volume a running total. The lake replaces them after its daily sync."
+            )
+        return payload
 
     def query_fundamentals(
         as_of: str,
@@ -268,6 +290,7 @@ def make(root: Path) -> dict[str, Callable[..., Any]]:
         "query_fundamentals": query_fundamentals,
         "query_dataset": query_dataset,
         "run_sql": run_sql,
+        **realtime_tools(root),
     }
 
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from usequity.mcp import protocol, tools
+from usequity.mcp import protocol, realtime, tools
 from usequity.mcp.protocol import Server, Tool
 
 __all__ = ["serve", "server"]
@@ -50,7 +50,7 @@ _DESCRIPTIONS = {
         "quote levels; 'total_return' reinvests dividends. universe keeps only that day's "
         "members (listed_common, listed_etf, liquid, market_cap) for cross-sections without "
         "survivorship bias. Without symbols, the window is at most a month: rank and "
-        "aggregate with run_sql."
+        "aggregate with run_sql. include_now adds today's session from the live quote."
     ),
     "query_fundamentals": (
         "Standardised financial statement items from SEC XBRL, point-in-time. `as_of` is "
@@ -71,6 +71,23 @@ _DESCRIPTIONS = {
         "start_date, end_date, symbols := ['AAPL']); use them rather than joining adj_factors "
         "yourself. The views hold stored rows: no point-in-time cut, so filter SEC tables on "
         "accepted_at yourself. Single SELECT only."
+    ),
+    "get_quote": (
+        "CURRENT prices, fetched from Alpaca now and not stored: what no lake holds. Tickers "
+        "or company names, at most 80. Check `session`: when it is not live these are the "
+        "last session's prices, and `warnings` says so. During the session the live price is "
+        "IEX's (one venue); rows from alpaca_delayed are 15 minutes behind and is_stale. Use "
+        "query_bars for anything before today."
+    ),
+    "get_market_snapshot": (
+        "A whole board's current quotes (all common stocks, nasdaq, nyse, amex, etf), ranked "
+        "by one column (pct_change, volume, amount, total_mcap...), the first `top` rows (at "
+        "most 200). Fetched now, not stored; same session rules as get_quote."
+    ),
+    "get_intraday": (
+        "One symbol's minute line for the session (04:00-20:00 New York), in bars of `every` "
+        "minutes, labelled by the minute each ends. Fetched now, not stored. Outside the "
+        "session it is the last session's."
     ),
 }
 
@@ -102,6 +119,12 @@ _SCHEMAS = {
             "universe": {"type": "string", "enum": sorted(tools.UNIVERSES)},
             "limit": _LIMIT,
             "offset": _OFFSET,
+            "include_now": {
+                "type": "boolean",
+                "description": "With symbols: append the current session so far, from the "
+                "live quote (origin='realtime'), adjusted the way the lake will adjust it. "
+                "Not with universe.",
+            },
         },
     },
     "query_fundamentals": {
@@ -139,12 +162,41 @@ _SCHEMAS = {
         },
         "required": ["sql"],
     },
+    "get_quote": {
+        "type": "object",
+        "properties": {
+            "symbols": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Tickers or company names, e.g. ['AAPL', 'BRK.B'] (at most 80).",
+            }
+        },
+        "required": ["symbols"],
+    },
+    "get_market_snapshot": {
+        "type": "object",
+        "properties": {
+            "board": {"type": "string", "enum": list(realtime.BOARDS)},
+            "sort": {"type": "string", "description": "A numeric column; default pct_change."},
+            "descending": {"type": "boolean", "description": "Largest first (default true)."},
+            "top": {"type": "integer", "description": "Rows to return (default 20, cap 200)."},
+        },
+    },
+    "get_intraday": {
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "One ticker, e.g. 'AAPL'."},
+            "every": {"type": "integer", "enum": list(realtime.EVERY)},
+        },
+        "required": ["symbol"],
+    },
 }
 
 INSTRUCTIONS = (
     "A local lake of US stock and ETF data: daily bars, corporate actions, security "
     "identity across ticker changes, and SEC filings and financials point-in-time. Call "
-    "describe_lake first. Prefer run_sql for anything that aggregates."
+    "describe_lake first. Prefer run_sql for anything that aggregates. get_quote, "
+    "get_market_snapshot and get_intraday give current prices, fetched now and not stored."
 )
 
 

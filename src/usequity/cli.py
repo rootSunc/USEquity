@@ -546,6 +546,119 @@ def _mcp(args: argparse.Namespace) -> int:
     return 0
 
 
+def _quote(args: argparse.Namespace) -> int:
+    """Realtime quotes, written to the terminal; nothing is stored."""
+    from equitylake_core.realtime import RealtimeLimitError, RealtimeUnavailable, UnknownSymbol
+
+    from usequity.realtime import Client
+
+    wanted = list(args.symbols)
+    if args.board and wanted:
+        raise click.UsageError("give symbols or --board, not both")
+    if not args.board and not wanted:
+        raise click.UsageError("give at least one symbol, or --board")
+    if args.interval is not None and (args.board or args.intraday):
+        raise click.UsageError("--watch follows symbols, not a board or a minute line")
+    if args.intraday and len(wanted) != 1:
+        raise click.UsageError("--intraday takes exactly one symbol")
+    try:
+        client = Client(args.root if args.root else None)
+        if args.interval is not None:
+            for frame in client.watch(wanted, interval=args.interval, source=args.source) or ():
+                _emit_quotes(frame, None, args.format)
+            return 0
+        if args.intraday:
+            result = client.intraday_with_receipt(wanted[0], source=args.source)
+            frame = result.frame.tail(args.top) if args.top else result.frame
+        elif args.board:
+            result = client.market_with_receipt(
+                board=args.board,
+                sort=args.sort or "pct_change",
+                descending=not args.asc,
+                top=args.top or QUOTE_BOARD_TOP,
+                source=args.source,
+            )
+            frame = result.frame
+        else:
+            result = client.quote_with_receipt(wanted, source=args.source)
+            frame = result.frame
+            if args.sort:
+                frame = frame.sort(args.sort, descending=not args.asc, nulls_last=True)
+            if args.top:
+                frame = frame.head(args.top)
+    except UnknownSymbol as exc:
+        hint = f"; did you mean: {', '.join(exc.candidates)}" if exc.candidates else ""
+        raise click.ClickException(f"unknown symbol {exc.query}{hint}") from None
+    except RealtimeLimitError as exc:
+        raise click.UsageError(str(exc)) from None
+    except RealtimeUnavailable as exc:
+        raise click.ClickException(f"no source answered: {exc}") from None
+    _emit_quotes(frame, result.receipt, args.format, intraday=args.intraday)
+    return 0
+
+
+#: Rows `usequity quote --board` keeps unless --top says otherwise.
+QUOTE_BOARD_TOP = 30
+QUOTE_COLUMNS = (
+    "symbol",
+    "name",
+    "last",
+    "change",
+    "pct_change",
+    "open",
+    "high",
+    "low",
+    "prev_close",
+    "volume",
+    "quote_time",
+    "source",
+)
+INTRADAY_COLUMNS = ("minute", "price", "avg_price", "volume")
+
+
+def _emit_quotes(frame, receipt, fmt: str, *, intraday: bool = False) -> None:
+    import json
+
+    import polars as pl
+
+    if fmt == "json":
+        payload = {"columns": frame.columns, "rows": frame.rows(), "origin": "realtime"}
+        if receipt is not None:
+            session = receipt.session
+            payload["session"] = {
+                "date": session.date,
+                "state": session.state,
+                "live": session.live,
+            }
+            payload["missing"] = dict(receipt.missing)
+        click.echo(json.dumps(payload, default=str))
+    elif fmt == "csv":
+        click.echo(frame.write_csv(), nl=False)
+    else:
+        columns = INTRADAY_COLUMNS if intraday else QUOTE_COLUMNS
+        shown = frame.select([name for name in columns if name in frame.columns])
+        stamp = "minute" if intraday else "quote_time"
+        if stamp in shown.columns:
+            shown = shown.with_columns(pl.col(stamp).dt.strftime("%m-%d %H:%M:%S"))
+        if receipt is not None:
+            session = receipt.session
+            line = f"session {session.date.isoformat()}: {session.state.replace('_', ' ')}"
+            click.echo(line + ("" if session.live else " (these prices are not moving now)"))
+        with pl.Config(
+            tbl_rows=max(shown.height, 1),
+            tbl_cols=len(shown.columns),
+            tbl_hide_dataframe_shape=True,
+            tbl_hide_column_data_types=True,
+            thousands_separator=",",
+            float_precision=2,
+            tbl_width_chars=200,
+        ):
+            click.echo(str(shown))
+    if receipt is not None:
+        for symbol, reason in receipt.missing.items():
+            click.echo(f"no quote for {symbol}: {reason}", err=True)
+
+
 def _sec_export(args: argparse.Namespace) -> int:
     manifest = sec_snapshot.export(
         open_lake(args.root), Path(args.target), progress=lambda line: print(line, flush=True)
@@ -891,6 +1004,47 @@ def serve_command(ctx: click.Context, **options: object) -> int:
 @click.pass_context
 def mcp_command(ctx: click.Context, **options: object) -> int:
     return _call("_mcp", ctx, **options)
+
+
+@cli.command(
+    "quote",
+    help="current prices from Alpaca, asked now and never stored; the lake adds names, "
+    "previous closes and market values",
+)
+@click.argument("symbols", nargs=-1)
+@click.option(
+    "--board",
+    type=click.Choice(["all", "nasdaq", "nyse", "amex", "etf"]),
+    help="quote a whole board instead of symbols, ranked by --sort (needs a lake)",
+)
+@click.option("--sort", help="sort by this column, largest first (default pct_change with --board)")
+@click.option("--asc", is_flag=True, help="sort smallest first")
+@click.option("--top", type=click.IntRange(min=1), help="keep the first N rows (30 with --board)")
+@click.option("--intraday", is_flag=True, help="one symbol's minute line for the session")
+@click.option(
+    "--watch",
+    "interval",
+    type=float,
+    metavar="SECONDS",
+    help="ask again every SECONDS (3 at least), printing the rows that moved, until the close",
+)
+@click.option(
+    "--format",
+    type=click.Choice(["table", "csv", "json"]),
+    default="table",
+    show_default=True,
+    help="csv and json carry every column",
+)
+@click.option(
+    "--source",
+    type=click.Choice(["auto", "alpaca", "alpaca_delayed"]),
+    default="auto",
+    show_default=True,
+    help="alpaca: IEX, live; alpaca_delayed: the full tape, 15 minutes behind",
+)
+@click.pass_context
+def quote_command(ctx: click.Context, **options: object) -> int:
+    return _call("_quote", ctx, **options)
 
 
 def _check_options(command):

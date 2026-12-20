@@ -92,6 +92,9 @@ def test_the_handshake_lists_six_read_only_tools_and_ignores_notifications(lake)
         "query_fundamentals",
         "query_dataset",
         "run_sql",
+        "get_quote",
+        "get_market_snapshot",
+        "get_intraday",
     ]
     assert all(tool["annotations"] == {"readOnlyHint": True} for tool in tools)
     assert replies[2]["error"]["code"] == -32601

@@ -33,6 +33,16 @@ usequity query
 usequity query --out
 usequity query --snapshot
 usequity query <sql>
+usequity quote
+usequity quote --asc
+usequity quote --board
+usequity quote --format
+usequity quote --intraday
+usequity quote --sort
+usequity quote --source
+usequity quote --top
+usequity quote --watch
+usequity quote <symbols>
 usequity repair
 usequity repair --coverage-only
 usequity repair --detach
@@ -68,5 +78,11 @@ usequity.REGISTRY
 usequity.ROOT_ENV
 usequity.USLake
 usequity.__version__
+usequity.bars
+usequity.intraday
+usequity.intraday_with_receipt
 usequity.lake_root
 usequity.open_lake
+usequity.quote
+usequity.quote_with_receipt
+usequity.watch

@@ -44,7 +44,8 @@ afterthought.
 | `treasury_rates` | The Treasury's daily par yield curve since 1990, 1-month to 30-year: the risk-free rate |
 
 Each dataset's description says what its rows and columns mean
-(`open_lake().registry["returns"].description`). Not covered: pre- and post-market, intraday bars, OTC, options, real-time quotes.
+(`open_lake().registry["returns"].description`). Not stored: pre- and post-market, intraday bars, OTC, options.
+Current prices are asked for when wanted and never stored (see [Quotes](#quotes)).
 
 ## Install
 
@@ -148,12 +149,49 @@ symbols := ['AAPL'])`, for example
 
 `usequity mcp` serves the lake to an AI agent (Claude, Cursor and other MCP clients) over stdio,
 as six read-only tools: `describe_lake`, `resolve_symbol`, `query_bars`, `query_fundamentals`,
-`query_dataset` and `run_sql`. It needs no network, and its SQL can read the lake's data files
-and nothing else on the machine. A client's configuration names the command:
+`query_dataset` and `run_sql`. They need no network, and the SQL can read the lake's data files
+and nothing else on the machine. Three more, `get_quote`, `get_market_snapshot` and
+`get_intraday`, ask Alpaca for current prices (below). A client's configuration names the command:
 
 ```json
 {"mcpServers": {"usequity": {"command": "uv", "args": ["run", "usequity", "mcp"]}}}
 ```
+
+### Quotes
+
+```bash
+uv run usequity quote AAPL brk-b "Microsoft Corp"
+uv run usequity quote --board nasdaq --sort pct_change --top 20
+uv run usequity quote AAPL MSFT --watch 5
+uv run usequity quote SPY --intraday
+```
+
+```python
+usequity.quote(["AAPL", "BRK.B"])            # a frame in the core's quote columns
+usequity.realtime.market(board="etf", sort="volume", top=10)
+usequity.intraday("AAPL")                     # the session's minute line, 04:00-20:00
+usequity.bars("AAPL", start="2026-01-01", adjust="qfq", include_now=True)  # lake + today
+```
+
+Current prices come from Alpaca with the same key as the daily bars, and nothing is written to
+the lake. The free plan has two feeds, each right about different things (measured 2026-12-18 on
+the 1,500 most traded symbols). IEX is live but one venue: its close matched the official close
+for 29% of symbols, and its volume was 3% of the market's. So during a session the last price is
+IEX's and the rest comes from the lake. The full consolidated tape is 15 minutes behind: its
+close matched 99.7%. It answers once nothing moves, or when asked with
+`--source alpaca_delayed`, and its rows are marked `is_stale` while the session runs.
+`prev_close` is the lake's official close of the session before, on today's price level: a
+split going ex today is applied. It is left empty when the vendors disagree on the ratio.
+Names, `total_mcap` and `security_id` come from the lake. Without a lake, tickers still work
+and names do not.
+
+`usequity.bars(..., include_now=True)` (and `query_bars` with `include_now` over MCP) reads the
+lake's daily bars and adds the session the lake does not hold yet, from the consolidated tape:
+`origin` is `realtime` on that row, and it is never written. Its adjustment factor is the last
+bar's, stepped by a split or USD dividend going ex that day (`corporate_actions`), and
+`adj_is_exact` is false on such a day until the lake has the session. Rebuilding 2026-12-18
+from the tape matched the lake's own rows for 44 symbols in every adjustment, three reverse
+splits and 40 dividends among them, except volumes up to 1.3% apart and one close 0.7% apart.
 
 ### Check
 

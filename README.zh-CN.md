@@ -33,7 +33,7 @@ USEquity 把日线、公司行动、证券身份和 SEC 申报抓进本地数据
 | `short_volume`、`short_interest` | FINRA 2016 年起每日场外卖空量，2017-12 起每月两次的空头持仓 |
 | `treasury_rates` | 美国财政部 1990 年起的每日平价收益率曲线，1 个月到 30 年：无风险利率 |
 
-每个数据集的说明写明了各行各列的含义（`open_lake().registry["returns"].description`）。不包括：盘前盘后、分钟线、OTC、期权、实时行情。
+每个数据集的说明写明了各行各列的含义（`open_lake().registry["returns"].description`）。不存储：盘前盘后、分钟线、OTC、期权。当前价格随要随取、从不存储（见[行情](#行情)）。
 
 ## 安装
 
@@ -108,11 +108,31 @@ uv run usequity query "SELECT symbol, count(*) FROM daily_bars GROUP BY 1 ORDER 
 
 `query` 运行只读的 DuckDB SQL，每个数据集是同一快照下其存储行的视图。复权日线是表宏，结果与 `load` 相同：`daily_bars_hfq`、`daily_bars_qfq`、`daily_bars_total_return(start_date, end_date, symbols := ['AAPL'])`，例如 `SELECT * FROM daily_bars_qfq('2026-01-01', NULL, symbols := ['AAPL'])`。
 
-`usequity mcp` 经 stdio 把湖提供给 AI 智能体（Claude、Cursor 等 MCP 客户端），共六个只读工具：`describe_lake`、`resolve_symbol`、`query_bars`、`query_fundamentals`、`query_dataset`、`run_sql`。它不需要网络，SQL 只能读湖的数据文件，读不到本机其他文件。在客户端配置里写上命令：
+`usequity mcp` 经 stdio 把湖提供给 AI 智能体（Claude、Cursor 等 MCP 客户端），共六个只读工具：`describe_lake`、`resolve_symbol`、`query_bars`、`query_fundamentals`、`query_dataset`、`run_sql`。这六个工具不需要网络，SQL 只能读湖的数据文件，读不到本机其他文件。另有 `get_quote`、`get_market_snapshot`、`get_intraday` 三个工具向 Alpaca 取当前价格（见下）。在客户端配置里写上命令：
 
 ```json
 {"mcpServers": {"usequity": {"command": "uv", "args": ["run", "usequity", "mcp"]}}}
 ```
+
+### 行情
+
+```bash
+uv run usequity quote AAPL brk-b "Microsoft Corp"
+uv run usequity quote --board nasdaq --sort pct_change --top 20
+uv run usequity quote AAPL MSFT --watch 5
+uv run usequity quote SPY --intraday
+```
+
+```python
+usequity.quote(["AAPL", "BRK.B"])            # 列与内核的行情列约定相同
+usequity.realtime.market(board="etf", sort="volume", top=10)
+usequity.intraday("AAPL")                     # 当天分钟线，04:00 到 20:00
+usequity.bars("AAPL", start="2026-01-01", adjust="qfq", include_now=True)  # 湖 + 当天
+```
+
+当前价格取自 Alpaca，与日线用同一个密钥，什么都不写进湖。免费档有两路行情，各对一部分（2026-12-18 对成交最多的 1,500 只实测）。IEX 是实时的，但只是一个交易场所：收盘价与官方收盘价相同的只有 29%，成交量只有全市场的 3%。所以交易时段里最新价取 IEX，其余列由湖补。完整的合并行情晚 15 分钟：收盘价 99.7% 相同。行情不再变动时由它回答，用 `--source alpaca_delayed` 也可以指定它；交易时段里它的行标为 `is_stale`。`prev_close` 是湖里前一交易日的官方收盘价，换算到当天的价格水平：当天除权的拆股会计入。几家来源的比例不一致时留空。名称、`total_mcap`、`security_id` 来自湖。没有湖时代码照常可用，名称不行。
+
+`usequity.bars(..., include_now=True)`（MCP 里是 `query_bars` 的 `include_now`）读湖里的日线，再用合并行情补上湖还没有的当天一行：这一行的 `origin` 是 `realtime`，不写进湖。它的复权因子沿用上一根，当天有拆股或美元分红除权（`corporate_actions`）时按比例调整；这种日子 `adj_is_exact` 为假，等湖有了当天再以湖为准。用合并行情重建 2026-12-18，44 只证券在各种复权下都与湖里的行一致（含 3 次反向拆股、40 次分红），只有成交量最多差 1.3%，一只收盘价差 0.7%。
 
 ### 检查
 

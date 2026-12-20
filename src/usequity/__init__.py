@@ -287,12 +287,37 @@ def open_lake(root: str | Path | None = None) -> USLake:
     return USLake(lake_root(root), REGISTRY)
 
 
+#: Realtime quotes (:mod:`usequity.realtime`), imported on first use. A whole board is
+#: ``usequity.realtime.market``: ``usequity.market`` is the market registry's module.
+_REALTIME = frozenset(
+    {"bars", "quote", "quote_with_receipt", "watch", "intraday", "intraday_with_receipt"}
+)
+
+
+def __getattr__(name: str):
+    if name == "realtime":
+        import importlib
+
+        return importlib.import_module("usequity.realtime")
+    if name in _REALTIME:
+        from usequity.realtime import api
+
+        return getattr(api, name)
+    raise AttributeError(f"module 'usequity' has no attribute {name!r}")
+
+
 __all__ = [
     "DEFAULT_ROOT",
     "REGISTRY",
     "ROOT_ENV",
     "USLake",
     "__version__",
+    "bars",
+    "intraday",
+    "intraday_with_receipt",
     "lake_root",
     "open_lake",
+    "quote",
+    "quote_with_receipt",
+    "watch",
 ]
