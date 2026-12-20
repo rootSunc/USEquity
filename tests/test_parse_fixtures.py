@@ -66,9 +66,18 @@ CASES: dict[tuple[str, str], tuple[str, str]] = {
         "sec/companyfacts.json",
         "facts",
     ),
+    ("usequity.datasets.fails_to_deliver.sec", "parse_fails"): ("sec/cnsfails.txt", "fails"),
     ("usequity.datasets.insider_transactions.sec", "parse_ownership"): (
         "sec/form4.xml",
         "ownership",
+    ),
+    ("usequity.datasets.short_volume.finra", "parse_short_volume"): (
+        "finra/CNMSshvol20261217.txt",
+        "short_volume",
+    ),
+    ("usequity.datasets.short_interest.finra", "parse_short_interest"): (
+        "finra/short_interest.json",
+        "short_interest",
     ),
     ("usequity.datasets.treasury_rates.treasury", "parse_curve"): (
         "treasury/yield_curve_2026.csv",
@@ -117,9 +126,18 @@ def _call(module: str, name: str, kind: str, body: bytes):
         assert len(function(body)) == 3
     elif kind == "facts":
         assert function(body)["concept"].to_list() == ["Revenues"]
+    elif kind == "fails":
+        found = function(body, "202606a")
+        assert found["cusip"].to_list() == ["084670702", "037833100", "02079K305"]
     elif kind == "ownership":
         lines, owners = function(body, "0000905148-26-004310", "2026-09-30")
         assert len(lines) == 4 and len(owners) == 2
+    elif kind == "short_volume":
+        assert function(body)["symbol"].to_list() == ["AAPL", "BRK.B", "ZYXI"]
+    elif kind == "short_interest":
+        found = function(body)
+        assert found["symbol"].to_list() == ["AAPL", "BRK.B"]
+        assert found["split"].to_list() == [False, True]
     elif kind == "curve":
         found = function(body)
         assert found.height == 7 and set(found["tenor"]) == {"1M", "1.5M", "3M", "30Y"}

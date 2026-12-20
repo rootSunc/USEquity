@@ -39,6 +39,8 @@ afterthought.
 | `cover_pages`, `shares_outstanding` | Shares outstanding from filing cover pages, by share class, tied to securities |
 | `insider_transactions`, `insider_owners` | Forms 3, 4 and 5: every insider purchase, sale, grant and exercise since 2006, and who filed it |
 | `institutional_holdings`, `institutional_reports` | Form 13F: what each institutional manager held at each quarter end since 2013, by CUSIP |
+| `fails_to_deliver`, `security_cusips` | Fails to deliver by day since 2009-07, and the security each CUSIP names (to join 13F holdings) |
+| `short_volume`, `short_interest` | FINRA daily off-exchange short sale volume since 2016, and short interest twice a month since 2017-12 |
 | `treasury_rates` | The Treasury's daily par yield curve since 1990, 1-month to 30-year: the risk-free rate |
 
 Each dataset's description says what its rows and columns mean

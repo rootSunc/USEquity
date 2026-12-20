@@ -28,6 +28,11 @@ def queued(monkeypatch):
 def lake(tmp_path) -> Path:
     root = tmp_path / "lake"
     assert main(["--root", str(root), "init"]) == 0
+    # A queued sync runs in another process, out of the test's reach: the sources that
+    # need no key are turned off so it asks none of them.
+    with (root / "lake.toml").open("a", encoding="utf-8") as settings:
+        for name in ("treasury", "finra", "openfigi"):
+            settings.write(f"\n[sources.{name}]\nenabled = false\n")
     return root.resolve()
 
 

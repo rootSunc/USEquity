@@ -169,9 +169,17 @@ class USLake(Lake):
                     load, dataset, start, end, columns, where, symbols, day, moment
                 )
         if not by_ticker:
-            # A dataset keyed by neither makes no point-in-time claim: *as_of* is not used.
+            # A dataset keyed by neither is read as of a moment only when it says when its
+            # rows became known (fails_to_deliver); one that does not makes no such claim.
             return Lake.load(
-                self, dataset, start=start, end=end, columns=columns, snapshot=snapshot, where=where
+                self,
+                dataset,
+                start=start,
+                end=end,
+                columns=columns,
+                snapshot=snapshot,
+                where=where,
+                as_of=as_of if spec.available is not None else None,
             )
         if columns is not None:
             unknown = [column for column in columns if column not in spec.columns]

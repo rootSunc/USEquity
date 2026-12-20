@@ -29,6 +29,8 @@ USEquity 把日线、公司行动、证券身份和 SEC 申报抓进本地数据
 | `cover_pages`、`shares_outstanding` | 申报封面页上的流通股数，按股类，对到证券 |
 | `insider_transactions`、`insider_owners` | 表格 3、4、5：2006 年起内部人每笔买入、卖出、授予、行权，以及申报人 |
 | `institutional_holdings`、`institutional_reports` | 表格 13F：2013 年起各机构管理人每季末的持仓，按 CUSIP |
+| `fails_to_deliver`、`security_cusips` | 2009-07 起每日未能交收，以及每个 CUSIP 对应的证券（用来连接 13F 持仓） |
+| `short_volume`、`short_interest` | FINRA 2016 年起每日场外卖空量，2017-12 起每月两次的空头持仓 |
 | `treasury_rates` | 美国财政部 1990 年起的每日平价收益率曲线，1 个月到 30 年：无风险利率 |
 
 每个数据集的说明写明了各行各列的含义（`open_lake().registry["returns"].description`）。不包括：盘前盘后、分钟线、OTC、期权、实时行情。

@@ -55,6 +55,18 @@ def treasury_offline(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def finra_offline(monkeypatch):
+    """FINRA needs no key either; a test sync reads no short volume or interest.
+
+    ``tests/datasets/test_short_selling.py`` tests the refreshes themselves.
+    """
+    import usequity.steps.run as module
+
+    monkeypatch.setattr(module, "_refresh_short_volume", lambda *args, **kwargs: None)
+    monkeypatch.setattr(module, "_refresh_short_interest", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
 def no_failed_steps(monkeypatch, request):
     """An update in a test never hides a failed step behind the numbers it asserts.
 

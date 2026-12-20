@@ -14,6 +14,7 @@ from usequity.datasets import (
     cover_pages,
     daily_bars,
     earnings_announcements,
+    fails_to_deliver,
     filing_events,
     filings,
     financial_facts,
@@ -27,14 +28,17 @@ from usequity.datasets import (
     official_closes,
     returns,
     securities,
+    security_cusips,
     security_events,
     shares_outstanding,
+    short_interest,
+    short_volume,
     trading_calendar,
     treasury_rates,
 )
 from usequity.plugins import PluginError, installed
 from usequity.roles import Use
-from usequity.sources import Info, alpaca, massive, openfigi, sec, treasury
+from usequity.sources import Info, alpaca, finra, massive, openfigi, sec, treasury
 
 REGISTRY = Registry(
     [
@@ -61,6 +65,10 @@ REGISTRY = Registry(
         insider_owners.SPEC,
         institutional_holdings.SPEC,
         institutional_reports.SPEC,
+        fails_to_deliver.SPEC,
+        security_cusips.SPEC,
+        short_volume.SPEC,
+        short_interest.SPEC,
         treasury_rates.SPEC,
     ],
     zone=EASTERN,
@@ -68,7 +76,8 @@ REGISTRY = Registry(
 
 #: Every vendor this package can ask without a plugin, by name.
 BUILT_IN_VENDORS: dict[str, Info] = {
-    info.name: info for info in (alpaca.INFO, massive.INFO, openfigi.INFO, sec.INFO, treasury.INFO)
+    info.name: info
+    for info in (alpaca.INFO, massive.INFO, openfigi.INFO, sec.INFO, treasury.INFO, finra.INFO)
 }
 
 #: The roles of every fetched dataset, before plugins add candidates. Identity
@@ -83,6 +92,9 @@ BUILT_IN_ROLES: dict[str, tuple[Use, ...]] = {
     cover_pages.SPEC.name: cover_pages.ROLES,
     insider_transactions.SPEC.name: insider_transactions.ROLES,
     institutional_holdings.SPEC.name: institutional_holdings.ROLES,
+    fails_to_deliver.SPEC.name: fails_to_deliver.ROLES,
+    short_volume.SPEC.name: short_volume.ROLES,
+    short_interest.SPEC.name: short_interest.ROLES,
     treasury_rates.SPEC.name: treasury_rates.ROLES,
 }
 

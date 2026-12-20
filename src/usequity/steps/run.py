@@ -40,6 +40,8 @@ from usequity.steps.bars import fetch_official_closes
 from usequity.steps.calendar import commit as _derive
 from usequity.steps.cover import refresh as _refresh_cover
 from usequity.steps.events import rederive as _rederive_events
+from usequity.steps.fails import rederive as _rederive_cusips
+from usequity.steps.fails import refresh as _refresh_fails
 from usequity.steps.filing_events import rederive as _rederive_filing_events
 from usequity.steps.holdings import refresh as _refresh_holdings
 from usequity.steps.identity import refresh as _refresh_identity
@@ -48,6 +50,8 @@ from usequity.steps.insider import refresh as _refresh_insider
 from usequity.steps.rates import refresh as _refresh_rates
 from usequity.steps.returns import rederive as _rederive_returns
 from usequity.steps.shares import rederive as _rederive_shares
+from usequity.steps.short import refresh_interest as _refresh_short_interest
+from usequity.steps.short import refresh_volume as _refresh_short_volume
 
 
 def fetcher_for(lake: Lake) -> Fetcher | None:
@@ -199,6 +203,24 @@ def update(
         _refresh_insider(lake, fetcher, report, progress=progress)
         return None
 
+    def short_volume_step() -> str | None:
+        if primary(roles, "short_volume") is None:
+            return "no_source"
+        _refresh_short_volume(lake, fetcher, report, moment, progress=progress)
+        return None
+
+    def short_interest_step() -> str | None:
+        if primary(roles, "short_interest") is None:
+            return "no_source"
+        _refresh_short_interest(lake, fetcher, report, progress=progress)
+        return None
+
+    def fails_step() -> str | None:
+        if primary(roles, "fails_to_deliver") is None or sec.NAME not in fetcher.policies:
+            return "no_source"
+        _refresh_fails(lake, fetcher, report, progress=progress)
+        return None
+
     def holdings_step() -> str | None:
         if primary(roles, "institutional_holdings") is None or sec.NAME not in fetcher.policies:
             return "no_source"
@@ -245,6 +267,10 @@ def update(
         ("cover pages", cover_step),
         ("insider transactions", insider_step),
         ("institutional holdings", holdings_step),
+        ("fails to deliver", fails_step),
+        ("security cusips", lambda: _rederive_cusips(lake, report)),
+        ("short volume", short_volume_step),
+        ("short interest", short_interest_step),
         ("shares outstanding", lambda: _rederive_shares(lake, report)),
         ("treasury rates", rates_step),
     )

@@ -2,7 +2,7 @@
 
 Each table derived whole from others (``adj_factors``, ``security_events``,
 ``returns``, ``shares_outstanding``, ``filing_events``,
-``earnings_announcements``) declares a rule version and its inputs.
+``earnings_announcements``, ``security_cusips``) declares a rule version and its inputs.
 A build records the cell ``("computed", "v<version>")`` in the answer ledger
 (the core's ``_attempts``) in the snapshot it commits. The table is due again
 when no build of the present version is recorded, or when an input has a
@@ -117,6 +117,13 @@ DERIVATIONS: dict[str, Derivation] = {
             {"filing_events", "trading_calendar"},
             {"filing_events", "trading_calendar"},
             ("usequity.datasets.earnings_announcements.derive",),
+        ),
+        _derivation(
+            "security_cusips",
+            1,
+            {"fails_to_deliver", "security_attributes"},
+            {"fails_to_deliver", "security_attributes"},
+            ("usequity.datasets.security_cusips.derive",),
         ),
     )
 }

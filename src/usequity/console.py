@@ -31,6 +31,7 @@ GROUPS = {
         "returns",
     ),
     "rates": ("treasury_rates",),
+    "short selling": ("short_volume", "short_interest", "fails_to_deliver"),
     "SEC": (
         "issuers",
         "industry_classification",
@@ -45,6 +46,7 @@ GROUPS = {
         "insider_owners",
         "institutional_holdings",
         "institutional_reports",
+        "security_cusips",
     ),
 }
 #: Where coverage starts, so where the heatmap starts.
