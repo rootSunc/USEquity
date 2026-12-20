@@ -138,6 +138,42 @@ def settle_repeats(
     return sorted(kept, key=lambda item: (item.day, item.old, item.new))
 
 
+def drop_untraded_swaps(
+    renames: list[Rename], traded: Callable[[str, date, date], bool] | None = None
+) -> list[Rename]:
+    """Drop the untraded half of a reciprocal rename.
+
+    Alpaca sometimes reports both ``GLT`` to ``MAGN`` and ``MAGN`` to ``GLT``
+    when a company takes a new ticker, on the same day or a day apart
+    (``settle_repeats`` can move one half). Only the old ticker that had
+    bars is the rename; the reverse would give the reused ticker the other
+    company's history. A true swap, where both tickers traded the day
+    before, keeps both changes. With no bar evidence both stand.
+    """
+    if traded is None:
+        return renames
+    drop: set[int] = set()
+    for i, change in enumerate(renames):
+        if id(change) in drop:
+            continue
+        for pair in renames[i + 1 :]:
+            if id(pair) in drop:
+                continue
+            if (pair.old, pair.new) != (change.new, change.old):
+                continue
+            if abs(pair.day - change.day) > _SAME_EVENT:
+                continue
+            before = min(change.day, pair.day) - _ONE_DAY
+            held = traded(change.old, FLOOR, before)
+            other = traded(pair.old, FLOOR, before)
+            if held and not other:
+                drop.add(id(pair))
+            elif other and not held:
+                drop.add(id(change))
+            break
+    return [change for change in renames if id(change) not in drop]
+
+
 def build(
     tickers: list[Ticker],
     renames: list[Rename],
@@ -155,13 +191,21 @@ def build(
     *since* (the lake's first session) date the first interval of a ticker
     no change starts (:func:`listing_start`).
     *traded* (whether a ticker has stored bars in a span) settles a change the
-    source reports twice (:func:`settle_repeats`). *retired* are delisted
+    source reports twice (:func:`settle_repeats`) and a same-day swap whose
+    reverse ticker never traded (:func:`drop_untraded_swaps`). *retired* are delisted
     records the list no longer has, because their ticker went to another
     security: each keeps its ticker up to its delisting, and the ticker's
     holder now starts after it.
     """
-    renames = settle_repeats(
-        [change for change in renames if not (test_issue(change.old) or test_issue(change.new))],
+    renames = drop_untraded_swaps(
+        settle_repeats(
+            [
+                change
+                for change in renames
+                if not (test_issue(change.old) or test_issue(change.new))
+            ],
+            traded,
+        ),
         traded,
     )
     current = {
@@ -210,15 +254,33 @@ def build(
             old = record
             old.end = before
         else:
-            closed = [item.end for item in extra.get(change.old, []) if item.end and item.end < day]
-            if record is not None and record.end is not None and record.end < before:
-                closed.append(record.end)
-            start = max(closed) + _ONE_DAY if closed else FLOOR
-            old = _Interval(change.old, start, before, "name_change")
-            extra.setdefault(change.old, []).append(old)
-            # Whatever holds the ticker now took it over afterwards.
-            if record is not None and (record.end is None or record.end >= day):
-                record.start = max(record.start, day)
+            successor = current.get(change.new)
+            # The list still has the old ticker, inactive, under the same CIK:
+            # the company renamed and the vendor kept the old record (GLT to MAGN).
+            continues = (
+                record is not None
+                and successor is not None
+                and not record.record.active
+                and record.record.cik
+                and record.record.cik == successor.record.cik
+                and record.start < day
+            )
+            if continues:
+                old = record
+                old.end = before
+                old.basis = "name_change"
+            else:
+                closed = [
+                    item.end for item in extra.get(change.old, []) if item.end and item.end < day
+                ]
+                if record is not None and record.end is not None and record.end < before:
+                    closed.append(record.end)
+                start = max(closed) + _ONE_DAY if closed else FLOOR
+                old = _Interval(change.old, start, before, "name_change")
+                extra.setdefault(change.old, []).append(old)
+                # Whatever holds the ticker now took it over afterwards.
+                if record is not None and (record.end is None or record.end >= day):
+                    record.start = max(record.start, day)
         # The interval under the new ticker that this change starts.
         record = current.get(change.new)
         if record is not None and (record.end is None or record.end >= day):

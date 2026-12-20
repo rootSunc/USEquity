@@ -110,6 +110,9 @@ FED_BY = {
     "security_attributes": "securities",
     "security_aliases": "securities",
     "issuers": "filings",
+    "insider_owners": "insider_transactions",
+    "insider_footnotes": "insider_transactions",
+    "institutional_reports": "institutional_holdings",
 }
 
 

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import date, timedelta
+
+from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
 
 SPEC = DatasetSpec(
@@ -36,4 +39,6 @@ SPEC = DatasetSpec(
         Rule("published_after_settlement", "published > settlement_date"),
     ),
     available="published",
+    # Twice a month: a month is covered when a settlement in it has rows.
+    coverage=Coverage("month", start=date(2017, 12, 1), lag=timedelta(days=20)),
 )

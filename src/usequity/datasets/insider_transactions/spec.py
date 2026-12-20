@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import date, timedelta
+
+from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Lookup, Rule
 
 #: What a line of a Form 3, 4 or 5 is: a change in holdings, or a holding as it stands.
@@ -14,8 +17,8 @@ SPEC = DatasetSpec(
         "`derivative` tells the two tables of the form apart (shares and options, warrants, "
         "units); `line` numbers the lines of a table. `code` is the SEC transaction code "
         "(P open-market purchase, S sale, A grant, M exercise, F tax withholding, G gift, ...), "
-        "`acquired_disposed` A or D, `ownership` D direct or I indirect. Footnotes are not "
-        "kept. Quarters from 2006 come from SEC's insider transactions data sets (`package`), "
+        "`acquired_disposed` A or D, `ownership` D direct or I indirect. Footnote texts are "
+        "in `insider_footnotes`. Quarters from 2006 come from SEC's insider transactions data sets (`package`), "
         "which round prices and amounts to two decimals; filings since the last of them "
         "are read from the filing itself, exactly as filed, and kept when their quarter "
         "is published. Known as of the "
@@ -75,4 +78,5 @@ SPEC = DatasetSpec(
         Rule("ownership_direct_or_indirect", "ownership IS NULL OR ownership IN ('D', 'I')"),
     ),
     available=Lookup("filings", ("cik", "accession"), "accepted_at"),
+    coverage=Coverage("quarter", start=date(2006, 1, 1), lag=timedelta(days=14)),
 )

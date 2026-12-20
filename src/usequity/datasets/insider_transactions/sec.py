@@ -80,6 +80,16 @@ OWNERS = {
     "package": pl.String,
     "source": pl.String,
 }
+FOOTNOTES = {
+    "cik": pl.String,
+    "accession": pl.String,
+    "footnote_id": pl.String,
+    "text": pl.String,
+    "form": pl.String,
+    "filed": pl.Date,
+    "package": pl.String,
+    "source": pl.String,
+}
 
 _ZIP = re.compile(r'href="([^"]*/(\d{4}q[1-4])_form345\.zip)"')
 
@@ -150,14 +160,19 @@ _TABLES = (
 _MEMBERS = ("SUBMISSION.tsv", "REPORTINGOWNER.tsv") + tuple(f"{t[0]}.tsv" for t in _TABLES)
 
 
-def extract(path: Path, quarter: str) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """The lines and the reporting owners of one quarter's zip."""
+def extract(path: Path, quarter: str) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """The lines, the reporting owners and the footnotes of one quarter's zip."""
     with tempfile.TemporaryDirectory(dir=path.parent) as temp:
-        sec_tables.unpack(path, _MEMBERS, Path(temp))
-        return _read(Path(temp), quarter)
+        folder = Path(temp)
+        sec_tables.unpack(path, _MEMBERS, folder)
+        try:
+            sec_tables.unpack(path, ("FOOTNOTES.tsv",), folder)
+        except ValueError:
+            pass
+        return _read(folder, quarter)
 
 
-def _read(folder: Path, quarter: str) -> tuple[pl.DataFrame, pl.DataFrame]:
+def _read(folder: Path, quarter: str) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     def table(name: str) -> str:
         return f"read_csv('{folder / name}.tsv', {sec_tables.OPTIONS})"
 
@@ -220,12 +235,37 @@ def _read(folder: Path, quarter: str) -> tuple[pl.DataFrame, pl.DataFrame]:
             QUALIFY row_number() OVER (PARTITION BY o.ACCESSION_NUMBER, owner_cik) = 1
             """
         ).pl()
+        notes_file = folder / "FOOTNOTES.tsv"
+        if notes_file.is_file():
+            footnotes = con.sql(
+                f"""
+                SELECT s.cik, f.ACCESSION_NUMBER AS accession,
+                       nullif(trim(f.FOOTNOTE_ID), '') AS footnote_id,
+                       nullif(trim(f.FOOTNOTE_TXT), '') AS text,
+                       s.form, s.filed
+                FROM {table("FOOTNOTES")} f
+                JOIN sub s ON s.accession = f.ACCESSION_NUMBER
+                WHERE nullif(trim(f.FOOTNOTE_ID), '') IS NOT NULL
+                QUALIFY row_number() OVER (
+                    PARTITION BY f.ACCESSION_NUMBER, footnote_id
+                ) = 1
+                """
+            ).pl()
+        else:
+            footnotes = pl.DataFrame(
+                schema={
+                    name: kind
+                    for name, kind in FOOTNOTES.items()
+                    if name not in ("package", "source")
+                }
+            )
     finally:
         con.close()
     stamp = (pl.lit(quarter).alias("package"), pl.lit(sec.NAME).alias("source"))
     return (
         lines.with_columns(*stamp).cast(TRANSACTIONS).select(list(TRANSACTIONS)),
         owners.with_columns(*stamp).cast(OWNERS).select(list(OWNERS)),
+        footnotes.with_columns(*stamp).cast(FOOTNOTES).select(list(FOOTNOTES)),
     )
 
 
@@ -269,8 +309,10 @@ def _day(text: str | None) -> str | None:
     return None if text is None else text[:10]
 
 
-def parse_ownership(body: bytes, accession: str, filed: str) -> tuple[list[dict], list[dict]]:
-    """The lines and the reporting owners of one ``ownershipDocument``, as rows.
+def parse_ownership(
+    body: bytes, accession: str, filed: str
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """The lines, the reporting owners and the footnotes of one ``ownershipDocument``.
 
     *accession* and *filed* come from the filing index: the document holds neither.
     """
@@ -354,11 +396,20 @@ def parse_ownership(body: bytes, accession: str, filed: str) -> tuple[list[dict]
                 "other_text": _text(relation, "otherText"),
             }
         )
-    return lines, owners
+    footnotes = []
+    for node in root.findall("footnotes/footnote"):
+        footnote_id = (node.get("id") or "").strip()
+        text = "".join(node.itertext()).strip()
+        if not footnote_id:
+            continue
+        footnotes.append({**head, "footnote_id": footnote_id, "text": text or None})
+    return lines, owners, footnotes
 
 
-def frames(lines: list[dict], owners: list[dict]) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Rows from :func:`parse_ownership` as the two tables' frames, read from the filing."""
+def frames(
+    lines: list[dict], owners: list[dict], footnotes: list[dict] | None = None
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """Rows from :func:`parse_ownership` as the three tables' frames, read from the filing."""
 
     def frame(rows: list[dict], schema: dict) -> pl.DataFrame:
         stamped = [{**row, "package": None, "source": sec.NAME} for row in rows]
@@ -371,13 +422,13 @@ def frames(lines: list[dict], owners: list[dict]) -> tuple[pl.DataFrame, pl.Data
         dates = [name for name, kind in schema.items() if kind == pl.Date]
         return out.with_columns(pl.col(dates).str.to_date(strict=False)).select(list(schema))
 
-    return frame(lines, TRANSACTIONS), frame(owners, OWNERS)
+    return frame(lines, TRANSACTIONS), frame(owners, OWNERS), frame(footnotes or [], FOOTNOTES)
 
 
 class Documents:
     """The ``ownershipDocument`` of each filing in *filings* (cik, accession, filed, document).
 
-    ``parse`` gives the lines and the owners together, told apart by ``part``.
+    ``parse`` gives the lines, the owners and the footnotes together, told apart by ``part``.
     A document SEC answers but this cannot read fails its request.
     """
 
@@ -399,10 +450,14 @@ class Documents:
     def parse(self, request: Request, body: bytes) -> pl.DataFrame:
         accession, filed = request.key.removeprefix("ownership/").split("|")
         try:
-            lines, owners = frames(*parse_ownership(body, accession, filed))
+            lines, owners, footnotes = frames(*parse_ownership(body, accession, filed))
         except (ElementTree.ParseError, ValueError) as exc:
             raise FetchError(request, f"unreadable ownership document ({exc})") from exc
         return pl.concat(
-            [lines.with_columns(part=pl.lit("line")), owners.with_columns(part=pl.lit("owner"))],
+            [
+                lines.with_columns(part=pl.lit("line")),
+                owners.with_columns(part=pl.lit("owner")),
+                footnotes.with_columns(part=pl.lit("footnote")),
+            ],
             how="diagonal_relaxed",
         )

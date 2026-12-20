@@ -248,6 +248,122 @@ def _figures(found: Views) -> list[Check]:
                 ", ".join(f"{basis} {n / total:.1%}" for basis, n in bases) or "no bars",
             )
         )
+    if {"insider_transactions", "filings"} <= have:
+        untracked = _count(
+            found,
+            "SELECT count(DISTINCT t.accession) FROM insider_transactions t "
+            "WHERE NOT EXISTS (SELECT 1 FROM filings f "
+            "WHERE f.cik = t.cik AND f.accession = t.accession)",
+        )
+        total = _count(found, "SELECT count(DISTINCT accession) FROM insider_transactions")
+        checks.append(
+            Check(
+                "insider as-of",
+                "info",
+                f"{untracked:,} of {total:,} insider filings have no `filings` row, "
+                "so they are never known as of a moment",
+            )
+        )
+        read = (
+            "SELECT accession FROM insider_owners"
+            if "insider_owners" in have
+            else "SELECT accession FROM insider_transactions"
+        )
+        leftover = _count(
+            found,
+            "SELECT count(*) FROM filings WHERE form IN ('3', '3/A', '4', '4/A', '5', '5/A') "
+            "AND filed BETWEEN DATE '2003-06-30' AND DATE '2005-12-31' "
+            f"AND primary_document LIKE '%.xml' AND accession NOT IN ({read})",
+        )
+        checks.append(
+            Check(
+                "insider 2003-05",
+                "info",
+                f"{leftover:,} ownership XML filings from 2003-06-30 to 2005-12-31 are not read",
+            )
+        )
+        xml_left = _count(
+            found,
+            "SELECT count(*) FROM filings WHERE form IN ('3', '3/A', '4', '4/A', '5', '5/A') "
+            "AND filed >= DATE '2006-01-01' AND primary_document LIKE '%.xml' "
+            f"AND accession NOT IN ({read})",
+        )
+        checks.append(
+            Check(
+                "insider xml",
+                "info",
+                f"{xml_left:,} ownership XML filings since 2006 are not read yet",
+            )
+        )
+    if "insider_footnotes" in have:
+        notes = _count(found, "SELECT count(*) FROM insider_footnotes")
+        checks.append(Check("insider footnotes", "info", f"{notes:,} footnote texts stored"))
+    elif "insider_transactions" in have:
+        checks.append(Check("insider footnotes", "info", "footnote texts are not stored yet"))
+    if {"institutional_holdings", "security_cusips"} <= have:
+        matched, total = found.con.execute(
+            "SELECT coalesce(sum(h.value) FILTER (WHERE c.security_id IS NOT NULL), 0), "
+            "coalesce(sum(h.value), 0) FROM institutional_holdings h "
+            "LEFT JOIN security_cusips c USING (cusip) WHERE h.value > 0"
+        ).fetchall()[0]
+        share = (matched / total) if total else 0
+        checks.append(
+            Check(
+                "13F cusip match",
+                "info",
+                f"{share:.1%} of 13F value joins a security through `security_cusips`",
+            )
+        )
+        last = found.value("SELECT max(filed) FROM institutional_holdings")
+        checks.append(Check("13F fill", "info", f"latest 13F filing stored: {last or 'none'}"))
+    if "shares_outstanding" in have:
+        tied, total = found.con.execute(
+            "SELECT count(*) FILTER (WHERE security_id IS NOT NULL), count(*) "
+            "FROM shares_outstanding"
+        ).fetchall()[0]
+        checks.append(
+            Check(
+                "shares tied",
+                "info",
+                f"{tied:,} of {total:,} share counts are tied to a security",
+            )
+        )
+    if "security_attributes" in have:
+        crossed = _count(
+            found,
+            """
+            WITH spans AS (
+              SELECT security_id, symbol,
+                     coalesce(start_date, DATE '1970-01-01') AS start_date,
+                     end_date
+              FROM security_attributes
+            )
+            SELECT count(*) FROM (
+              SELECT DISTINCT
+                least(a.security_id, c.security_id) AS left_id,
+                greatest(a.security_id, c.security_id) AS right_id
+              FROM spans a
+              JOIN spans b
+                ON b.security_id = a.security_id AND b.symbol <> a.symbol
+               AND a.end_date IS NOT NULL
+               AND b.start_date BETWEEN a.end_date + 1 AND a.end_date + 2
+              JOIN spans c
+                ON c.security_id <> a.security_id AND c.symbol = b.symbol
+               AND c.end_date IS NOT NULL
+               AND abs(c.end_date - a.end_date) <= 2
+              JOIN spans d
+                ON d.security_id = c.security_id AND d.symbol = a.symbol
+               AND d.start_date BETWEEN c.end_date + 1 AND c.end_date + 2
+            )
+            """,
+        )
+        checks.append(
+            Check(
+                "ticker swaps",
+                "info",
+                f"{crossed:,} reciprocal same-day ticker swaps in identity intervals",
+            )
+        )
     return checks
 
 

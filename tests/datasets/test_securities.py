@@ -119,6 +119,88 @@ def test_a_name_change_given_as_cusips_says_nothing_about_tickers():
     assert _history(history) == [("META", None, None, "US0000001", "directory")]
 
 
+def test_a_same_day_swap_keeps_the_ticker_that_traded():
+    day = date(2024, 11, 5)
+    glatfelter = Ticker(
+        "GLT",
+        "Glatfelter Corporation",
+        "CS",
+        cik="0000041719",
+        figi="BBG001S5RLF3",
+        share_class_figi="BBG001S5RLF3",
+        active=False,
+    )
+    magnera = Ticker("MAGN", "Magnera Corporation", "CS", cik="0000041719")
+    swap = [Rename("GLT", "MAGN", day), Rename("MAGN", "GLT", day)]
+
+    def traded(symbol, first, last):
+        return symbol == "GLT" and first <= date(2024, 11, 4) <= last
+
+    securities, history = build([glatfelter, magnera], swap, traded=traded)
+    assert [row["symbol"] for row in securities] == ["MAGN"]
+    assert securities[0]["security_id"] == "BBG001S5RLF3"
+    assert securities[0]["name"] == "Magnera Corporation"
+    assert _history(history) == [
+        ("GLT", None, date(2024, 11, 4), "BBG001S5RLF3", "name_change"),
+        ("MAGN", day, None, "BBG001S5RLF3", "name_change"),
+    ]
+
+
+def test_a_reciprocal_rename_a_day_apart_keeps_the_ticker_that_traded():
+    # Alpaca: GLT to MAGN and MAGN to GLT on 2024-11-04, then GLT to MAGN on
+    # 11-05. GLT still traded on the 4th, so the later date is kept, and the
+    # reverse change is a day earlier.
+    glatfelter = Ticker(
+        "GLT",
+        "Glatfelter Corporation",
+        "CS",
+        cik="0000041719",
+        figi="BBG001S5RLF3",
+        share_class_figi="BBG001S5RLF3",
+        active=False,
+    )
+    magnera = Ticker("MAGN", "Magnera Corporation", "CS", cik="0000041719")
+    changes = [
+        Rename("GLT", "MAGN", date(2024, 11, 4)),
+        Rename("MAGN", "GLT", date(2024, 11, 4)),
+        Rename("GLT", "MAGN", date(2024, 11, 5)),
+    ]
+
+    def traded(symbol, first, last):
+        return symbol == "GLT" and first <= date(2024, 11, 4) and last >= date(2016, 1, 4)
+
+    securities, history = build([glatfelter, magnera], changes, traded=traded)
+    assert [row["symbol"] for row in securities] == ["MAGN"]
+    assert securities[0]["security_id"] == "BBG001S5RLF3"
+    assert _history(history) == [
+        ("GLT", None, date(2024, 11, 4), "BBG001S5RLF3", "name_change"),
+        ("MAGN", date(2024, 11, 5), None, "BBG001S5RLF3", "name_change"),
+    ]
+
+
+def test_a_true_same_day_swap_keeps_both_changes():
+    day = date(2021, 6, 1)
+    left = Ticker("AAA", "Left Co", "CS")
+    right = Ticker("BBB", "Right Co", "CS")
+
+    def traded(symbol, first, last):
+        return symbol in {"AAA", "BBB"} and first <= date(2021, 5, 31) <= last
+
+    _, history = build(
+        [left, right], [Rename("AAA", "BBB", day), Rename("BBB", "AAA", day)], traded=traded
+    )
+    held = {(row["symbol"], row["end_date"], row["security_id"]) for row in history}
+    left_id = next(
+        row["security_id"] for row in history if row["symbol"] == "BBB" and row["end_date"] is None
+    )
+    right_id = next(
+        row["security_id"] for row in history if row["symbol"] == "AAA" and row["end_date"] is None
+    )
+    assert left_id != right_id
+    assert ("AAA", date(2021, 5, 31), left_id) in held
+    assert ("BBB", date(2021, 5, 31), right_id) in held
+
+
 def test_identifiers_survive_a_rebuild_with_new_evidence():
     _, first = build([META, FB_ETF, TWTR], [])
     stored = [

@@ -37,14 +37,16 @@ afterthought.
 | `industry_classification` | Each issuer's SEC industry code (SIC) over time; SEC gives only the current one, so the history grows from the day the lake starts |
 | `filing_events`, `earnings_announcements` | Every Form 8-K item as an event (earnings, bankruptcy, auditor change, restatement warning, officer change, ...); earnings releases with their acceptance time, before or after the session, and the session the market could react in |
 | `cover_pages`, `shares_outstanding` | Shares outstanding from filing cover pages, by share class, tied to securities |
-| `insider_transactions`, `insider_owners` | Forms 3, 4 and 5: every insider purchase, sale, grant and exercise since 2006, and who filed it |
+| `insider_transactions`, `insider_owners`, `insider_footnotes` | Forms 3, 4 and 5: every insider purchase, sale, grant and exercise since 2006 (XML from mid-2003), who filed it, and the footnote texts |
 | `institutional_holdings`, `institutional_reports` | Form 13F: what each institutional manager held at each quarter end since 2013, by CUSIP |
 | `fails_to_deliver`, `security_cusips` | Fails to deliver by day since 2009-07, and the security each CUSIP names (to join 13F holdings) |
 | `short_volume`, `short_interest` | FINRA daily off-exchange short sale volume since 2016, and short interest twice a month since 2017-12 |
 | `treasury_rates` | The Treasury's daily par yield curve since 1990, 1-month to 30-year: the risk-free rate |
 
 Each dataset's description says what its rows and columns mean
-(`open_lake().registry["returns"].description`). Not stored: pre- and post-market, intraday bars, OTC, options.
+(`open_lake().registry["returns"].description`). Research notes — what a row
+means, when it could be known, and the gaps that follow from the sources —
+are in [docs/methodology.md](docs/methodology.md). Not stored: pre- and post-market, intraday bars, OTC, options.
 Current prices are asked for when wanted and never stored (see [Quotes](#quotes)).
 
 ## Install

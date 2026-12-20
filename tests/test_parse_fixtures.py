@@ -130,8 +130,8 @@ def _call(module: str, name: str, kind: str, body: bytes):
         found = function(body, "202606a")
         assert found["cusip"].to_list() == ["084670702", "037833100", "02079K305"]
     elif kind == "ownership":
-        lines, owners = function(body, "0000905148-26-004310", "2026-09-30")
-        assert len(lines) == 4 and len(owners) == 2
+        lines, owners, footnotes = function(body, "0000905148-26-004310", "2026-09-30")
+        assert len(lines) == 4 and len(owners) == 2 and len(footnotes) == 2
     elif kind == "short_volume":
         assert function(body)["symbol"].to_list() == ["AAPL", "BRK.B", "ZYXI"]
     elif kind == "short_interest":

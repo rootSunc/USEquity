@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import date, timedelta
+
+from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Lookup, Rule
 
 SPEC = DatasetSpec(
@@ -35,4 +38,5 @@ SPEC = DatasetSpec(
         Rule("owner_cik_is_ten_digits", "length(owner_cik) = 10"),
     ),
     available=Lookup("filings", ("cik", "accession"), "accepted_at"),
+    coverage=Coverage("quarter", start=date(2006, 1, 1), lag=timedelta(days=14)),
 )

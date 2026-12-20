@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import date, timedelta
+
+from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
 
 SPEC = DatasetSpec(
@@ -56,4 +59,5 @@ SPEC = DatasetSpec(
         ),
     ),
     available="filed",
+    coverage=Coverage("quarter", start=date(2013, 4, 1), lag=timedelta(days=50)),
 )

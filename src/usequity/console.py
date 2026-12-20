@@ -44,6 +44,7 @@ GROUPS = {
         "shares_outstanding",
         "insider_transactions",
         "insider_owners",
+        "insider_footnotes",
         "institutional_holdings",
         "institutional_reports",
         "security_cusips",

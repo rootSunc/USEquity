@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import date
+
+from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
 
 SPEC = DatasetSpec(
@@ -35,4 +38,5 @@ SPEC = DatasetSpec(
         Rule("volumes_not_negative", "short_volume >= 0 AND total_volume >= 0"),
     ),
     available="trade_date",
+    coverage=Coverage("session", start=date(2016, 1, 4)),
 )

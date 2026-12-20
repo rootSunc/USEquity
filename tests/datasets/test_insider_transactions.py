@@ -194,6 +194,13 @@ _DERIV_HOLDING = (
 ).split()
 
 
+FOOTNOTES = [
+    ["ACCESSION_NUMBER", "FOOTNOTE_ID", "FOOTNOTE_TXT"],
+    [ACCESSION, "F1", "Weighted average price."],
+    [ACCESSION, "F2", "Vests in four equal yearly parts."],
+]
+
+
 def _zip(path: Path, *, submission=SUBMISSION, accession=ACCESSION, filed="30-SEP-2026") -> Path:
     swap = {ACCESSION: accession, "30-SEP-2026": filed}
     tables = {
@@ -203,6 +210,7 @@ def _zip(path: Path, *, submission=SUBMISSION, accession=ACCESSION, filed="30-SE
         "NONDERIV_HOLDING": NONDERIV_HOLDING,
         "DERIV_TRANS": DERIV,
         "DERIV_HOLDING": [_DERIV_HOLDING],
+        "FOOTNOTES": FOOTNOTES,
     }
     with zipfile.ZipFile(path, "w") as archive:
         for name, rows in tables.items():
@@ -212,14 +220,21 @@ def _zip(path: Path, *, submission=SUBMISSION, accession=ACCESSION, filed="30-SE
 
 
 def test_a_quarter_and_the_filing_itself_give_the_same_rows(tmp_path):
-    bulk_lines, bulk_owners = form345.extract(_zip(tmp_path / "q.zip"), "2026q3")
-    xml_lines, xml_owners = form345.frames(
+    bulk_lines, bulk_owners, bulk_notes = form345.extract(_zip(tmp_path / "q.zip"), "2026q3")
+    xml_lines, xml_owners, xml_notes = form345.frames(
         *form345.parse_ownership(FIXTURE.read_bytes(), ACCESSION, "2026-09-30")
     )
     order = ["derivative", "entry", "line"]
     drop = ["package"]
     assert bulk_lines.sort(order).drop(drop).equals(xml_lines.sort(order).drop(drop))
     assert bulk_owners.sort("owner_cik").drop(drop).equals(xml_owners.sort("owner_cik").drop(drop))
+    assert (
+        bulk_notes.sort("footnote_id").drop(drop).equals(xml_notes.sort("footnote_id").drop(drop))
+    )
+    assert xml_notes["text"].to_list() == [
+        "Weighted average price.",
+        "Vests in four equal yearly parts.",
+    ]
     sale = xml_lines.filter(pl.col("code") == "S").row(0, named=True)
     # Lines are numbered in the filing's order, which the surrogate keys follow.
     assert sale["line"] == 2 and sale["transaction_date"] == date(2026, 9, 29)
@@ -231,7 +246,7 @@ def test_a_quarter_and_the_filing_itself_give_the_same_rows(tmp_path):
 
 def test_a_quarter_before_the_10b5_1_box_reads_it_as_unknown(tmp_path):
     old = [SUBMISSION[0][:-1], SUBMISSION[1][:-1]]
-    lines, _owners = form345.extract(_zip(tmp_path / "q.zip", submission=old), "2010q1")
+    lines, _owners, _notes = form345.extract(_zip(tmp_path / "q.zip", submission=old), "2010q1")
     assert lines["aff10b5one"].null_count() == lines.height == 4
 
 
@@ -334,6 +349,9 @@ def test_refresh_reads_quarters_then_the_filings_since(lake, tmp_path):
         (later, None, 4),
     ]
     assert lake.load("insider_owners").height == 4
+    notes = lake.load("insider_footnotes")
+    assert set(notes["footnote_id"]) == {"F1", "F2"}
+    assert notes.filter(pl.col("accession") == later)["package"].null_count() == 2
     # Known from the filing's acceptance: the Form 4 of 2026-10-02 is not known the day before.
     known = lake.load("insider_transactions", as_of="2026-10-01")
     assert set(known["accession"]) == {ACCESSION}
