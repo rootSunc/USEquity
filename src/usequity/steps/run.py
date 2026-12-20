@@ -41,8 +41,10 @@ from usequity.steps.calendar import commit as _derive
 from usequity.steps.cover import refresh as _refresh_cover
 from usequity.steps.events import rederive as _rederive_events
 from usequity.steps.filing_events import rederive as _rederive_filing_events
+from usequity.steps.holdings import refresh as _refresh_holdings
 from usequity.steps.identity import refresh as _refresh_identity
 from usequity.steps.industry import record as _record_industry
+from usequity.steps.insider import refresh as _refresh_insider
 from usequity.steps.rates import refresh as _refresh_rates
 from usequity.steps.returns import rederive as _rederive_returns
 from usequity.steps.shares import rederive as _rederive_shares
@@ -191,6 +193,18 @@ def update(
         _refresh_cover(lake, fetcher, report, progress=progress)
         return None
 
+    def insider_step() -> str | None:
+        if primary(roles, "insider_transactions") is None or sec.NAME not in fetcher.policies:
+            return "no_source"
+        _refresh_insider(lake, fetcher, report, progress=progress)
+        return None
+
+    def holdings_step() -> str | None:
+        if primary(roles, "institutional_holdings") is None or sec.NAME not in fetcher.policies:
+            return "no_source"
+        _refresh_holdings(lake, fetcher, report, progress=progress)
+        return None
+
     def sec_step() -> str | None:
         if primary(roles, "filings") is None:
             return "no_source"
@@ -229,6 +243,8 @@ def update(
         ("industry classification", lambda: _record_industry(lake, report, moment)),
         ("returns", lambda: _rederive_returns(lake, report)),
         ("cover pages", cover_step),
+        ("insider transactions", insider_step),
+        ("institutional holdings", holdings_step),
         ("shares outstanding", lambda: _rederive_shares(lake, report)),
         ("treasury rates", rates_step),
     )

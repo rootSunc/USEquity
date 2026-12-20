@@ -41,6 +41,10 @@ GROUPS = {
         "fundamentals",
         "cover_pages",
         "shares_outstanding",
+        "insider_transactions",
+        "insider_owners",
+        "institutional_holdings",
+        "institutional_reports",
     ),
 }
 #: Where coverage starts, so where the heatmap starts.

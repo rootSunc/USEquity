@@ -41,7 +41,8 @@ CONTRACT = (
     "`symbol` is the ticker of that day. A symbols argument names securities: ['META'] "
     "returns Meta's rows from when it traded as FB too, and none of an earlier security "
     "that used the ticker. security_id is the stable key.",
-    "SEC tables (filings, financial_facts, fundamentals, cover_pages, shares_outstanding) "
+    "SEC tables (filings, financial_facts, fundamentals, cover_pages, shares_outstanding, "
+    "insider_transactions, insider_owners, institutional_holdings, institutional_reports) "
     "are point-in-time: query_fundamentals needs as_of, and returns only what was accepted "
     "by then, in the version current then.",
     "Coverage is what this lake holds, not what happened: use each dataset's first and "

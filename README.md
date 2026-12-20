@@ -37,6 +37,8 @@ afterthought.
 | `industry_classification` | Each issuer's SEC industry code (SIC) over time; SEC gives only the current one, so the history grows from the day the lake starts |
 | `filing_events`, `earnings_announcements` | Every Form 8-K item as an event (earnings, bankruptcy, auditor change, restatement warning, officer change, ...); earnings releases with their acceptance time, before or after the session, and the session the market could react in |
 | `cover_pages`, `shares_outstanding` | Shares outstanding from filing cover pages, by share class, tied to securities |
+| `insider_transactions`, `insider_owners` | Forms 3, 4 and 5: every insider purchase, sale, grant and exercise since 2006, and who filed it |
+| `institutional_holdings`, `institutional_reports` | Form 13F: what each institutional manager held at each quarter end since 2013, by CUSIP |
 | `treasury_rates` | The Treasury's daily par yield curve since 1990, 1-month to 30-year: the risk-free rate |
 
 Each dataset's description says what its rows and columns mean

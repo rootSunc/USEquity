@@ -268,6 +268,9 @@ class Edgar:
         if "financial-statement-notes" in url:
             # The Notes data sets listing, with no package on it.
             return Response(200, b"<html></html>")
+        if "insider-transactions-data-sets" in url or "form-13f-data-sets" in url:
+            # The insider transactions data sets listing, with no quarter on it.
+            return Response(200, b"<html></html>")
         if url.endswith(f"submissions/CIK{CIK}.json"):
             return Response(
                 200,
