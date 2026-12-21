@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "openbb-usequity"
+version = "0.1.0"
+description = "OpenBB provider that reads a local USEquity lake"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+dependencies = [
+    "usequity==0.2.0",
+]
+
+[project.entry-points."openbb_provider_extension"]
+usequity = "openbb_usequity.provider:usequity_provider"
+
+[project.entry-points."openbb_core_extension"]
+usequity = "openbb_usequity.router:router"
+
+[tool.uv.sources]
+usequity = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/openbb_usequity"]

@@ -1,4 +1,4 @@
-"""``usequity doctor``: whether this install and a lake are ready to run ``update``.
+"""``useq doctor``: whether this install and a lake are ready to run ``update``.
 
 Each check reads; none writes to the lake or fetches data. A check is ``ok``,
 ``warn`` (works, but worth knowing) or ``fail`` (``update`` would not work);
@@ -82,15 +82,13 @@ def _config(root: Path) -> Check:
             "config", "warn", f"{detail}; {config.LEGACY_SOURCES} is no longer read, move its keys"
         )
     if primary(access.assignments(root), "daily_bars") is None:
-        return Check(
-            "config", "warn", f"{detail}; no source fills daily_bars (see `usequity sources`)"
-        )
+        return Check("config", "warn", f"{detail}; no source fills daily_bars (see `useq sources`)")
     return Check("config", "ok", detail)
 
 
 def _lake(root: Path) -> Check:
     if not root.is_dir():
-        return Check("lake", "fail", f"{root} does not exist: run `usequity init`")
+        return Check("lake", "fail", f"{root} does not exist: run `useq init`")
     lake = open_lake(root)
     snapshot = lake.snapshot()
     if not os.access(lake.root, os.W_OK):
@@ -102,14 +100,14 @@ def _format(root: Path) -> Check:
     pending = upgrade.owed(root)
     if pending:
         owed = ", ".join(migration.id for migration in pending)
-        return Check("format", "fail", f"owes {owed}: run `usequity upgrade --apply`")
+        return Check("format", "fail", f"owes {owed}: run `useq upgrade --apply`")
     return Check("format", "ok", "owes no migration")
 
 
 def _schedule(root: Path) -> Check:
     found = schedule.installed(root)
     if found is None:
-        return Check("schedule", "warn", "not scheduled: `usequity schedule install`")
+        return Check("schedule", "warn", "not scheduled: `useq schedule install`")
     seen = found.observe()
     if seen["error"] or not (seen["active"] and seen.get("owned")):
         return Check("schedule", "fail", seen["error"] or f"{found.name} is defined but not active")

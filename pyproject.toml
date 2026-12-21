@@ -14,14 +14,17 @@ dependencies = [
     "click>=8.1",
     "duckdb>=2.0",
     # Pinned exactly while both are 0.x: an engine release may change its API.
-    # `serve` brings FastAPI and uvicorn for `usequity serve`.
-    "equitylake-core[serve]==0.2.0",
+    # `serve` brings FastAPI and uvicorn for `useq serve`.
+    "equitylake-core[serve]==0.3.4",
     "polars>=1.32",
     # zoneinfo has no time zone database of its own on Windows.
     "tzdata; sys_platform == 'win32'",
 ]
 
 [project.scripts]
+useq = "usequity.cli:main"
+# Same CLI under the package name, so existing schedules, MCP configs and
+# `uv run usequity` keep working.
 usequity = "usequity.cli:main"
 
 [dependency-groups]
@@ -34,23 +37,21 @@ dev = [
     "ruff>=0.15,<0.16",
     # The plugins under plugins/, so their tests run with this package's.
     "usequity-yahoo",
+    "openbb-usequity",
 ]
 
 [tool.uv.workspace]
-members = ["plugins/yahoo"]
+members = ["plugins/yahoo", "plugins/openbb"]
 
 [tool.uv.sources]
 usequity-yahoo = { workspace = true }
-# DEVELOPMENT ONLY until equitylake-core 0.2.0 is on PyPI: the core checkout
-# (job queue, executor, lost cells). An absolute path, so every worktree of
-# this repository finds it. Remove before a release.
-equitylake-core = { path = "../CNEquity/src/equitylake_core", editable = true }
+openbb-usequity = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/usequity"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "plugins/yahoo/tests"]
+testpaths = ["tests", "plugins/yahoo/tests", "plugins/openbb/tests"]
 markers = ["failing_step: the test makes an update step fail on purpose"]
 
 [tool.ruff]

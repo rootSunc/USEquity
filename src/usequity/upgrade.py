@@ -1,6 +1,6 @@
 """Bringing a lake to the format this version of the engine writes.
 
-A write refuses a lake that owes a format migration; ``usequity upgrade``
+A write refuses a lake that owes a format migration; ``useq upgrade``
 lists what it owes, and with ``--apply`` holds the latest snapshot (so the
 lake as it was stays readable), copies the catalog into
 ``backups/upgrade-<time>``, runs the migrations and records each in

@@ -24,6 +24,7 @@ from datetime import date
 import polars as pl
 from equitylake_core.lake import Lake
 from equitylake_core.raw import RawArchive
+from equitylake_core.replay import compare
 
 from usequity.datasets.daily_bars.alpaca import parse_bars
 from usequity.datasets.official_closes import listing_on, select
@@ -39,8 +40,6 @@ SESSIONS = 5
 #: What a bar page says, as ``daily_bars`` stores it.
 _BAR_COLUMNS = ("trade_date", "symbol", "open", "high", "low", "last", "volume", "vwap", "trades")
 _CLOSE_COLUMNS = ("trade_date", "symbol", "price", "basis", "venue")
-#: Published rows a result names.
-SAMPLE = 5
 
 
 def replay(lake: Lake, *, sessions: int = SESSIONS) -> list[tuple[str, str, str]]:
@@ -151,26 +150,16 @@ def _closes(lake: Lake, archive: RawArchive, entries, days: list[date]) -> tuple
 def _compare(
     name: str, stored: pl.DataFrame, said: pl.DataFrame, key: tuple[str, ...], days: list[date]
 ) -> tuple[str, str, str]:
-    columns = list(stored.columns)
-    unheld = stored.join(said, on=columns, how="anti", nulls_equal=True)
-    unsaid = unheld.join(said.select(key).unique(), on=list(key), how="anti")
-    differs = unheld.height - unsaid.height
-    unpublished = said.join(stored.select(key), on=list(key), how="anti").select(key).unique()
+    found = compare(stored, said, key)
     span = f"{days[0]} to {days[-1]}" if len(days) > 1 else f"{days[0]}"
-    problems, state = [], "ok"
-    if differs:
-        problems.append(f"{differs:,} rows differ from every kept answer ({_sample(unheld, key)})")
-        state = "fail"
-    if unsaid.height:
-        problems.append(f"{unsaid.height:,} rows in no kept answer ({_sample(unsaid, key)})")
-        state = "fail"
-    if unpublished.height:
-        problems.append(f"{unpublished.height:,} answered rows not published")
-        state = state if state == "fail" else "warn"
-    detail = "; ".join(problems) or f"{stored.height:,} rows match their kept answers"
-    return (name, state, f"{span}: {detail}")
-
-
-def _sample(frame: pl.DataFrame, key: tuple[str, ...]) -> str:
-    rows = frame.select(key).sort(list(key)).head(SAMPLE).iter_rows()
-    return ", ".join(" ".join(str(value) for value in row) for row in rows)
+    problems = []
+    if found.differs:
+        problems.append(
+            f"{found.differs:,} rows differ from every kept answer ({found.differ_sample})"
+        )
+    if found.unsaid:
+        problems.append(f"{found.unsaid:,} rows in no kept answer ({found.unsaid_sample})")
+    if found.unpublished:
+        problems.append(f"{found.unpublished:,} answered rows not published")
+    detail = "; ".join(problems) or f"{found.stored:,} rows match their kept answers"
+    return (name, found.state, f"{span}: {detail}")

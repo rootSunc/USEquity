@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import time, timedelta
 
 from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Lookup, Rule
@@ -42,6 +42,7 @@ SPEC = DatasetSpec(
     sort=("cik", "concept", "period_end", "filed"),
     # Kept current a day at a time: owed a refresh once a day has passed since the last.
     coverage=Coverage("day", by="write", lag=timedelta(days=1)),
+    ready_at=time(6, 30),
     rules=(
         Rule("days_not_negative", "days >= 0"),
         Rule("period_fits_its_days", "(days = 0) = (period_start IS NULL)"),

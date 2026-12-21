@@ -173,8 +173,12 @@ def make(root: Path) -> dict[str, Callable[..., Any]]:
             else {
                 "at": checked["at"],
                 "snapshot": checked["snapshot"],
-                "failed": [c["name"] for c in checked["checks"] if c["state"] == "fail"],
-                "warned": [c["name"] for c in checked["checks"] if c["state"] == "warn"],
+                "failed": [
+                    item["check"] for item in checked["findings"] if item["severity"] == "error"
+                ],
+                "warned": [
+                    item["check"] for item in checked["findings"] if item["severity"] == "warning"
+                ],
             },
             "universes": sorted(UNIVERSES),
             "datasets": datasets,

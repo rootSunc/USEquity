@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import time, timedelta
 
 from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
@@ -33,6 +33,7 @@ SPEC = DatasetSpec(
     key=("cik", "start_date"),
     # Looked at once a day, after SEC's issuers are refreshed.
     coverage=Coverage("day", by="write", lag=timedelta(days=1)),
+    ready_at=time(6, 30),
     rules=(
         Rule("cik_is_ten_digits", "length(cik) = 10"),
         Rule("interval_ordered", "end_date IS NULL OR end_date >= start_date"),

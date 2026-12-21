@@ -38,7 +38,7 @@ RANKS: dict[str, int] = {
     "usequity.upgrade": 40,
     "usequity.shared_names": 40,
     "usequity.schedule": 40,
-    # SQL views of a lake's datasets, and `usequity check`'s checks over them.
+    # SQL views of a lake's datasets, and `useq check`'s checks over them.
     "usequity.sql": 40,
     # Kept answers of the last sessions, parsed again and compared with the published rows.
     "usequity.replay": 42,
@@ -54,13 +54,13 @@ RANKS: dict[str, int] = {
     "usequity.receipt": 50,
     # The lake's job queue: the executor, its workers, terminal commands' turns.
     "usequity.jobs": 50,
-    # `usequity serve`: the core's read-only console with this market's groups and reports.
+    # `useq serve`: the core's read-only console with this market's groups and reports.
     "usequity.console": 50,
-    # `usequity mcp`: the lake as read-only tools for an agent; the protocol has no market in it.
+    # `useq mcp`: the lake as read-only tools for an agent; the protocol has no market in it.
     "usequity.mcp": 50,
     # Current prices from the vendors, asked now and never stored; the lake only enriches.
     "usequity.realtime": 50,
-    # Checks an install and its lake for `usequity doctor`.
+    # Checks an install and its lake for `useq doctor`.
     "usequity.doctor": 50,
 }
 

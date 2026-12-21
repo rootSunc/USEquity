@@ -457,7 +457,7 @@ def test_a_backfill_fetches_the_sessions_without_bars_a_month_at_a_time(lake):
     fetcher = market.fetcher(lake.root)
     now = datetime(2026, 11, 14, 12, 0, tzinfo=UTC)
     assert backfill(lake, fetcher, october, now=now).notes == [
-        "security identity is empty: run `usequity sync --identity` first"
+        "security identity is empty: run `useq sync --identity` first"
     ]
     update(lake, now=now, since=FRIDAY, identity=False, actions=False, fetcher=fetcher)
     history = pl.DataFrame(

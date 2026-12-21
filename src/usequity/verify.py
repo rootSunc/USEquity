@@ -1,4 +1,4 @@
-"""Checks a lake's stored rows at one snapshot, for `usequity check`.
+"""Checks a lake's stored rows at one snapshot, for `useq check`.
 
 Each dataset: its rows, a digest of them, keys stored twice, and rows its
 rules refuse now (a rule added after they were written). Across datasets: the
@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from equitylake_core.catalog import quote_identifier
+from equitylake_core.findings import checked_findings, finding
 from equitylake_core.lake import Lake
 
 from usequity import access, health, replay
@@ -42,6 +43,29 @@ class Check:
     #: ``ok``, ``warn``, ``fail`` or ``info``.
     state: str
     detail: str
+
+
+#: Display state to the core finding severity. A passing check is ``info`` with ``passed``.
+_SEVERITY = {"fail": "error", "warn": "warning", "ok": "info", "info": "info"}
+_STATE = {"error": "fail", "warning": "warn", "info": "info"}
+
+
+def as_finding(check: Check, *, dataset: str = "lake") -> dict:
+    """One check as a core finding."""
+    extra = {"passed": True} if check.state == "ok" else {}
+    return finding(
+        dataset=dataset,
+        check=check.name,
+        severity=_SEVERITY[check.state],
+        message=check.detail,
+        **extra,
+    )
+
+
+def as_check(item: dict) -> Check:
+    """The console and CLI line for one finding."""
+    state = "ok" if item.get("passed") else _STATE[item["severity"]]
+    return Check(item["check"], state, item["message"])
 
 
 @dataclass(frozen=True)
@@ -65,12 +89,16 @@ REPORT = Path("logs") / "verify.json"
 class Verification:
     snapshot: int
     tables: list[Table]
-    checks: list[Check]
+    findings: list[dict]
     at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     @property
+    def checks(self) -> list[Check]:
+        return [as_check(item) for item in self.findings]
+
+    @property
     def failed(self) -> list[str]:
-        return [check.name for check in self.checks if check.state == "fail"]
+        return [item["check"] for item in self.findings if item["severity"] == "error"]
 
 
 def _table(found: Views, lake: Lake, name: str) -> Table:
@@ -382,7 +410,7 @@ def _coverage(lake: Lake, now: datetime | None) -> list[Check]:
         return [Check("coverage", "ok", f"no owed cell is missing{idle}")]
     detail = ", ".join(f"{dataset} {n:,}" for dataset, n in sorted(gaps.items())) + idle
     # Today's session is owed from its settle time until the next scheduled
-    # update, so a gap is a warning: `usequity sync` is what fills it.
+    # update, so a gap is a warning: `useq sync` is what fills it.
     return [Check("coverage", "warn", f"cells still owed: {detail}")]
 
 
@@ -419,7 +447,11 @@ def verify(
     if snapshot is None and datasets is None:
         checks += _coverage(lake, now)
         checks += [Check(*found) for found in replay.replay(lake)]
-    return Verification(at, tables, checks)
+    findings = checked_findings(
+        as_finding(check, dataset=check.name if check.name in lake.registry.names() else "lake")
+        for check in checks
+    )
+    return Verification(at, tables, findings)
 
 
 def save(found: Verification, root: Path) -> Path:
@@ -427,10 +459,10 @@ def save(found: Verification, root: Path) -> Path:
     path = Path(root) / REPORT
     path.parent.mkdir(parents=True, exist_ok=True)
     body = {
-        "format": 1,
+        "format": 2,
         "at": found.at.isoformat(),
         "snapshot": found.snapshot,
-        "checks": [asdict(check) for check in found.checks],
+        "findings": found.findings,
         "tables": [asdict(table) for table in found.tables],
     }
     temp = path.with_suffix(".tmp")
@@ -440,10 +472,23 @@ def save(found: Verification, root: Path) -> Path:
 
 
 def saved(root: Path) -> dict | None:
-    """The latest whole-lake check kept by `usequity check`, or ``None``."""
+    """The latest whole-lake check kept by `useq check`, or ``None``."""
     path = Path(root) / REPORT
     try:
         body = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return body if body.get("format") == 1 else None
+    if body.get("format") == 2 and isinstance(body.get("findings"), list):
+        return body
+    if body.get("format") == 1 and isinstance(body.get("checks"), list):
+        # An older report still names checks; present it as findings until the next check.
+        body = {
+            **body,
+            "format": 2,
+            "findings": checked_findings(
+                as_finding(Check(item["name"], item["state"], item["detail"]))
+                for item in body["checks"]
+            ),
+        }
+        return body
+    return None

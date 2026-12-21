@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, time
 
 from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
@@ -35,6 +35,7 @@ SPEC = DatasetSpec(
     partition="month",
     sort=("symbol", "trade_date"),
     coverage=Coverage("session", start=date(2016, 1, 4)),
+    ready_at=time(6, 30),
     rules=(
         Rule("price_positive", "price > 0"),
         Rule("known_basis", "basis IN ('official_close', 'closing_auction')"),

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import time
+
 from equitylake_core.coverage import Coverage
 from equitylake_core.intervals import Interval
 from equitylake_core.spec import DatasetSpec, Rule
@@ -45,6 +47,7 @@ SECURITIES = DatasetSpec(
     },
     key=("security_id",),
     coverage=WEEKLY,
+    ready_at=time(6, 30),
     rules=(
         Rule(
             "cik_check_known",
@@ -91,6 +94,7 @@ ATTRIBUTES = DatasetSpec(
     },
     key=("symbol", "start_date"),
     coverage=WEEKLY,
+    ready_at=time(6, 30),
     interval=Interval(over=("symbol",)),
     rules=(
         Rule("start_basis_known", "start_basis IN ('stated', 'first_bar', 'unknown')"),
@@ -117,6 +121,7 @@ ALIASES = DatasetSpec(
     },
     key=("alias",),
     coverage=WEEKLY,
+    ready_at=time(6, 30),
     rules=(
         Rule(
             "reason_known",

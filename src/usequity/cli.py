@@ -1,4 +1,4 @@
-"""``usequity``: make a lake, keep it up to date, look at what it holds."""
+"""``useq``: make a lake, keep it up to date, look at what it holds."""
 
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ def _update(args: argparse.Namespace) -> int:
         "update", code=code_versions, metadata={"since": args.since}
     ) as run:
         print(
-            f"usequity sync {started:%Y-%m-%d %H:%M:%S} UTC "
+            f"useq sync {started:%Y-%m-%d %H:%M:%S} UTC "
             f"(usequity {code_versions['usequity']}, core {code_versions['equitylake-core']})",
             flush=True,
         )
@@ -133,7 +133,7 @@ def _run_update(lake, args: argparse.Namespace, run=None):
     fetcher = fetcher_for(lake)
     roles = access.assignments(lake.root)
     if args.actions and primary(roles, "corporate_actions") is None:
-        raise ValueError("no source can fill corporate_actions: see `usequity sources`")
+        raise ValueError("no source can fill corporate_actions: see `useq sources`")
     return update(
         lake,
         since=since,
@@ -178,7 +178,7 @@ def _backfill(args: argparse.Namespace) -> int:
     fetcher = fetcher_for(lake)
     roles = access.assignments(lake.root)
     if fetcher is None or primary(roles, "daily_bars") is None:
-        raise ValueError("no source can fill daily_bars: see `usequity sources`")
+        raise ValueError("no source can fill daily_bars: see `useq sources`")
     start = date.fromisoformat(args.start)
     end = date.fromisoformat(args.end) if args.end else None
     if end is not None and end < start:
@@ -315,7 +315,7 @@ def _upgrade(args: argparse.Namespace) -> int:
         print("the lake owes no migration")
         return 0
     if not args.apply:
-        print("run `usequity upgrade --apply` to hold and back up the lake, then migrate it")
+        print("run `useq upgrade --apply` to hold and back up the lake, then migrate it")
         return 0
     done = upgrade.apply(root, __version__)
     if done["held"]:
@@ -355,7 +355,7 @@ def _schedule(args: argparse.Namespace) -> int:
         return 0
     found = schedule.timer(root)
     if found.backend is None:
-        print(f"usequity: no system scheduler is known on this platform ({sys.platform})")
+        print(f"useq: no system scheduler is known on this platform ({sys.platform})")
         return 1
     if args.action == "install":
         open_lake(root)  # refuse to schedule a directory that is not a lake
@@ -375,7 +375,7 @@ def _schedule(args: argparse.Namespace) -> int:
         return 0
     found = schedule.installed(root)
     if found is None:
-        print("not scheduled: `usequity schedule install` runs `sync` every day")
+        print("not scheduled: `useq schedule install` runs `sync` every day")
         return 1
     seen = found.observe()
     active = bool(seen["active"] and seen.get("owned"))
@@ -440,7 +440,7 @@ def _status(args: argparse.Namespace) -> int:
         cells = found.datasets.get(item.dataset) if found is not None else None
         note = _coverage_note(spec, cells) if cells is not None else ""
         if cells is not None and item.dataset in unsourced:
-            note = "no source (see `usequity sources`)"
+            note = "no source (see `useq sources`)"
         if item.dataset == "daily_bars":
             watchlist = sorted(stored_sources(lake, "daily_bars") - set(BUILT_IN_VENDORS))
             if watchlist:
@@ -475,7 +475,7 @@ def _status(args: argparse.Namespace) -> int:
         for job in active:
             command = " ".join(job.payload.get("argv") or [job.kind])
             print(
-                f"  {job.job_id[:8]}  {job.state.value:<8} usequity {command}  "
+                f"  {job.job_id[:8]}  {job.state.value:<8} useq {command}  "
                 f"(from {job.requested_by or 'unknown'}, {job.created_at})"
             )
     return 0
@@ -597,7 +597,7 @@ def _quote(args: argparse.Namespace) -> int:
     return 0
 
 
-#: Rows `usequity quote --board` keeps unless --top says otherwise.
+#: Rows `useq quote --board` keeps unless --top says otherwise.
 QUOTE_BOARD_TOP = 30
 QUOTE_COLUMNS = (
     "symbol",
@@ -677,7 +677,7 @@ def _sec_import(args: argparse.Namespace) -> int:
     )
     rows = ", ".join(f"{name} {count:,}" for name, count in done.rows.items())
     print(f"{rows}; filings through {done.indexed}")
-    print("`usequity sync` goes on from there a day at a time")
+    print("`useq sync` goes on from there a day at a time")
     return 0
 
 
@@ -698,7 +698,7 @@ def _show(frame, out_path: str | None) -> int:
 
 
 class UsequityGroup(core_cli.MarketGroup):
-    """The `usequity` group: the core skeleton with this market's failures."""
+    """The `useq` group: the core skeleton with this market's failures."""
 
     logger = logging.getLogger("usequity.cli")
     # Click prints every failure itself; without logging configured, Python's
@@ -714,7 +714,7 @@ def _call(handler: str, ctx: click.Context, **options: object) -> int:
     return globals()[handler](args)
 
 
-#: The arguments `usequity` was started with, for the queue to name and hand on a command.
+#: The arguments `useq` was started with, for the queue to name and hand on a command.
 _ARGV: ContextVar[tuple[str, ...]] = ContextVar("usequity_argv", default=())
 
 
@@ -749,10 +749,8 @@ def _detach_option(command):
     )(command)
 
 
-@click.group(
-    "usequity", cls=UsequityGroup, context_settings=core_cli.CONTEXT_SETTINGS, help=__doc__
-)
-@click.version_option(__version__, prog_name="usequity", message="%(prog)s %(version)s")
+@click.group("useq", cls=UsequityGroup, context_settings=core_cli.CONTEXT_SETTINGS, help=__doc__)
+@click.version_option(__version__, message="%(prog)s %(version)s")
 @click.option("--root", help="the lake directory (default: $USEQUITY_ROOT, else ~/usequity)")
 @click.pass_context
 def cli(ctx: click.Context, root: str | None) -> None:
@@ -851,22 +849,22 @@ def sync_command(ctx: click.Context, **options: object) -> int:
 
 def _renamed(old: str, new: str) -> None:
     print(
-        f"usequity: `{old}` is now `{new}`; the old name goes in the next release",
+        f"useq: `{old}` is now `{new}`; the old name goes in the next release",
         file=sys.stderr,
     )
 
 
-@cli.command("update", hidden=True, help="renamed: `usequity sync`")
+@cli.command("update", hidden=True, help="renamed: `useq sync`")
 @_sync_options
 def update_command(ctx: click.Context, **options: object) -> int:
-    _renamed("usequity update", "usequity sync")
+    _renamed("useq update", "useq sync")
     return _sync(ctx, options)
 
 
-@cli.command("backfill", hidden=True, help="renamed: `usequity sync --start`")
+@cli.command("backfill", hidden=True, help="renamed: `useq sync --start`")
 @_sync_options
 def backfill_command(ctx: click.Context, **options: object) -> int:
-    _renamed("usequity backfill", "usequity sync --start")
+    _renamed("useq backfill", "useq sync --start")
     if not options.get("start"):
         raise click.UsageError("Missing option '--start'.")
     return _sync(ctx, options)
@@ -1066,10 +1064,10 @@ def check_command(ctx: click.Context, **options: object) -> int:
     return _call("_verify", ctx, **options)
 
 
-@cli.command("verify", hidden=True, help="renamed: `usequity check`")
+@cli.command("verify", hidden=True, help="renamed: `useq check`")
 @_check_options
 def verify_command(ctx: click.Context, **options: object) -> int:
-    _renamed("usequity verify", "usequity check")
+    _renamed("useq verify", "useq check")
     return _call("_verify", ctx, **options)
 
 
@@ -1095,10 +1093,15 @@ def sec_import_command(ctx: click.Context, **options: object) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run `usequity` on *argv* (default: the process's arguments); the exit code."""
+    """Run `useq` on *argv* (default: the process's arguments); the exit code."""
     token = _ARGV.set(tuple(sys.argv[1:] if argv is None else argv))
+    extra = {}
+    if argv is None:
+        invoked = Path(sys.argv[0]).name.removesuffix(".exe")
+        if invoked in {"useq", "usequity"}:
+            extra["prog_name"] = invoked
     try:
-        return core_cli.run(cli, argv)
+        return core_cli.run(cli, argv, **extra)
     finally:
         _ARGV.reset(token)
 

@@ -3,11 +3,10 @@
 Each table derived whole from others (``adj_factors``, ``security_events``,
 ``returns``, ``shares_outstanding``, ``filing_events``,
 ``earnings_announcements``, ``security_cusips``) declares a rule version and its inputs.
-A build records the cell ``("computed", "v<version>")`` in the answer ledger
-(the core's ``_attempts``) in the snapshot it commits. The table is due again
-when no build of the present version is recorded, or when an input has a
-revision in a later snapshot than that build. An input written in the same
-commit as the build was read by it.
+A build records the rule version and a digest of the input revisions it
+read in the core's ``_derived_inputs``, in the snapshot it commits. The
+table is due again when that record is missing, names another version, or
+names other input revisions than the lake holds now.
 
 The version is what makes a code change rebuild the table, and only that
 table (and the tables that read it, through their inputs). A test keeps a
@@ -22,8 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import polars as pl
-from equitylake_core import coverage as cov
+from equitylake_core import derived
 from equitylake_core.lake import Lake
 
 __all__ = ["DERIVATIONS", "Derivation", "built", "due"]
@@ -140,31 +138,17 @@ DERIVATIONS: dict[str, Derivation] = {
 def due(lake: Lake, dataset: str) -> bool:
     """Whether *dataset* should be derived again from what the lake holds now."""
     derivation = DERIVATIONS[dataset]
-    latest = {row["dataset"]: row["snapshot"] for row in lake.revisions()}
-    if not derivation.needs <= latest.keys():
-        return False
-    built_in = _built_in(lake, derivation)
-    if built_in is None:
-        return True
-    return any(latest[name] > built_in for name in derivation.inputs & latest.keys())
+    return derived.due(
+        lake,
+        dataset,
+        derivation.version,
+        derivation.inputs,
+        derivation.needs,
+    )
 
 
 def built(write, dataset: str) -> None:
     """Record, in *write*'s commit, that *dataset* was derived by the present rule."""
-    write.complete(dataset, [DERIVATIONS[dataset].cell])
-
-
-def _built_in(lake: Lake, derivation: Derivation) -> int | None:
-    """The snapshot of the latest build by the present rule, if any."""
-    period, entity = derivation.cell
-    with lake.catalog() as catalog:
-        if not catalog.has_table(cov.ATTEMPTS):
-            return None
-        rows = catalog.records(cov.ATTEMPTS, "*, snapshot_id")
-    found = rows.filter(
-        (pl.col("dataset") == derivation.dataset)
-        & (pl.col("period") == period)
-        & (pl.col("entity") == entity)
-        & (pl.col("outcome") == "complete")
-    )
-    return None if found.is_empty() else int(found["snapshot_id"].max())
+    derivation = DERIVATIONS[dataset]
+    write.complete(dataset, [derivation.cell])
+    derived.record(write, dataset, derivation.version, derivation.inputs)

@@ -124,7 +124,7 @@ def test_a_checkout_pins_its_commit_and_names_the_core_as_unpinned(monkeypatch):
         lambda package, script, unpinned: seen.update(p=(package, script, unpinned)),
     )
     schedule.pinned()
-    assert seen["p"] == ("usequity", "usequity", ("equitylake-core",))
+    assert seen["p"] == ("usequity", "useq", ("equitylake-core",))
 
 
 @pytest.mark.parametrize("argv", [["/x", "tick"], ["/x", "--at"]])

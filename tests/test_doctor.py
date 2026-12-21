@@ -1,4 +1,4 @@
-"""``usequity doctor`` on a lake in a temporary directory, without the real scheduler."""
+"""``useq doctor`` on a lake in a temporary directory, without the real scheduler."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def test_a_new_lake_passes_with_warnings(root, capsys):
 def test_no_lake_fails_and_skips_what_needs_one(tmp_path, capsys):
     assert main(["--root", str(tmp_path / "nowhere"), "doctor"]) == 1
     out = capsys.readouterr().out
-    assert "FAIL  lake" in out and "usequity init" in out
+    assert "FAIL  lake" in out and "useq init" in out
     assert out.splitlines()[-1] == "1 check(s) failed: lake"
     found = states(tmp_path / "nowhere")
     assert found["format"] == found["schedule"] == "skip"
@@ -60,7 +60,7 @@ def test_an_owed_migration_fails(root, monkeypatch, capsys):
     owed = SimpleNamespace(id="m0001-example", title="an example")
     monkeypatch.setattr(upgrade, "owed", lambda path: [owed])
     assert main(["--root", str(root), "doctor"]) == 1
-    assert "m0001-example: run `usequity upgrade --apply`" in capsys.readouterr().out
+    assert "m0001-example: run `useq upgrade --apply`" in capsys.readouterr().out
 
 
 def test_unreadable_settings_fail(root, tmp_path, monkeypatch):

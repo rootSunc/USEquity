@@ -5,7 +5,7 @@ an earlier snapshot can still read them; without cleanup they pile up (the
 first SEC fill left 87% of the lake's 12.5 GB to files no current snapshot
 used). The rule is the core's (``equitylake_core.retention``), by revision:
 of every dataset, its ``keep`` newest revisions that were current within the
-last ``keep_days`` days, and whatever ``holds.json`` holds (``usequity
+last ``keep_days`` days, and whatever ``holds.json`` holds (``useq
 upgrade`` holds the lake as it found it). A kept revision is read from the
 newest kept snapshot that still has its rows, so a dataset that seldom
 changes does not hold an old snapshot, and every other table's old files

@@ -2,7 +2,7 @@
 
 各数据集的研究口径：一行代表什么、何时可知、以及来源本身带来的缺口。列的含义见各数据集的
 `description`（`open_lake().registry["returns"].description`）。当前这座湖测到的缺口由
-`usequity check` 报告。
+`useq check` 报告。
 
 除另有说明外，价格、身份和交易日历从 2016 年起。SEC 表只覆盖湖跟踪的发行人。
 
@@ -82,14 +82,14 @@ SEC SIC 随时间的变化。SEC 只公布当前代码，因此历史从湖开�
 
 ### `cover_pages`、`shares_outstanding`
 
-封面页股数；封面、股类映射或唯一上市普通股能确定时，对到上市证券。对不上的行保留并打标。股数按申报原样，之后的拆股不调整。`usequity check` 报告对上证券的比例。
+封面页股数；封面、股类映射或唯一上市普通股能确定时，对到上市证券。对不上的行保留并打标。股数按申报原样，之后的拆股不调整。`useq check` 报告对上证券的比例。
 
 ### `insider_transactions`、`insider_owners`、`insider_footnotes`
 
 表格 3、4、5 的每一行。2006 年起的季度来自 SEC 数据集，价格和数量四舍五入到两位小数。最近一个已公布季度之后的申报，以及 2003-06-30 至 2005-12-31 的权属 XML，从申报原文读取，季度到来后仍保留原文。脚注正文入库；哪一字段引用了脚注仍以申报原文为准。
 
-一行在 `filings.accepted_at` 可知。季度数据里湖未跟踪的发行人没有 `filings` 行，时点读取看不到它们。`usequity check` 报告这一数量、尚未读取的 2003–05 XML，以及 2006 年以来仍欠的 XML。
+一行在 `filings.accepted_at` 可知。季度数据里湖未跟踪的发行人没有 `filings` 行，时点读取看不到它们。`useq check` 报告这一数量、尚未读取的 2003–05 XML，以及 2006 年以来仍欠的 XML。
 
 ### `institutional_holdings`、`institutional_reports`
 
-2013-04 起的表格 13F，按申报中的 CUSIP。价值在单位核对后以美元计（`value_unit`）。通过 `security_cusips` 连到证券。`usequity check` 报告能连上的 13F 价值占比，以及已存的最晚申报日：日更每次只读一批数据包，新湖要多次运行才能填完 13F。可知时刻为申报日结束。
+2013-04 起的表格 13F，按申报中的 CUSIP。价值在单位核对后以美元计（`value_unit`）。通过 `security_cusips` 连到证券。`useq check` 报告能连上的 13F 价值占比，以及已存的最晚申报日：日更每次只读一批数据包，新湖要多次运行才能填完 13F。可知时刻为申报日结束。

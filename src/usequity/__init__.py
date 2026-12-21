@@ -9,7 +9,7 @@ from pathlib import Path
 import polars as pl
 from duckdb import CatalogException
 from equitylake_core import hooks
-from equitylake_core.lake import Lake
+from equitylake_core.lake import Lake, Scan
 from equitylake_core.read import as_of_moment, empty, latest
 from equitylake_core.read import load as read
 
@@ -26,7 +26,7 @@ from usequity.universe import spans as universe_spans
 __version__ = "0.2.0"
 
 # Name the command a write refusal points to, before any lake is opened.
-hooks.install(upgrade_command=lambda: "`usequity upgrade --apply`")
+hooks.install(upgrade_command=lambda: "`useq upgrade --apply`")
 
 #: Environment variable naming the lake directory.
 ROOT_ENV = "USEQUITY_ROOT"
@@ -102,8 +102,39 @@ class USLake(Lake):
         as_of: date | datetime | str | None = None,
         adjust: str | None = None,
         universe: str | None = None,
+        sort: bool = True,
     ) -> pl.DataFrame:
-        """The rows of *dataset*; one keyed by ticker and day also gets ``security_id``.
+        """The rows of *dataset*: :meth:`scan` collected."""
+        return self.scan(
+            dataset,
+            start=start,
+            end=end,
+            columns=columns,
+            snapshot=snapshot,
+            where=where,
+            symbols=symbols,
+            as_of=as_of,
+            adjust=adjust,
+            universe=universe,
+            sort=sort,
+        ).collect()
+
+    def scan(
+        self,
+        dataset: str,
+        *,
+        start=None,
+        end=None,
+        columns=None,
+        snapshot: int | None = None,
+        where=None,
+        symbols=None,
+        as_of: date | datetime | str | None = None,
+        adjust: str | None = None,
+        universe: str | None = None,
+        sort: bool = True,
+    ) -> Scan:
+        """The lazy rows of *dataset*; one keyed by ticker and day also gets ``security_id``.
 
         *symbols* names securities, not tickers: ``["META"]`` returns the
         company's rows from when it traded as FB too, and none of an earlier
@@ -142,36 +173,39 @@ class USLake(Lake):
             raise ValueError(f"{dataset} is not keyed by ticker and day")
         if by_issuer:
             day, moment = _as_of(as_of)
-            with self.catalog() as catalog, catalog.pin_snapshot(snapshot) as version:
 
-                def load(name, **options):
-                    dataset_spec = self.registry[name]
-                    try:
-                        return read(
-                            catalog,
-                            dataset_spec,
-                            snapshot=version,
-                            registry=self.registry,
-                            **options,
-                        )
-                    except CatalogException as exc:
-                        # The engine checks table names at the head before listing the pinned
-                        # files.
-                        if f"Table with name {name} does not exist at version {version}!" not in (
-                            str(exc)
-                        ):
-                            raise
-                        frame = empty(catalog, dataset_spec)
-                        selected = options.get("columns")
-                        return frame if selected is None else frame.select(selected)
+            def collect() -> pl.DataFrame:
+                with self.catalog() as catalog, catalog.pin_snapshot(snapshot) as version:
 
-                return self._load_by_issuer(
-                    load, dataset, start, end, columns, where, symbols, day, moment
-                )
+                    def load(name, **options):
+                        dataset_spec = self.registry[name]
+                        try:
+                            return read(
+                                catalog,
+                                dataset_spec,
+                                snapshot=version,
+                                registry=self.registry,
+                                **options,
+                            )
+                        except CatalogException as exc:
+                            # The engine checks table names at the head before listing the pinned
+                            # files.
+                            missing = f"Table with name {name} does not exist at version {version}!"
+                            if missing not in str(exc):
+                                raise
+                            frame = empty(catalog, dataset_spec)
+                            selected = options.get("columns")
+                            return frame if selected is None else frame.select(selected)
+
+                    return self._load_by_issuer(
+                        load, dataset, start, end, columns, where, symbols, day, moment
+                    )
+
+            return Scan(collect)
         if not by_ticker:
             # A dataset keyed by neither is read as of a moment only when it says when its
             # rows became known (fails_to_deliver); one that does not makes no such claim.
-            return Lake.load(
+            return Lake.scan(
                 self,
                 dataset,
                 start=start,
@@ -180,6 +214,7 @@ class USLake(Lake):
                 snapshot=snapshot,
                 where=where,
                 as_of=as_of if spec.available is not None else None,
+                sort=sort,
             )
         if columns is not None:
             unknown = [column for column in columns if column not in spec.columns]
@@ -191,31 +226,53 @@ class USLake(Lake):
             return Lake.load(self, name, snapshot=version, **options)
 
         if adjust is not None and load("adj_factors", columns=["ex_date"]).is_empty():
-            raise ValueError("no adjustment factors: run `usequity sync --actions`")
-        frame = Lake.load(
-            self,
-            dataset,
-            start=start,
-            end=end,
-            columns=columns if universe is None else None,
-            snapshot=version,
-            where=where,
-            as_of=as_of,
-            adjust=adjust,
-            symbols=symbols,
-            identify=True,
-        )
+            raise ValueError("no adjustment factors: run `useq sync --actions`")
         if universe is None or spec.time is None:
-            return frame
-        attributes = load("security_attributes")
-        kept = IDENTITY.within(
-            frame, _universe(load, universe, attributes, start, end), SPAN, spec.time
-        )
-        if columns is None:
-            return kept
-        return kept.select(
-            *columns, *(column for column in kept.columns if column not in spec.columns)
-        )
+            return Lake.scan(
+                self,
+                dataset,
+                start=start,
+                end=end,
+                columns=columns,
+                snapshot=version,
+                where=where,
+                as_of=as_of,
+                adjust=adjust,
+                symbols=symbols,
+                identify=True,
+                sort=sort,
+            )
+
+        def collect() -> pl.DataFrame:
+            frame = Lake.load(
+                self,
+                dataset,
+                start=start,
+                end=end,
+                columns=None,
+                snapshot=version,
+                where=where,
+                as_of=as_of,
+                adjust=adjust,
+                symbols=symbols,
+                identify=True,
+                sort=sort,
+            )
+            attributes = load("security_attributes")
+            kept = IDENTITY.within(
+                frame, _universe(load, universe, attributes, start, end), SPAN, spec.time
+            )
+            if sort:
+                keys = [column for column in spec.order if column in kept.columns]
+                if keys:
+                    kept = kept.sort(keys, maintain_order=True)
+            if columns is None:
+                return kept
+            return kept.select(
+                *columns, *(column for column in kept.columns if column not in spec.columns)
+            )
+
+        return Scan(collect)
 
     def load_with_receipt(self, dataset: str, **options):
         """:meth:`load`, and a :class:`usequity.receipt.Receipt` naming what it read."""
@@ -283,7 +340,7 @@ def _fundamentals_at(load, accepted, named, start, end, where) -> pl.DataFrame:
 
 
 def open_lake(root: str | Path | None = None) -> USLake:
-    """The US lake at *root* (see :func:`lake_root`); it must have been made with ``usequity init``."""
+    """The US lake at *root* (see :func:`lake_root`); it must have been made with ``useq init``."""
     return USLake(lake_root(root), REGISTRY)
 
 
@@ -326,7 +383,7 @@ def bars(
             root=root,
         )
     if include_now:
-        raise ValueError("include_now needs a lake (`usequity init`)")
+        raise ValueError("include_now needs a lake (`useq init`)")
     options = {} if fetch is None else {"fetch": fetch}
     return yahoo_bars(
         symbols, start=start, end=end, adjust=adjust, root=root, lake=False, **options

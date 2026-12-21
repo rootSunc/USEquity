@@ -27,13 +27,13 @@ LAKE_FILE = "lake.toml"
 LEGACY_SOURCES = Path("configs") / "sources.local.toml"
 
 LAKE_TEMPLATE = """\
-# What this lake fetches. Credentials are not kept here: see `usequity config`.
+# What this lake fetches. Credentials are not kept here: see `useq config`.
 
 # A source is used when its credentials are present. Turn one off for the whole lake:
 # [sources.massive]
 # enabled = false
 #
-# Or leave one role of one dataset empty (`usequity sources` lists the roles):
+# Or leave one role of one dataset empty (`useq sources` lists the roles):
 # [datasets.daily_bars]
 # verify = false
 

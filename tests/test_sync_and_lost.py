@@ -37,7 +37,7 @@ def test_sync_refuses_mixed_options(lake, capsys, argv, message):
 
 def test_old_names_still_work_and_say_so(lake, capsys):
     assert main(["--root", str(lake), "verify"]) in (0, 1)
-    assert "`usequity verify` is now `usequity check`" in capsys.readouterr().err
+    assert "`useq verify` is now `useq check`" in capsys.readouterr().err
 
 
 def test_mark_lost_needs_a_reason_and_a_dataset_filled_by_day(lake):

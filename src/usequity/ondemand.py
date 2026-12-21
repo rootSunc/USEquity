@@ -1,7 +1,7 @@
 """Daily bars on the first call: the lake when it exists, otherwise Yahoo.
 
 ``usequity.bars("AAPL", start="2024-01-01")`` is the on-ramp. A lake built
-with ``usequity init`` is preferred, because it keeps delisted names, ticker
+with ``useq init`` is preferred, because it keeps delisted names, ticker
 changes and the official close. With no lake, Yahoo's chart endpoint answers
 for today's ticker: unofficial, no delisted history, cached under
 ``~/.cache/usequity/bars``. Nothing is written to a lake.

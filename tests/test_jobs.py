@@ -58,7 +58,7 @@ def test_a_job_is_named_by_the_command_typed_without_group_options(monkeypatch):
 
     token = _ARGV.set(("--root", "/x", "backfill", "--start", "2020-01-02", "--detach"))
     try:
-        group = click.Context(cli, info_name="usequity")
+        group = click.Context(cli, info_name="useq")
         ctx = click.Context(cli.commands["backfill"], parent=group, info_name="backfill")
         assert _command_argv(ctx) == ["backfill", "--start", "2020-01-02"]
     finally:
@@ -107,7 +107,7 @@ def test_a_write_waits_for_the_write_already_running(lake, queued, capsys):
     finally:
         other.wait(timeout=60)
     assert waited > 1.5
-    assert "waiting for `usequity sync`" in capsys.readouterr().err
+    assert "waiting for `useq sync`" in capsys.readouterr().err
     states = {tuple(job.payload["argv"]): job.state for job in jobs.jobs(lake).list()}
     assert states == {("sync",): JobState.DONE, ("clean",): JobState.DONE}
 
@@ -117,7 +117,7 @@ def test_detach_hands_the_command_to_the_executor(lake, queued, capsys):
     [job] = jobs.jobs(lake).list()
     assert job.payload["argv"] == ["repair", "--coverage-only"]
     assert not job.runs_itself
-    assert "queued `usequity repair --coverage-only`" in capsys.readouterr().out
+    assert "queued `useq repair --coverage-only`" in capsys.readouterr().out
 
     def finished():
         found = jobs.jobs(lake).get(job.job_id)
@@ -141,7 +141,7 @@ def test_the_timer_queues_the_day_and_the_executor_runs_it(lake, queued, monkeyp
     _wait(lambda: jobs.jobs(lake).get(job.job_id).state is not JobState.QUEUED)
     _wait(lambda: jobs.jobs(lake).get(job.job_id).state is not JobState.RUNNING, 120)
     assert jobs.jobs(lake).get(job.job_id).state is JobState.DONE
-    assert "usequity sync" in (lake / schedule.LOG).read_text()
+    assert "useq sync" in (lake / schedule.LOG).read_text()
 
 
 def test_status_lists_the_queue(lake, capsys):
@@ -152,4 +152,4 @@ def test_status_lists_the_queue(lake, capsys):
     main(["--root", str(lake), "status"])
     out = capsys.readouterr().out
     assert "job queue" in out
-    assert "queued   usequity sync  (from schedule" in out
+    assert "queued   useq sync  (from schedule" in out

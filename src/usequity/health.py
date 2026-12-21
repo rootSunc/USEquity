@@ -11,7 +11,7 @@ at ``logs/runs.sqlite``: recorded before it starts (with the code it runs), each
 step with its status, and closed when it ends. A run that was killed reads as
 ``interrupted``: the core tells it from a live one by the run lock it held.
 Lakes that kept the earlier ``logs/runs.jsonl`` move it in with
-``usequity upgrade --apply`` (:func:`import_run_log`).
+``useq upgrade --apply`` (:func:`import_run_log`).
 """
 
 from __future__ import annotations

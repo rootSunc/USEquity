@@ -77,7 +77,7 @@ def lake_for(root) -> Path | None:
     if (path / _MANIFEST).is_file():
         return path
     if root is not None:
-        raise ValueError(f"no lake at {path}: make one with `usequity init`")
+        raise ValueError(f"no lake at {path}: make one with `useq init`")
     return None
 
 

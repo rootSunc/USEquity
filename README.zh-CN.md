@@ -9,7 +9,7 @@ USEquity 把日线、公司行动、证券身份和 SEC 申报抓进本地数据
 - **全市场、日频、2016 年起**：NMS 交易所上市的普通股、ADR、ETF 和封闭式基金。
 - **按证券，不按代码**：每一行按代码存的数据都带 `security_id`，它跟着证券走，不随改名和代码复用而变。有股类 FIGI 的证券就用 FIGI，所以不同的人各自建的湖编号一致。
 - **按时点**：SEC 数据可以按日期或 EDGAR 受理的精确时刻读取；股票池只用当天已知的信息。
-- **可复现**：每次写入是一个快照，保留下来的快照可以再读；`usequity check` 检查整个湖。
+- **可复现**：每次写入是一个快照，保留下来的快照可以再读；`useq check` 检查整个湖。
 - **基于 [EquityLake Core](https://pypi.org/project/equitylake-core/)**，与 A 股的 [CNEquity](https://github.com/rootSunc/CNEquity) 共用同一个引擎。
 
 ## 数据集
@@ -41,10 +41,10 @@ USEquity 把日线、公司行动、证券身份和 SEC 申报抓进本地数据
 
 ```sh
 uv sync --locked
-uv run usequity doctor
+uv run useq doctor
 ```
 
-`doctor` 逐行检查安装、设置、湖和定时任务。
+`doctor` 逐行检查安装、设置、湖和定时任务。同一套命令也可以继续用旧名 `usequity`。
 
 ## 数据源和密钥
 
@@ -56,9 +56,9 @@ uv run usequity doctor
 | [OpenFIGI](https://www.openfigi.com/api) | 参考列表里没有 FIGI 的证券的 FIGI | 可选；免费，第一次补全从一小时缩到几分钟 |
 | [美国财政部](https://home.treasury.gov/policy-issues/financing-the-government/interest-rate-statistics) | 每日平价收益率曲线 | 不要 |
 
-只设 `SEC_USER_AGENT` 就有完整的 SEC 部分和国债利率；行情需要 Alpaca 和 Massive 的免费密钥。把 `configs/credentials.example.toml` 复制到 `~/.config/usequity/credentials.toml`，`chmod 600` 后填写，或者设置其中列出的环境变量（环境变量优先）。`usequity sources` 列出每个角色由哪个来源填、缺了会少什么。
+只设 `SEC_USER_AGENT` 就有完整的 SEC 部分和国债利率；行情需要 Alpaca 和 Massive 的免费密钥。把 `configs/credentials.example.toml` 复制到 `~/.config/usequity/credentials.toml`，`chmod 600` 后填写，或者设置其中列出的环境变量（环境变量优先）。`useq sources` 列出每个角色由哪个来源填、缺了会少什么。
 
-一张表只来自一个来源。新加的密钥会改变某张表的来源时，`sync` 会提示；`usequity sync --start 2016-01-01 --replace` 用一个快照整体替换这张表。
+一张表只来自一个来源。新加的密钥会改变某张表的来源时，`sync` 会提示；`useq sync --start 2016-01-01 --replace` 用一个快照整体替换这张表。
 
 ## 先取日线，不用建湖
 
@@ -73,23 +73,23 @@ bars = usequity.bars("AAPL", start="2024-01-01")
 ## 使用
 
 ```sh
-uv run usequity init                 # 在 ~/usequity 建空湖（或 --root、$USEQUITY_ROOT）
-uv run usequity sync                 # 把所有数据集更新到今天
-uv run usequity sync --start 2016-01-01       # 回补 2016 年起的日线，一次一个月
-uv run usequity sync --official-closes --start 2016-01-04
-uv run usequity status               # 每个数据集有什么、还欠什么
-uv run usequity schedule install     # 每天纽约时间 06:30 运行 sync
+uv run useq init                 # 在 ~/usequity 建空湖（或 --root、$USEQUITY_ROOT）
+uv run useq sync                 # 把所有数据集更新到今天
+uv run useq sync --start 2016-01-01       # 回补 2016 年起的日线，一次一个月
+uv run useq sync --official-closes --start 2016-01-04
+uv run useq status               # 每个数据集有什么、还欠什么
+uv run useq schedule install     # 每天纽约时间 06:30 运行 sync
 ```
 
 配好 SEC 后第一次 `sync` 会下载 SEC 的两个夜间批量包（约 3 GB，用完即删）；之后每天只问当天有申报的发行人。每个来源的原始响应都保存在湖的 `raw/` 下。
 
 写湖的命令（`sync`、`repair`、`clean`、`mark-lost --apply`、`upgrade --apply`、`sec import`）会排队：另一个写入在跑时，新命令等它跑完，并说明在等什么，而不是报错。`--detach` 把 `sync` 或 `repair` 交给后台进程，命令立即返回；定时同步也这样运行，`status` 会列出排队和运行中的任务。
 
-来源永久不再提供某些日子时，`usequity mark-lost <数据集> --start … --end … --reason "…" --apply` 把它们记为丢失：之后不再去问，`status` 会显示原因；以后真有数据写入仍然算数。`--withdraw` 撤销。
+来源永久不再提供某些日子时，`useq mark-lost <数据集> --start … --end … --reason "…" --apply` 把它们记为丢失：之后不再去问，`status` 会显示原因；以后真有数据写入仍然算数。`--withdraw` 撤销。
 
 `update`、`backfill`、`verify` 已改名为 `sync`、`sync --start`、`check`；旧名在下一个版本之前仍可用，会给出提示。
 
-预构建的 SEC 数据副本可以跳过这次首次填充：`usequity sec import <目录或 URL>` 几分钟内把它载入新湖，逐个文件核对 SHA-256，之后 `sync` 从副本的最后一天接着往下走。`usequity sec export <目录>` 从一个湖导出副本，附带清单和可直接上传到 Hugging Face 的数据集说明。副本只含 SEC 数据，超过 30 天的副本会被拒绝。
+预构建的 SEC 数据副本可以跳过这次首次填充：`useq sec import <目录或 URL>` 几分钟内把它载入新湖，逐个文件核对 SHA-256，之后 `sync` 从副本的最后一天接着往下走。`useq sec export <目录>` 从一个湖导出副本，附带清单和可直接上传到 Hugging Face 的数据集说明。副本只含 SEC 数据，超过 30 天的副本会被拒绝。
 
 ### 读取
 
@@ -102,6 +102,7 @@ lake.load("fundamentals", symbols=["AAPL"], as_of="2024-03-01")
 lake.load("fundamentals", symbols=["AAPL"], as_of="2024-05-02T16:00:00-04:00")
 lake.load("returns", start="2024-01-01", universe="market_cap")
 lake.load("daily_bars", snapshot=917)   # 某个保留下来的快照里的湖
+lake.scan("daily_bars", symbols=["AAPL"], start="2020-01-01").collect()  # 与 load 相同的行
 ```
 
 - `symbols=["META"]` 指一只证券：包括它叫 FB 时的行，不包括更早用过 META 的另一只证券。加 `as_of` 则指那一天持有这个代码的证券。跨时间分析按 `security_id` 分组，不要按 `symbol`。
@@ -112,25 +113,25 @@ lake.load("daily_bars", snapshot=917)   # 某个保留下来的快照里的湖
 命令行同样可以读，输出表格或 `.parquet`、`.csv` 文件：
 
 ```sh
-uv run usequity load daily_bars --symbols AAPL --start 2026-01-01 --adjust qfq
-uv run usequity query "SELECT symbol, count(*) FROM daily_bars GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+uv run useq load daily_bars --symbols AAPL --start 2026-01-01 --adjust qfq
+uv run useq query "SELECT symbol, count(*) FROM daily_bars GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
 ```
 
-`query` 运行只读的 DuckDB SQL，每个数据集是同一快照下其存储行的视图。复权日线是表宏，结果与 `load` 相同：`daily_bars_hfq`、`daily_bars_qfq`、`daily_bars_total_return(start_date, end_date, symbols := ['AAPL'])`，例如 `SELECT * FROM daily_bars_qfq('2026-01-01', NULL, symbols := ['AAPL'])`。
+`query` 运行只读的 DuckDB SQL，每个数据集是同一快照下其存储行的视图。复权日线是表宏，结果与 `load` 相同：`daily_bars_hfq`、`daily_bars_qfq`、`daily_bars_total_return(start_date, end_date, symbols := ['AAPL'])`，例如 `SELECT * FROM daily_bars_qfq('2026-01-01', NULL, symbols := ['AAPL'])`。股票池是 `members('listed_common', start_date, end_date)`（还有 `listed_etf`、`liquid`、`market_cap`），返回 `entity`、`first`、`last`。
 
-`usequity mcp` 经 stdio 把湖提供给 AI 智能体（Claude、Cursor 等 MCP 客户端），共六个只读工具：`describe_lake`、`resolve_symbol`、`query_bars`、`query_fundamentals`、`query_dataset`、`run_sql`。这六个工具不需要网络，SQL 只能读湖的数据文件，读不到本机其他文件。另有 `get_quote`、`get_market_snapshot`、`get_intraday` 三个工具向 Alpaca 取当前价格（见下）。在客户端配置里写上命令：
+`useq mcp` 经 stdio 把湖提供给 AI 智能体（Claude、Cursor 等 MCP 客户端），共六个只读工具：`describe_lake`、`resolve_symbol`、`query_bars`、`query_fundamentals`、`query_dataset`、`run_sql`。这六个工具不需要网络，SQL 只能读湖的数据文件，读不到本机其他文件。另有 `get_quote`、`get_market_snapshot`、`get_intraday` 三个工具向 Alpaca 取当前价格（见下）。在客户端配置里写上命令：
 
 ```json
-{"mcpServers": {"usequity": {"command": "uv", "args": ["run", "usequity", "mcp"]}}}
+{"mcpServers": {"usequity": {"command": "uv", "args": ["run", "useq", "mcp"]}}}
 ```
 
 ### 行情
 
 ```bash
-uv run usequity quote AAPL brk-b "Microsoft Corp"
-uv run usequity quote --board nasdaq --sort pct_change --top 20
-uv run usequity quote AAPL MSFT --watch 5
-uv run usequity quote SPY --intraday
+uv run useq quote AAPL brk-b "Microsoft Corp"
+uv run useq quote --board nasdaq --sort pct_change --top 20
+uv run useq quote AAPL MSFT --watch 5
+uv run useq quote SPY --intraday
 ```
 
 ```python
@@ -146,15 +147,15 @@ usequity.bars("AAPL", start="2026-01-01", adjust="qfq", include_now=True)  # 湖
 
 ### 检查
 
-`usequity check` 在一个快照上检查存储的行：主键只存一次、每个数据集的规则、每张表与行序无关的摘要（两个湖摘要相同就是行相同）、数据集之间的不变量（每根日线一个收益、每只证券最多一次退市和一个退市收益、每个 `security_id` 都在证券表里），以及覆盖情况。有检查失败时退出码为 1。
+`useq check` 在一个快照上检查存储的行：主键只存一次、每个数据集的规则、每张表与行序无关的摘要（两个湖摘要相同就是行相同）、数据集之间的不变量（每根日线一个收益、每只证券最多一次退市和一个退市收益、每个 `security_id` 都在证券表里），以及覆盖情况。有检查失败时退出码为 1。
 
-数据不会被悄悄修正或补造。缺失就是缺失；结构上坏掉的行（没有主键、最高价低于最低价）会被拒收；其他可疑的行照常保存，带上各数据集声明的标记（`cross_source_divergence`、`stale_prev` 等）。纠正只在派生表里做，只用写成代码的规则，每条被纠正的行都带标记：`adj_factors` 把拆股记在收盘价显示它的那一天（`split_redated`），收盘价、成交量和 8-K 第 5.03 项一致时补上来源漏记的反向拆股（`split_inferred`；没有 8-K 只标 `suspected_unrecorded_split`）；`returns` 把次日即回到原价的坏价两天收益置空（`suspected_bad_print`），并标出名称变更前后的跳变（`suspected_reverse_merger`）。来源表从不改写；`usequity check` 报告每种标记的数量和没有标记解释的十倍收益。
+数据不会被悄悄修正或补造。缺失就是缺失；结构上坏掉的行（没有主键、最高价低于最低价）会被拒收；其他可疑的行照常保存，带上各数据集声明的标记（`cross_source_divergence`、`stale_prev` 等）。纠正只在派生表里做，只用写成代码的规则，每条被纠正的行都带标记：`adj_factors` 把拆股记在收盘价显示它的那一天（`split_redated`），收盘价、成交量和 8-K 第 5.03 项一致时补上来源漏记的反向拆股（`split_inferred`；没有 8-K 只标 `suspected_unrecorded_split`）；`returns` 把次日即回到原价的坏价两天收益置空（`suspected_bad_print`），并标出名称变更前后的跳变（`suspected_reverse_merger`）。来源表从不改写；`useq check` 报告每种标记的数量和没有标记解释的十倍收益。
 
 ## 配置
 
-设置分三处，互不混放：仓库里只有代码；湖目录里的 `lake.toml` 说这个湖抓什么（关掉某个来源、空出某个角色、列出自选清单、让 SEC 只跟这份清单）；密钥只在环境变量或凭证文件里。`usequity config` 打印它们各在哪里。
+设置分三处，互不混放：仓库里只有代码；湖目录里的 `lake.toml` 说这个湖抓什么（关掉某个来源、空出某个角色、列出自选清单、让 SEC 只跟这份清单）；密钥只在环境变量或凭证文件里。`useq config` 打印它们各在哪里。
 
-每次成功的 `sync` 都会让不再需要的快照过期：每个数据集保留最近 7 天内当过当前版本的最新 5 个修订。`usequity clean` 手动做同样的事（`--dry-run` 只看不删）。更早的快照就读不到了。升级后 `usequity upgrade` 列出湖欠的格式迁移，`--apply` 先备份目录库再执行。
+每次成功的 `sync` 都会让不再需要的快照过期：每个数据集保留最近 7 天内当过当前版本的最新 5 个修订。`useq clean` 手动做同样的事（`--dry-run` 只看不删）。更早的快照就读不到了。升级后 `useq upgrade` 列出湖欠的格式迁移，`--apply` 先备份目录库再执行。
 
 ## 插件
 
@@ -171,6 +172,7 @@ sh scripts/check.sh
 ```
 
 本地和 CI（Linux、macOS、Windows）跑同一套离线检查：锁文件、Ruff、临时湖上的命令行流程和测试。不需要任何供应商密钥：解析器用按供应商字段形状写、数字是编的样本来测试。
+变更记在 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可
 

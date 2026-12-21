@@ -1,4 +1,4 @@
-"""What usequity promises its users: every `usequity` command and option, and the package's names.
+"""What usequity promises its users: every `useq` command and option, and the package's names.
 
 Removing or renaming any of it breaks someone's scripts, so it is a deliberate
 change: regenerate the snapshot and say so in the release notes.
@@ -19,7 +19,7 @@ MODULES = ("usequity",)
 def current() -> list[str]:
     from usequity.cli import cli
 
-    return public_surface(cli, "usequity", MODULES)
+    return public_surface(cli, "useq", MODULES)
 
 
 def test_the_public_surface_matches_its_snapshot():

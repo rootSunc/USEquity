@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import time, timedelta
 
 from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
@@ -32,6 +32,7 @@ SPEC = DatasetSpec(
     sort=("tenor", "rate_date"),
     # Refreshed whole for the current year once a day has passed since the last.
     coverage=Coverage("day", by="write", lag=timedelta(days=1)),
+    ready_at=time(6, 30),
     rules=(
         Rule("months_positive", "months > 0"),
         Rule("rate_plausible", "rate IS NULL OR rate BETWEEN -5 AND 25"),

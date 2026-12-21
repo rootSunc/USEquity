@@ -55,7 +55,7 @@ def bars(
 ) -> pl.DataFrame:
     """Daily bars of *symbols* from the lake, plus the live session's when *include_now*."""
     if client.root is None:
-        raise ValueError("bars() reads the lake's daily bars; no lake was found (`usequity init`)")
+        raise ValueError("bars() reads the lake's daily bars; no lake was found (`useq init`)")
     from usequity import open_lake
 
     queries = [symbols] if isinstance(symbols, str) else list(symbols)

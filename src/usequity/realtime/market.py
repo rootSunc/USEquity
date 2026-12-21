@@ -226,7 +226,7 @@ class USMarket:
         listing = self.directory()
         if listing is None:
             raise RealtimeUnavailable(
-                f"no listing to take the {key!r} board from: a lake (`usequity sync`) has one"
+                f"no listing to take the {key!r} board from: a lake (`useq sync`) has one"
             )
         return listing.filter(BOARDS[key]).sort("symbol")["symbol"].to_list()
 

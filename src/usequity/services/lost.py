@@ -137,7 +137,7 @@ def mark_lost(
         schema_overrides={"asked_at": pl.Datetime("us", "UTC")},
     )
     with lake_lock(lake.root), lake.catalog(read_only=False) as catalog:
-        snapshot = cov.record(catalog, rows, message=f"usequity {action} {dataset}")
+        snapshot = cov.record(catalog, rows, message=f"useq {action} {dataset}")
     return LostCells(action, dataset, start, end, reason, states, cells, run, snapshot)
 
 

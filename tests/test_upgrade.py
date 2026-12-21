@@ -1,4 +1,4 @@
-"""An engine format change waits for ``usequity upgrade --apply``, which keeps the lake as it was."""
+"""An engine format change waits for ``useq upgrade --apply``, which keeps the lake as it was."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def lean(tmp_path):
 
 def test_a_write_points_to_the_upgrade_and_the_upgrade_lets_it_go_on(lean, capsys):
     lake = USLake(lean, REGISTRY)
-    with pytest.raises(LakeMigrationRequired, match="usequity upgrade --apply"):
+    with pytest.raises(LakeMigrationRequired, match="useq upgrade --apply"):
         with lake.write() as write:
             write.put("trading_calendar", _calendar())
             write.commit()

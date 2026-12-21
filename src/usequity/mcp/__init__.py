@@ -1,4 +1,4 @@
-"""``usequity mcp``: the lake as read-only tools for an AI agent, over stdio.
+"""``useq mcp``: the lake as read-only tools for an AI agent, over stdio.
 
 The descriptions are what an agent reads before any data, so the two rules
 that give confident wrong answers when missed (prices are unadjusted unless
@@ -34,7 +34,7 @@ _DESCRIPTIONS = {
     "describe_lake": (
         "START HERE. What this lake holds (every dataset, its rows and first and last day), "
         "the rules that make an answer correct (adjustment, tickers versus securities, "
-        "point-in-time), the last `usequity check` verdict, and the universe names. Use the "
+        "point-in-time), the last `useq check` verdict, and the universe names. Use the "
         "coverage to tell 'this lake has no such data' from 'this did not happen'. Then: "
         "resolve_symbol for names, query_bars for prices, query_fundamentals for financials, "
         "query_dataset for everything else, run_sql to aggregate."
@@ -70,7 +70,10 @@ _DESCRIPTIONS = {
         "query_bars does: daily_bars_hfq, daily_bars_qfq and daily_bars_total_return("
         "start_date, end_date, symbols := ['AAPL']); use them rather than joining adj_factors "
         "yourself. The views hold stored rows: no point-in-time cut, so filter SEC tables on "
-        "accepted_at yourself. Single SELECT only."
+        "accepted_at yourself, or read `{dataset}_as_of(as_of)` for a dataset that "
+        "declares when its rows became known. Membership is "
+        "`members(universe, start_date, end_date)` or `{universe}_members`, "
+        "with universe listed_common, listed_etf, liquid or market_cap. Single SELECT only."
     ),
     "get_quote": (
         "CURRENT prices, fetched from Alpaca now and not stored: what no lake holds. Tickers "

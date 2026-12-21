@@ -1,8 +1,8 @@
-"""`usequity serve`: the core's read-only console, with what this market adds.
+"""`useq serve`: the core's read-only console, with what this market adds.
 
 The datasets are grouped as the update builds them; coverage is the same plan
-`usequity status` reports; the check report is the last whole-lake
-`usequity check`; runs come from the lake's run table.
+`useq status` reports; the check report is the last whole-lake
+`useq check`; runs come from the lake's run table.
 """
 
 from __future__ import annotations
@@ -55,15 +55,18 @@ SINCE = date(2016, 1, 1)
 
 
 def report(root: Path) -> Report | None:
-    """The last whole-lake `usequity check`, as the console shows it."""
+    """The last whole-lake `useq check`, as the console shows it."""
     body = verify.saved(root)
     if body is None:
         return None
     return Report(
-        checks=[Check(c["name"], c["state"], c["detail"]) for c in body["checks"]],
+        checks=[
+            Check(item.name, item.state, item.detail)
+            for item in (verify.as_check(finding) for finding in body["findings"])
+        ],
         at=datetime.fromisoformat(body["at"]),
         snapshot=body.get("snapshot"),
-        command="usequity check",
+        command="useq check",
     )
 
 

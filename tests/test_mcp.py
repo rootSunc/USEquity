@@ -1,4 +1,4 @@
-"""`usequity mcp`: the protocol, and the tools over a small lake."""
+"""`useq mcp`: the protocol, and the tools over a small lake."""
 
 from __future__ import annotations
 

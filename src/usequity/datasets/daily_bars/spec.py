@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, time
 
 from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
@@ -57,6 +57,9 @@ SPEC = DatasetSpec(
     prices=("open", "high", "low", "close", "last", "vwap"),
     # Owed for every session from the first one the source serves.
     coverage=Coverage("session", start=date(2016, 1, 4)),
+    # Initial value: the daily sync already runs at 06:30 New York. The planner
+    # does not wait on this clock yet, so evening catch-up is unchanged.
+    ready_at=time(6, 30),
     rules=(
         Rule("high_is_highest", "high >= low AND high >= open AND high >= last"),
         Rule("low_is_lowest", "low <= open AND low <= last"),

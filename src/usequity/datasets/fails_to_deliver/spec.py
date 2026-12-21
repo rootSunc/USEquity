@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 
 from equitylake_core.coverage import Coverage
 from equitylake_core.spec import DatasetSpec, Rule
@@ -40,4 +40,5 @@ SPEC = DatasetSpec(
     available="published",
     # Settlement holidays (Columbus Day, Veterans Day) are equity sessions with no FTD file.
     coverage=Coverage("month", start=date(2016, 1, 1), lag=timedelta(days=31)),
+    ready_at=time(6, 30),
 )

@@ -13,12 +13,12 @@ Rows of other sessions keep their flags. The table is replaced in one
 snapshot, and only if something changed. Before it is, every stored row the
 replacement drops or changes is written as it was to
 ``repairs/removed/<dataset>/<run>.parquet`` (``REMOVED``), so a repair can be
-undone after retention has expired the snapshots that held them.
+undone after retention has expired the snapshots that held them. The
+revision records how many rows were kept and where.
 """
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -27,12 +27,15 @@ import polars as pl
 from equitylake_core.lake import Commit, Lake
 from equitylake_core.lock import lake_lock
 from equitylake_core.raw import RawArchive
+from equitylake_core.repairs import REMOVED, keep_removed
 
 from usequity.datasets.daily_bars import coverage
 from usequity.datasets.daily_bars.massive import parse_grouped
 from usequity.datasets.daily_bars.source import DIVERGENCE, flags_against
 from usequity.sources import alpaca, massive
 from usequity.symbols import plain
+
+__all__ = ["REMOVED", "Repair", "daily_bars", "keep_removed"]
 
 
 @dataclass
@@ -47,28 +50,6 @@ class Repair:
     #: Where the rows the repair dropped or changed were kept, and how many.
     kept: Path | None = None
     kept_rows: int = 0
-
-
-#: Under the lake: the rows a repair took out, as they were, by dataset.
-REMOVED = Path("repairs") / "removed"
-
-
-def keep_removed(root: Path, dataset: str, run: str, before, after) -> tuple[Path | None, int]:
-    """Write the rows of *before* that *after* no longer holds unchanged; ``(path, rows)``."""
-    columns = list(before.columns)
-    row = pl.struct(columns).hash().alias("_row")
-    gone = before.with_columns(row).join(
-        after.select(columns).with_columns(row).select("_row"), on="_row", how="anti"
-    )
-    if gone.is_empty():
-        return None, 0
-    folder = Path(root) / REMOVED / dataset
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{run}.parquet"
-    temp = path.with_suffix(".tmp")
-    gone.drop("_row").write_parquet(temp)
-    os.replace(temp, path)
-    return path, gone.height
 
 
 def daily_bars(lake: Lake, *, coverage_only: bool = False) -> Repair:
@@ -146,7 +127,7 @@ def _repair(lake: Lake, coverage_only: bool) -> Repair:
         if not coverage_only and (
             found.removed or not kept["flags"].equals(bars["flags"], null_equal=True)
         ):
-            found.kept, found.kept_rows = keep_removed(lake.root, "daily_bars", run, bars, kept)
+            found.kept, found.kept_rows = write.keep_removed("daily_bars", bars, kept)
             write.replace("daily_bars", kept)
         for day, missing in changes.items():
             coverage.record(write, day, prior.get(day), missing)

@@ -1,78 +1,78 @@
-usequity
-usequity --root
-usequity --version
-usequity check
-usequity check --dataset
-usequity check --snapshot
-usequity clean
-usequity clean --dry-run
-usequity clean --keep
-usequity clean --keep-days
-usequity config
-usequity doctor
-usequity init
-usequity load
-usequity load --adjust
-usequity load --as-of
-usequity load --columns
-usequity load --end
-usequity load --out
-usequity load --snapshot
-usequity load --start
-usequity load --symbols
-usequity load <dataset>
-usequity mark-lost
-usequity mark-lost --apply
-usequity mark-lost --end
-usequity mark-lost --reason
-usequity mark-lost --start
-usequity mark-lost --withdraw
-usequity mark-lost <dataset>
-usequity mcp
-usequity query
-usequity query --out
-usequity query --snapshot
-usequity query <sql>
-usequity quote
-usequity quote --asc
-usequity quote --board
-usequity quote --format
-usequity quote --intraday
-usequity quote --sort
-usequity quote --source
-usequity quote --top
-usequity quote --watch
-usequity quote <symbols>
-usequity repair
-usequity repair --coverage-only
-usequity repair --detach
-usequity schedule
-usequity schedule --at
-usequity schedule <action>
-usequity sec
-usequity sec export
-usequity sec export <target>
-usequity sec import
-usequity sec import <source>
-usequity serve
-usequity serve --host
-usequity serve --open
-usequity serve --port
-usequity sources
-usequity status
-usequity sync
-usequity sync --actions
-usequity sync --detach
-usequity sync --end
-usequity sync --identity
-usequity sync --official-closes
-usequity sync --replace
-usequity sync --sec-fill
-usequity sync --since
-usequity sync --start
-usequity sync --uncovered
-usequity upgrade
-usequity upgrade --apply
+useq
+useq --root
+useq --version
+useq check
+useq check --dataset
+useq check --snapshot
+useq clean
+useq clean --dry-run
+useq clean --keep
+useq clean --keep-days
+useq config
+useq doctor
+useq init
+useq load
+useq load --adjust
+useq load --as-of
+useq load --columns
+useq load --end
+useq load --out
+useq load --snapshot
+useq load --start
+useq load --symbols
+useq load <dataset>
+useq mark-lost
+useq mark-lost --apply
+useq mark-lost --end
+useq mark-lost --reason
+useq mark-lost --start
+useq mark-lost --withdraw
+useq mark-lost <dataset>
+useq mcp
+useq query
+useq query --out
+useq query --snapshot
+useq query <sql>
+useq quote
+useq quote --asc
+useq quote --board
+useq quote --format
+useq quote --intraday
+useq quote --sort
+useq quote --source
+useq quote --top
+useq quote --watch
+useq quote <symbols>
+useq repair
+useq repair --coverage-only
+useq repair --detach
+useq schedule
+useq schedule --at
+useq schedule <action>
+useq sec
+useq sec export
+useq sec export <target>
+useq sec import
+useq sec import <source>
+useq serve
+useq serve --host
+useq serve --open
+useq serve --port
+useq sources
+useq status
+useq sync
+useq sync --actions
+useq sync --detach
+useq sync --end
+useq sync --identity
+useq sync --official-closes
+useq sync --replace
+useq sync --sec-fill
+useq sync --since
+useq sync --start
+useq sync --uncovered
+useq upgrade
+useq upgrade --apply
 usequity.DEFAULT_ROOT
 usequity.REGISTRY
 usequity.ROOT_ENV

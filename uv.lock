@@ -15,6 +15,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "openbb-usequity",
     "usequity",
     "usequity-yahoo",
 ]
@@ -101,13 +102,17 @@ wheels = [
 
 [[package]]
 name = "equitylake-core"
-version = "0.2.0"
-source = { editable = "../CNEquity/src/equitylake_core" }
+version = "0.3.4"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "duckdb" },
     { name = "polars" },
     { name = "pyarrow" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/00/15/1d1835821970d17208c065515eee1dbcc05329f0fd69e5585c2c6ec36318/equitylake_core-0.3.4.tar.gz", hash = "sha256:692a8e0d7f52045d66d52034e058aa8aadd30539503aa48eb75443d4c97c1203", size = 311246, upload-time = "2026-12-21T13:08:20.005Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c3/a1/7d5ee1be0244dc6e909003a920865ef11c1c6119c09992b18e157bf78d6c/equitylake_core-0.3.4-py3-none-any.whl", hash = "sha256:8da7e4d8f74ae4ba86c5682da1cb519088855cdf319871f2bdc746d83216b042", size = 263894, upload-time = "2026-12-21T13:08:18.553Z" },
 ]
 
 [package.optional-dependencies]
@@ -115,17 +120,6 @@ serve = [
     { name = "fastapi" },
     { name = "uvicorn" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "click", specifier = ">=8.1" },
-    { name = "duckdb", specifier = ">=2.0" },
-    { name = "fastapi", marker = "extra == 'serve'", specifier = ">=0.110" },
-    { name = "polars", specifier = ">=1.32" },
-    { name = "pyarrow", specifier = ">=15.0" },
-    { name = "uvicorn", marker = "extra == 'serve'", specifier = ">=0.27" },
-]
-provides-extras = ["serve"]
 
 [[package]]
 name = "exchange-calendars"
@@ -391,6 +385,17 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/98/94/6482ddfa3d312490cb9358f375bf2ad56427dbea8769187158e94d653753/numpy-2.5.4-cp315-cp315t-win_amd64.whl", hash = "sha256:38f47be9f74ab870d2633b5456ae519c43758a8d1fd05342f0ce4ecc034396ee", size = 12890095, upload-time = "2026-10-10T20:05:21.875Z" },
     { url = "https://files.pythonhosted.org/packages/48/7f/c2d1b436b6e7cfebac140c2579a298344b85f2991a2ce5c3615cefb29400/numpy-2.5.4-cp315-cp315t-win_arm64.whl", hash = "sha256:7a14a461d9340f1b46b8648578aed9cdb8b3b018a8fac6c1dde2c9192a01a87f", size = 10883718, upload-time = "2026-10-10T20:05:28.547Z" },
 ]
+
+[[package]]
+name = "openbb-usequity"
+version = "0.1.0"
+source = { editable = "plugins/openbb" }
+dependencies = [
+    { name = "usequity" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "usequity", editable = "." }]
 
 [[package]]
 name = "opentelemetry-api"
@@ -868,6 +873,7 @@ dependencies = [
 dev = [
     { name = "exchange-calendars" },
     { name = "httpx" },
+    { name = "openbb-usequity" },
     { name = "pytest" },
     { name = "ruff" },
     { name = "usequity-yahoo" },
@@ -877,7 +883,7 @@ dev = [
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "duckdb", specifier = ">=2.0" },
-    { name = "equitylake-core", extras = ["serve"], editable = "../CNEquity/src/equitylake_core" },
+    { name = "equitylake-core", extras = ["serve"], specifier = "==0.3.4" },
     { name = "polars", specifier = ">=1.32" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
@@ -886,6 +892,7 @@ requires-dist = [
 dev = [
     { name = "exchange-calendars", specifier = ">=4.5" },
     { name = "httpx", specifier = ">=0.27" },
+    { name = "openbb-usequity", editable = "plugins/openbb" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.15,<0.16" },
     { name = "usequity-yahoo", editable = "plugins/yahoo" },
@@ -903,7 +910,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "equitylake-core", editable = "../CNEquity/src/equitylake_core" },
+    { name = "equitylake-core", specifier = "==0.3.4" },
     { name = "polars", specifier = ">=1.32" },
     { name = "usequity", editable = "." },
 ]

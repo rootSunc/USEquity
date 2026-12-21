@@ -18,7 +18,7 @@ afterthought.
 - **Point in time:** SEC data is read as of a date or an exact EDGAR acceptance time;
   universes use only what was known on each day.
 - **Reproducible:** every write is a snapshot; read any kept snapshot again, and check the lake
-  with `usequity check`.
+  with `useq check`.
 - **Built on [EquityLake Core](https://pypi.org/project/equitylake-core/)**, the engine
   [CNEquity](https://github.com/rootSunc/CNEquity) uses for China A-shares.
 
@@ -55,10 +55,11 @@ Python 3.11 or later and [uv](https://docs.astral.sh/uv/). From a clone of this 
 
 ```sh
 uv sync --locked
-uv run usequity doctor
+uv run useq doctor
 ```
 
 `doctor` checks the install, the settings, the lake and the scheduled job, one line each.
+The same commands also run as `usequity`, the old name.
 
 ## Sources and keys
 
@@ -73,10 +74,10 @@ uv run usequity doctor
 With only `SEC_USER_AGENT` you get the whole SEC side and the Treasury rates. Prices need the free Alpaca and
 Massive keys. Copy `configs/credentials.example.toml` to `~/.config/usequity/credentials.toml`,
 `chmod 600` it and fill it in, or set the environment variables it names (they win).
-`usequity sources` shows which source fills which role and what is missing without one.
+`useq sources` shows which source fills which role and what is missing without one.
 
 A table comes from one source: adding a key that changes a table's source makes `sync` say
-so, and `usequity sync --start 2016-01-01 --replace` swaps the whole table in one snapshot.
+so, and `useq sync --start 2016-01-01 --replace` swaps the whole table in one snapshot.
 
 ## First bars, no lake
 
@@ -94,12 +95,12 @@ history by today's ticker. Build a lake for survivorship-free research.
 ## Use
 
 ```sh
-uv run usequity init                 # an empty lake in ~/usequity (or --root, or $USEQUITY_ROOT)
-uv run usequity sync                 # bring every dataset up to date
-uv run usequity sync --start 2016-01-01       # daily bars since 2016, a month at a time
-uv run usequity sync --official-closes --start 2016-01-04
-uv run usequity status               # what each dataset holds and what it still owes
-uv run usequity schedule install     # run sync every day at 06:30 New York time
+uv run useq init                 # an empty lake in ~/usequity (or --root, or $USEQUITY_ROOT)
+uv run useq sync                 # bring every dataset up to date
+uv run useq sync --start 2016-01-01       # daily bars since 2016, a month at a time
+uv run useq sync --official-closes --start 2016-01-04
+uv run useq status               # what each dataset holds and what it still owes
+uv run useq schedule install     # run sync every day at 06:30 New York time
 ```
 
 The first `sync` with SEC configured downloads SEC's two nightly bulk files (about 3 GB,
@@ -112,16 +113,16 @@ it waits for, instead of failing. `--detach` hands `sync` or `repair` to a backg
 returns at once; the scheduled sync runs the same way, and `status` lists what is queued and
 running.
 
-When a source can no longer serve some days (it dropped them for good), `usequity mark-lost
+When a source can no longer serve some days (it dropped them for good), `useq mark-lost
 <dataset> --start … --end … --reason "…" --apply` records that, so they are not asked for again
 and `status` shows why; rows that arrive later still count. `--withdraw` undoes it.
 
 `update`, `backfill` and `verify` are now `sync`, `sync --start` and `check`; the old names still
 work, with a note, until the next release.
 
-A prebuilt copy of the SEC datasets skips that first fill: `usequity sec import <folder or URL>`
+A prebuilt copy of the SEC datasets skips that first fill: `useq sec import <folder or URL>`
 loads one into a new lake in a few minutes, checking every file's SHA-256, and `sync` goes on
-from the copy's last day. `usequity sec export <folder>` makes one from a lake, with a manifest
+from the copy's last day. `useq sec export <folder>` makes one from a lake, with a manifest
 and a dataset card ready to upload to Hugging Face. A copy holds SEC data only and is refused
 once it is more than 30 days old.
 
@@ -136,6 +137,7 @@ lake.load("fundamentals", symbols=["AAPL"], as_of="2024-03-01")
 lake.load("fundamentals", symbols=["AAPL"], as_of="2024-05-02T16:00:00-04:00")
 lake.load("returns", start="2024-01-01", universe="market_cap")
 lake.load("daily_bars", snapshot=917)   # the lake as it was at a kept snapshot
+lake.scan("daily_bars", symbols=["AAPL"], start="2020-01-01").collect()  # same rows as load
 ```
 
 - `symbols=["META"]` names a security: its rows from when it traded as FB are included, those
@@ -152,8 +154,8 @@ lake.load("daily_bars", snapshot=917)   # the lake as it was at a kept snapshot
 The same reads from the shell write a table, or a `.parquet` or `.csv` file:
 
 ```sh
-uv run usequity load daily_bars --symbols AAPL --start 2026-01-01 --adjust qfq
-uv run usequity query "SELECT symbol, count(*) FROM daily_bars GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+uv run useq load daily_bars --symbols AAPL --start 2026-01-01 --adjust qfq
+uv run useq query "SELECT symbol, count(*) FROM daily_bars GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
 ```
 
 `query` runs read-only DuckDB SQL; each dataset is a view of its stored rows at one snapshot.
@@ -161,24 +163,26 @@ Adjusted bars are table macros that return what `load` does:
 `daily_bars_hfq`, `daily_bars_qfq` and `daily_bars_total_return(start_date, end_date,
 symbols := ['AAPL'])`, for example
 `SELECT * FROM daily_bars_qfq('2026-01-01', NULL, symbols := ['AAPL'])`.
+Membership is `members('listed_common', start_date, end_date)` (also `listed_etf`,
+`liquid`, `market_cap`), returning `entity`, `first` and `last`.
 
-`usequity mcp` serves the lake to an AI agent (Claude, Cursor and other MCP clients) over stdio,
+`useq mcp` serves the lake to an AI agent (Claude, Cursor and other MCP clients) over stdio,
 as six read-only tools: `describe_lake`, `resolve_symbol`, `query_bars`, `query_fundamentals`,
 `query_dataset` and `run_sql`. They need no network, and the SQL can read the lake's data files
 and nothing else on the machine. Three more, `get_quote`, `get_market_snapshot` and
 `get_intraday`, ask Alpaca for current prices (below). A client's configuration names the command:
 
 ```json
-{"mcpServers": {"usequity": {"command": "uv", "args": ["run", "usequity", "mcp"]}}}
+{"mcpServers": {"usequity": {"command": "uv", "args": ["run", "useq", "mcp"]}}}
 ```
 
 ### Quotes
 
 ```bash
-uv run usequity quote AAPL brk-b "Microsoft Corp"
-uv run usequity quote --board nasdaq --sort pct_change --top 20
-uv run usequity quote AAPL MSFT --watch 5
-uv run usequity quote SPY --intraday
+uv run useq quote AAPL brk-b "Microsoft Corp"
+uv run useq quote --board nasdaq --sort pct_change --top 20
+uv run useq quote AAPL MSFT --watch 5
+uv run useq quote SPY --intraday
 ```
 
 ```python
@@ -210,7 +214,7 @@ splits and 40 dividends among them, except volumes up to 1.3% apart and one clos
 
 ### Check
 
-`usequity check` checks the stored rows at one snapshot: keys stored once, every dataset's
+`useq check` checks the stored rows at one snapshot: keys stored once, every dataset's
 rules, a digest of each table that does not depend on row order (two lakes with the same
 digest hold the same rows), the invariants between datasets (one return per bar, at most one
 delisting and one delisting return per security, every `security_id` known), and coverage.
@@ -224,7 +228,7 @@ a split on the session the closes show it (`split_redated`) and infers a reverse
 source records when the closes, volume and an 8-K item 5.03 agree (`split_inferred`; without
 the 8-K only `suspected_unrecorded_split`); `returns` leaves empty the two returns of a print the
 next bar takes back (`suspected_bad_print`) and marks a jump beside a change of name
-(`suspected_reverse_merger`). Source tables are never rewritten, and `usequity check` counts
+(`suspected_reverse_merger`). Source tables are never rewritten, and `useq check` counts
 each flag and the tenfold returns no flag explains.
 
 ## Configuration
@@ -232,11 +236,11 @@ each flag and the tenfold returns no flag explains.
 Settings live in three places that never mix: the repository holds code; the lake's own
 `lake.toml` says what this lake fetches (turn a source off, leave a role empty, list a
 watchlist, limit SEC to it); credentials live only in the environment or the credentials file.
-`usequity config` prints where each is.
+`useq config` prints where each is.
 
 Each successful `sync` expires the snapshots no longer needed: every dataset keeps its five
-newest revisions that were current in the last seven days. `usequity clean` does the same by
-hand (`--dry-run` to look first). A snapshot older than that can no longer be read. `usequity upgrade` lists the
+newest revisions that were current in the last seven days. `useq clean` does the same by
+hand (`--dry-run` to look first). A snapshot older than that can no longer be read. `useq upgrade` lists the
 format migrations a lake owes after an upgrade; `--apply` backs the catalog up and runs them.
 
 ## Plugins
@@ -261,6 +265,7 @@ sh scripts/check.sh
 The same offline checks run locally and in CI on Linux, macOS and Windows: the lock file,
 Ruff, a command-line run on a temporary lake, and the tests. No vendor key is needed: parsers
 are tested against saved bodies with the vendors' field shapes and invented numbers.
+Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

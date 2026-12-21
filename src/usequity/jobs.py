@@ -190,7 +190,7 @@ def submit(
     env: dict[str, str] | None = None,
     job_id: str | None = None,
 ) -> Job:
-    """Queue `usequity <argv>` for the executor, start one if needed, and return the job.
+    """Queue `useq <argv>` for the executor, start one if needed, and return the job.
 
     *log* receives the worker's output; *env* is the environment it runs with
     (default: the executor's).
@@ -223,11 +223,11 @@ def direct() -> bool:
 
 def _waiting(job: Job, ahead: list[Job], held: bool) -> None:
     if held:
-        print("usequity: waiting for lake maintenance to finish", file=sys.stderr, flush=True)
+        print("useq: waiting for lake maintenance to finish", file=sys.stderr, flush=True)
     for other in ahead:
         command = " ".join(other.payload.get("argv") or [other.kind])
         print(
-            f"usequity: waiting for `usequity {command}` ({other.state.value}, "
+            f"useq: waiting for `useq {command}` ({other.state.value}, "
             f"from {other.requested_by or 'unknown'}, job {other.job_id[:8]})",
             file=sys.stderr,
             flush=True,
@@ -236,7 +236,7 @@ def _waiting(job: Job, ahead: list[Job], held: bool) -> None:
 
 @contextlib.contextmanager
 def turn(root: Path, argv: Sequence[str], *, priority: int) -> Iterator[None]:
-    """Run the body as `usequity <argv>`'s job in the lake's queue, once it is its turn.
+    """Run the body as `useq <argv>`'s job in the lake's queue, once it is its turn.
 
     Directly (no queue) inside a job and when :data:`DIRECT_ENV` is set. The
     body's exit code is reported by :func:`finish`.
@@ -278,7 +278,7 @@ def finish(root: Path, code: int) -> int:
 
 
 def detach(root: Path, argv: Sequence[str], *, priority: int) -> int:
-    """Hand `usequity <argv>` to the lake's executor and return at once."""
+    """Hand `useq <argv>` to the lake's executor and return at once."""
     root = Path(root)
     job_id = secrets.token_hex(16)
     log = root / "logs" / "jobs" / f"{job_id}.log"
@@ -291,9 +291,9 @@ def detach(root: Path, argv: Sequence[str], *, priority: int) -> int:
         env=dict(os.environ),
         job_id=job_id,
     )
-    print(f"queued `usequity {' '.join(argv)}` as job {job_id[:8]}")
+    print(f"queued `useq {' '.join(argv)}` as job {job_id[:8]}")
     print(f"  output   {log}")
-    print("  `usequity status` lists the queue")
+    print("  `useq status` lists the queue")
     return 0
 
 

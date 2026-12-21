@@ -1,4 +1,4 @@
-"""Running ``usequity sync`` once a day without anyone starting it.
+"""Running ``useq sync`` once a day without anyone starting it.
 
 One timer per lake, from the core (`equitylake_core.app.schedule`): a launchd
 agent on macOS, a Task Scheduler task on Windows, a crontab line on Linux. It
@@ -9,12 +9,12 @@ index) claims the New York day and queues ``sync`` in the lake's job queue
 once, a day the machine slept through runs when it wakes, the time does not
 drift with summer time, and an update never collides with a write already
 running. Output goes to ``logs/update.log`` in the lake; each run also lands in
-the run table, ``logs/runs.sqlite`` (see ``usequity status``).
+the run table, ``logs/runs.sqlite`` (see ``useq status``).
 
 Run from a checkout (an editable install), ``install`` first installs the
 checkout's current commit as a uv tool, with the versions its ``uv.lock``
 pins, and schedules that: edits made afterwards, committed or not, do not
-reach the daily run until ``usequity schedule install`` runs again.
+reach the daily run until ``useq schedule install`` runs again.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ def command(root: Path, at: time, executable: str) -> list[str]:
     return [executable, "--root", str(root), "schedule", "tick", "--at", f"{at:%H:%M}"]
 
 
-def timer(root: Path, at: time = DEFAULT_AT, executable: str = "usequity") -> Timer:
+def timer(root: Path, at: time = DEFAULT_AT, executable: str = "useq") -> Timer:
     """The lake's timer; *at* and *executable* only matter for installing it."""
     root = root.resolve()
     return Timer(
@@ -83,7 +83,7 @@ def installed(root: Path) -> Timer | None:
 
 def pinned() -> Pinned:
     """The command to schedule: this one, or from a checkout a fixed install of its commit."""
-    return pin("usequity", "usequity", unpinned=("equitylake-core",))
+    return pin("usequity", "useq", unpinned=("equitylake-core",))
 
 
 def due(at: time, now: datetime | None = None) -> date | None:

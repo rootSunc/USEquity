@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
-    "equitylake-core==0.1.0",
+    "equitylake-core==0.3.4",
     "polars>=1.32",
     "usequity==0.2.0",
 ]

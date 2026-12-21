@@ -2,7 +2,7 @@
 
 Research notes for each dataset: what a row means, when it could be known, and
 the gaps that follow from the sources. Column lists live in each dataset's
-`description` (`open_lake().registry["returns"].description`). `usequity check`
+`description` (`open_lake().registry["returns"].description`). `useq check`
 reports the measured gaps of the lake in front of you.
 
 Prices, identity and the trading calendar start in 2016 unless a note says
@@ -136,7 +136,7 @@ newswire by minutes or hours.
 Cover-page share counts, tied to a listed security when the cover, the
 class map or a sole listed common stock identifies it. Untied rows are kept
 and flagged. Counts are as reported; a later split is not applied.
-`usequity check` reports the share of counts that tied.
+`useq check` reports the share of counts that tied.
 
 ### `insider_transactions`, `insider_owners`, `insider_footnotes`
 
@@ -148,13 +148,13 @@ stored; which field cites a footnote is on the filing.
 
 A line is known as of `filings.accepted_at`. Quarterly rows whose issuer the
 lake does not follow have no `filings` row, so a point-in-time read never
-sees them. `usequity check` reports that count, the unread 2003–05 XML, and
+sees them. `useq check` reports that count, the unread 2003–05 XML, and
 the XML still owed since 2006.
 
 ### `institutional_holdings`, `institutional_reports`
 
 Form 13F from 2013-04, by CUSIP as filed. Values are in dollars after the
 unit check (`value_unit`). Join to securities through `security_cusips`.
-`usequity check` reports the share of 13F value that joins, and the latest
+`useq check` reports the share of 13F value that joins, and the latest
 filing stored: the daily update reads a slice of packages, so a new lake
 fills 13F over several runs. Known from the end of the filing day.

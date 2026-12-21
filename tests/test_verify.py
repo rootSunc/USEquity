@@ -1,4 +1,4 @@
-"""`usequity query` and `usequity check`: SQL views at one snapshot, and the checks over them."""
+"""`useq query` and `useq check`: SQL views at one snapshot, and the checks over them."""
 
 from __future__ import annotations
 
@@ -69,6 +69,9 @@ def test_views_read_one_snapshot_and_refuse_writes(lake):
 def test_a_clean_lake_passes_and_digests_do_not_depend_on_order(lake, tmp_path):
     found = verify(lake)
     assert found.failed == []
+    assert found.findings and all(
+        {"dataset", "check", "severity", "message"} <= set(item) for item in found.findings
+    )
     rows = {table.dataset: table.rows for table in found.tables}
     assert rows["daily_bars"] == 2 and rows["returns"] == 2
 

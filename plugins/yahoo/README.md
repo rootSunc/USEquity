@@ -22,6 +22,6 @@ enabled = true
 symbols = ["AAPL", "MSFT", "BRK.B"]
 ```
 
-With no Alpaca key, `usequity sync` fills `daily_bars` from Yahoo; with no Massive
+With no Alpaca key, `useq sync` fills `daily_bars` from Yahoo; with no Massive
 key, it also fills `corporate_actions`. A lake already filled from another source
-switches with `usequity sync --start 2016-01-01 --replace`.
+switches with `useq sync --start 2016-01-01 --replace`.
