@@ -52,6 +52,12 @@ RANKS: dict[str, int] = {
     "usequity.cli": 50,
     # What a read was made from: snapshot, input revisions, rule versions, code.
     "usequity.receipt": 50,
+    # A research snapshot: datasets frozen with the receipts that cite them.
+    "usequity.research": 50,
+    # A small invented lake the examples can run on.
+    "usequity.sample": 50,
+    # Dataset contracts generated from each spec.py, with a schema version.
+    "usequity.contracts": 50,
     # The lake's job queue: the executor, its workers, terminal commands' turns.
     "usequity.jobs": 50,
     # `useq serve`: the core's read-only console with this market's groups and reports.

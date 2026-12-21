@@ -22,6 +22,14 @@ def root(tmp_path):
     return target
 
 
+def test_backfill_without_identity_does_not_report_success(root, monkeypatch, capsys):
+    monkeypatch.setenv("APCA_API_KEY_ID", "x")
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "y")
+    code = main(["--root", str(root), "sync", "--start", "2024-01-02", "--end", "2024-01-03"])
+    assert code == 2
+    assert "security identity is empty" in capsys.readouterr().out
+
+
 def test_init_update_status_load(root, capsys, tmp_path):
     assert main(["--root", str(root), "update"]) == 0
     assert "trading_calendar:" in capsys.readouterr().out

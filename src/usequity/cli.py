@@ -28,6 +28,7 @@ from usequity import (
     lake_root,
     open_lake,
     repair,
+    research,
     retention,
     schedule,
     sec_snapshot,
@@ -659,6 +660,26 @@ def _emit_quotes(frame, receipt, fmt: str, *, intraday: bool = False) -> None:
             click.echo(f"no quote for {symbol}: {reason}", err=True)
 
 
+def _snapshot_create(args: argparse.Namespace) -> int:
+    lake = open_lake(args.root)
+    datasets = list(args.dataset)
+    frozen = research.freeze(
+        lake,
+        args.out,
+        datasets,
+        snapshot=args.snapshot,
+    )
+    print(f"snapshot {frozen.snapshot}: {frozen.path}")
+    return 0
+
+
+def _snapshot_replay(args: argparse.Namespace) -> int:
+    found = research.replay(args.source)
+    for frame, receipt in found:
+        print(f"{receipt.dataset}  snapshot {receipt.snapshot}  {frame.height:,} rows")
+    return 0
+
+
 def _sec_export(args: argparse.Namespace) -> int:
     manifest = sec_snapshot.export(
         open_lake(args.root), Path(args.target), progress=lambda line: print(line, flush=True)
@@ -809,7 +830,7 @@ def _sync_options(command):
         click.option(
             "--replace",
             is_flag=True,
-            help="stage the new source for the window, then publish the replacement together",
+            help="replace the table from the new source, covering every stored session",
         ),
         _detach_option,
         click.pass_context,
@@ -1069,6 +1090,38 @@ def check_command(ctx: click.Context, **options: object) -> int:
 def verify_command(ctx: click.Context, **options: object) -> int:
     _renamed("useq verify", "useq check")
     return _call("_verify", ctx, **options)
+
+
+@cli.group("snapshot", help="freeze datasets and receipts so the same read can be made again")
+def snapshot_group() -> None:
+    pass
+
+
+@snapshot_group.command(
+    "create", help="copy the lake at one snapshot, with a receipt for each dataset"
+)
+@click.option(
+    "--dataset",
+    "dataset",
+    multiple=True,
+    required=True,
+    type=click.Choice(REGISTRY.names()),
+    help="dataset to cite (repeatable)",
+)
+@click.option("--out", required=True, help="folder to write the research snapshot to")
+@click.option("--snapshot", type=int, help="freeze this snapshot (default: the latest)")
+@click.pass_context
+def snapshot_create_command(ctx: click.Context, **options: object) -> int:
+    return _call("_snapshot_create", ctx, **options)
+
+
+@snapshot_group.command(
+    "replay", help="reread a research snapshot; the same receipt must return the same rows"
+)
+@click.argument("source")
+@click.pass_context
+def snapshot_replay_command(ctx: click.Context, **options: object) -> int:
+    return _call("_snapshot_replay", ctx, **options)
 
 
 @cli.group("sec", help="a prebuilt copy of the SEC datasets, instead of SEC's 3 GB first fill")

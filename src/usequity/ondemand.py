@@ -103,6 +103,7 @@ def parse_chart(body: bytes, symbol: str) -> tuple[pl.DataFrame, list[tuple[date
         if quote["close"][i] is None:
             continue
         scale = factor(on)
+        volume = quote["volume"][i]
         rows.append(
             {
                 "trade_date": on,
@@ -115,7 +116,7 @@ def parse_chart(body: bytes, symbol: str) -> tuple[pl.DataFrame, list[tuple[date
                 else None,
                 "low": round(quote["low"][i] * scale, 4) if quote["low"][i] is not None else None,
                 "close": round(quote["close"][i] * scale, 4),
-                "volume": float(round((quote["volume"][i] or 0) / scale)),
+                "volume": None if volume is None else float(round(volume / scale)),
                 "source": "yahoo",
                 "origin": "live",
             }
@@ -211,23 +212,30 @@ def bars(
         )
 
     start_d, end_d = window(start, end)
+    # Yahoo adjusts every bar by splits after it, including splits after *end*.
+    # Asking through today keeps those later events in the answer.
+    fetch_end = max(end_d, date.today())
     parts = []
+    missing = []
     for symbol in names:
         cached = _read_cache(symbol, start_d, end_d)
         if cached is not None and adjust is None:
             parts.append(cached)
             continue
-        body = fetch(symbol, start_d, end_d)
+        body = fetch(symbol, start_d, fetch_end)
         frame, splits = parse_chart(body, symbol)
         if frame.height:
             frame = frame.filter(pl.col("trade_date").is_between(start_d, end_d))
+        if frame.height:
             path = _cache_path(symbol, start_d, end_d)
             path.parent.mkdir(parents=True, exist_ok=True)
             frame.write_parquet(path)
             parts.append(_adjust(frame, splits, adjust) if adjust else frame)
-    if not parts:
+        else:
+            missing.append(symbol)
+    if missing:
         raise BarsUnavailable(
-            f"no daily bars for {names} in {start_d}..{end_d}. "
+            f"no daily bars for {missing} in {start_d}..{end_d}. "
             "Yahoo has no history for a delisted ticker; build a lake for that."
         )
     return pl.concat(parts, how="diagonal_relaxed").sort("symbol", "trade_date")

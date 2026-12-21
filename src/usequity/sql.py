@@ -158,3 +158,16 @@ def query(lake: Lake, sql: str, *, snapshot: int | None = None) -> pl.DataFrame:
     """The result of one read-only statement over the lake's dataset views."""
     with views(lake, snapshot) as found:
         return found.frame(sql)
+
+
+def macro_statements(registry) -> tuple[str, ...]:
+    """The SQL macros a read uses: adjustment, point-in-time, and membership."""
+    from usequity.adjust import SplitAdjustment
+
+    statements: list[str] = []
+    adjustment = SplitAdjustment()
+    for name in registry.names():
+        statements.extend(adjustment.views(name))
+    statements.extend(as_of_macros(registry))
+    statements.extend(members_macros(_UNIVERSES))
+    return tuple(statements)

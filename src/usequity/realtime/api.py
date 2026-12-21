@@ -296,9 +296,26 @@ def bars(
     include_now: bool = False,
     root=None,
 ) -> pl.DataFrame:
-    """The lake's daily bars, with the live session's (see :meth:`Client.bars`)."""
-    return _shared_client(root).bars(
-        symbols, start=start, end=end, adjust=adjust, include_now=include_now
+    """The lake's daily bars, with the live session's (see :meth:`Client.bars`).
+
+    Without *include_now* the read stays in the lake and does not ask Alpaca.
+    """
+    if include_now:
+        return _shared_client(root).bars(
+            symbols, start=start, end=end, adjust=adjust, include_now=True
+        )
+    path = lake_for(root)
+    if path is None:
+        raise ValueError("bars() reads the lake's daily bars; no lake was found (`useq init`)")
+    from usequity import open_lake
+
+    queries = [symbols] if isinstance(symbols, str) else list(symbols)
+    resolved = list(dict.fromkeys(USMarket(path).resolve(queries)))
+    history = open_lake(path).load(
+        "daily_bars", start=start, end=end, adjust=adjust, symbols=resolved
+    )
+    return history.with_columns(origin=pl.lit("lake")).sort(
+        "symbol", "trade_date", maintain_order=True
     )
 
 

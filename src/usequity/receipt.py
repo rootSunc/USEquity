@@ -3,21 +3,24 @@
 A receipt names the snapshot a read pinned, the revision of every dataset it
 read at that snapshot (the dataset itself, and those its identity, adjustment,
 universe or point-in-time rule reads), the rule version of each derived one,
-and the code that read it. Two reads with the same arguments and equal
-receipts (:meth:`Receipt.same_rows`) return the same rows: the snapshot fixes
-the stored rows, the rule versions what was derived from them, and the code
-what ``load`` does on top. A research result that keeps its receipt says
-exactly which lake it came from.
+the macro version of the SQL reads, and the code that read it. Two reads
+with the same arguments and equal receipts (:meth:`Receipt.same_rows`)
+return the same rows: the snapshot fixes the stored rows, the rule versions
+what was derived from them, the macros what SQL returns, and the code what
+``load`` does on top. A research result that keeps its receipt says exactly
+which lake it came from.
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
 from typing import Any
 
 import polars as pl
 
 from usequity import USLake
+from usequity.contracts import macro_version
 from usequity.steps.derivations import DERIVATIONS
 from usequity.universe import LIQUID, MARKET_CAP
 from usequity.versions import running
@@ -37,6 +40,9 @@ class Receipt:
     rules: dict[str, int]
     #: The packages that read it, with the commit they came from.
     code: dict[str, str] = field(default_factory=running)
+    #: Fingerprint of the SQL macros this market generates for adjusted,
+    #: point-in-time and universe reads.
+    macros: str = ""
 
     def same_rows(self, other: Receipt) -> bool:
         """Whether *other* names a read that returns the same rows as this one."""
@@ -69,7 +75,19 @@ def read_inputs(lake: USLake, dataset: str, options: dict[str, Any]) -> list[str
             names += ["security_attributes", "securities", "issuers"]
         if spec.available is not None and options.get("as_of") is not None:
             names.append("filings")
+    if dataset == "fundamentals" and _moment(options.get("as_of")):
+        names.append("financial_facts")
     return list(dict.fromkeys(names))
+
+
+def _moment(value) -> bool:
+    """Whether *value* is an acceptance moment, which rebuilds fundamentals from facts."""
+    if isinstance(value, datetime):
+        return True
+    if isinstance(value, date) or value is None:
+        return False
+    text = str(value)
+    return "T" in text or " " in text
 
 
 def load_with_receipt(lake: USLake, dataset: str, **options: Any) -> tuple[pl.DataFrame, Receipt]:
@@ -93,4 +111,5 @@ def load_with_receipt(lake: USLake, dataset: str, **options: Any) -> tuple[pl.Da
         shown,
         {name: at.get(name) for name in names},
         {name: DERIVATIONS[name].version for name in names if name in DERIVATIONS},
+        macros=macro_version(),
     )

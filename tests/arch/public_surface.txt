@@ -58,6 +58,13 @@ useq serve
 useq serve --host
 useq serve --open
 useq serve --port
+useq snapshot
+useq snapshot create
+useq snapshot create --dataset
+useq snapshot create --out
+useq snapshot create --snapshot
+useq snapshot replay
+useq snapshot replay <source>
 useq sources
 useq status
 useq sync
