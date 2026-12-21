@@ -28,6 +28,7 @@ from equitylake_core.lake import Lake
 from usequity import access, health, replay
 from usequity.datasets.security_events.spec import DELISTING
 from usequity.sql import Views, views
+from usequity.steps import derivations
 
 #: An interval of ``security_attributes`` holding *day* under *symbol*; an
 #: unknown start holds every day before the end.
@@ -444,6 +445,9 @@ def verify(
         if datasets is None:
             checks += _invariants(found) + _figures(found)
         at = found.snapshot
+        for name in derivations.pending(lake, at):
+            if datasets is None or name in datasets:
+                checks.append(Check(f"{name} inputs", "fail", "pending rebuild: run `useq sync`"))
     if snapshot is None and datasets is None:
         checks += _coverage(lake, now)
         checks += [Check(*found) for found in replay.replay(lake)]

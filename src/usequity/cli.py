@@ -41,11 +41,13 @@ from usequity.datasets.daily_bars import coverage as bar_coverage
 from usequity.market import BUILT_IN_VENDORS, vendors
 from usequity.roles import primary
 from usequity.services import lost
+from usequity.steps import derivations
 from usequity.steps.run import (
     Report,
     backfill,
     fetch_official_closes,
     fetcher_for,
+    finish_prices,
     replace_sources,
     stored_sources,
     update,
@@ -214,6 +216,7 @@ def _backfill(args: argparse.Namespace) -> int:
                 end,
                 progress=lambda line: print(line, flush=True),
             )
+            finish_prices(lake, report)
         print(f"{sessions:,} session(s) of official closes fetched")
         return _print_report(report)
     report = backfill(
@@ -302,7 +305,8 @@ def _repair(args: argparse.Namespace) -> int:
             f"in {len(done.missing):,} session(s), "
             f"{min(done.missing)} to {max(done.missing)}"
         )
-    print(f"snapshot {done.commit.snapshot}" if done.commit else "nothing changed")
+    last = done.rebuilt[-1] if done.rebuilt else done.commit
+    print(f"snapshot {last.snapshot}" if last else "nothing changed")
     return 0
 
 
@@ -457,6 +461,9 @@ def _status(args: argparse.Namespace) -> int:
             f"{item.dataset:<20}{item.rows:>13,}{item.files:>7}  "
             f"{item.first or '-':<12}{item.last or '-':<12}{note}"
         )
+    stale = derivations.pending(lake)
+    if stale:
+        print(f"pending rebuild: {', '.join(stale)} (run `useq sync`)")
     recent = health.runs(lake)
     if recent:
         print()

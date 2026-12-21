@@ -186,3 +186,30 @@ def test_an_update_rebuilds_factors_after_a_previous_bar_write(lake):
     assert not first.failures
     assert lake.load("adj_factors")["dividend_factor"].to_list() == pytest.approx([0.95])
     assert not update(lake, now=NOW).commits
+
+
+def test_daily_factors_see_the_filings_from_the_same_run(lake, monkeypatch):
+    from usequity.steps import derivations
+
+    def add_filing(*args):
+        with lake.write("sec") as write:
+            write.put(
+                "filings",
+                pl.DataFrame(
+                    {
+                        "cik": ["0000000001"],
+                        "accession": ["A"],
+                        "form": ["8-K"],
+                        "filed": [NOW.date()],
+                        "items": ["5.03"],
+                        "accepted_at": [NOW],
+                    }
+                ),
+            )
+            write.commit()
+
+    monkeypatch.setattr("usequity.steps.run._refresh_sec", add_filing)
+    roles = resolve(BUILT_IN_ROLES, {"alpaca": "no", "massive": "", "sec": ""}, {})
+    report = update(lake, now=NOW, fetcher=massive([]), roles=roles, identity=False, actions=True)
+    assert not report.failures
+    assert not derivations.due(lake, "adj_factors")

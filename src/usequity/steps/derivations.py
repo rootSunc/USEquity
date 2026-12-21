@@ -21,10 +21,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from duckdb import CatalogException
 from equitylake_core import derived
+from equitylake_core.catalog import ALIAS
 from equitylake_core.lake import Lake
 
-__all__ = ["DERIVATIONS", "Derivation", "built", "due"]
+__all__ = ["DERIVATIONS", "Derivation", "built", "due", "pending"]
 
 #: The period of the cell a build records; its entity names the rule version.
 COMPUTED = "computed"
@@ -138,6 +140,10 @@ DERIVATIONS: dict[str, Derivation] = {
 def due(lake: Lake, dataset: str) -> bool:
     """Whether *dataset* should be derived again from what the lake holds now."""
     derivation = DERIVATIONS[dataset]
+    if dataset == "shares_outstanding" and not _has_share_source(
+        {r["dataset"] for r in lake.revisions()}
+    ):
+        return False
     return derived.due(
         lake,
         dataset,
@@ -152,3 +158,44 @@ def built(write, dataset: str) -> None:
     derivation = DERIVATIONS[dataset]
     write.complete(dataset, [derivation.cell])
     derived.record(write, dataset, derivation.version, derivation.inputs)
+
+
+def _has_share_source(held: set[str]) -> bool:
+    return bool({"cover_pages", "financial_facts"} & held)
+
+
+def pending(lake: Lake, snapshot: int | None = None) -> list[str]:
+    """Stale or unbuilt tables at one snapshot, including downstream consumers."""
+    with lake.catalog() as catalog, catalog.pin_snapshot(snapshot) as at:
+        builds = {}
+        if catalog.has_table(derived.TABLE):
+            try:
+                rows = catalog.con.execute(
+                    f"SELECT dataset, version, inputs FROM {ALIAS}.{derived.TABLE} "
+                    f"AT (VERSION => {int(at)}) WHERE period = 'whole' ORDER BY recorded_at"
+                ).fetchall()
+            except CatalogException as exc:
+                if f"Table with name {derived.TABLE} does not exist at version {at}" not in str(
+                    exc
+                ):
+                    raise
+                rows = []
+            builds = {name: (version, digest) for name, version, digest in rows}
+        revisions = [
+            r for r in lake.revisions() if r["snapshot"] is not None and r["snapshot"] <= at
+        ]
+    held = {r["dataset"] for r in revisions}
+    stale = set()
+    for name, rule in DERIVATIONS.items():
+        if not rule.needs <= held:
+            continue
+        if name == "shares_outstanding" and not _has_share_source(held):
+            continue
+        if builds.get(name) != (rule.version, derived.digest(revisions, rule.inputs)):
+            stale.add(name)
+    # A downstream digest can still match while one of its inputs awaits a rebuild.
+    while True:
+        consumers = {n for n, d in DERIVATIONS.items() if n in held and d.inputs & stale}
+        if consumers <= stale:
+            return sorted(stale)
+        stale |= consumers

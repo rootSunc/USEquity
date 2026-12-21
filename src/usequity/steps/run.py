@@ -68,6 +68,22 @@ def roles_for(fetcher: Fetcher | None) -> list[Assignment]:
     return resolve(market_roles(), usable, {})
 
 
+# Keep the same topological order for scheduled steps, repairs and partial syncs.
+_PRICE_STEPS = (
+    ("adjustment factors", _rederive_factors),
+    ("security events", _rederive_events),
+    ("returns", _rederive_returns),
+    ("shares outstanding", _rederive_shares),
+)
+
+
+def finish_prices(lake: Lake, report: Report) -> None:
+    """Finish even a no-op retry: an earlier writer may have stopped after publishing prices."""
+    with lake_lock(lake.root):
+        for _, compute in _PRICE_STEPS:
+            compute(lake, report)
+
+
 def update(
     lake: Lake,
     *,
@@ -108,10 +124,8 @@ def update(
         report.commits.append(derived)
     if fetcher is None:
         report.notes.append("no source is configured: only computed datasets were updated")
-        _rederive_factors(lake, report)
-        _rederive_events(lake, report)
-        _rederive_returns(lake, report)
-        _rederive_shares(lake, report)
+        finish_prices(lake, report)
+        _rederive_cusips(lake, report)
         _rederive_filing_events(lake, report)
         return report
     report.notes.extend(lost(roles))
@@ -257,20 +271,17 @@ def update(
         ("daily bars", bars_step),
         ("official closes", closes_step),
         ("corporate actions", actions_step),
-        ("adjustment factors", lambda: _rederive_factors(lake, report)),
         ("sec", sec_step),
-        ("security events", lambda: _rederive_events(lake, report)),
         ("filing events", lambda: _rederive_filing_events(lake, report)),
         ("industry classification", lambda: _record_industry(lake, report, moment)),
-        ("returns", lambda: _rederive_returns(lake, report)),
         ("cover pages", cover_step),
+        *((name, lambda fn=compute: fn(lake, report)) for name, compute in _PRICE_STEPS),
         ("insider transactions", insider_step),
         ("institutional holdings", holdings_step),
         ("fails to deliver", fails_step),
         ("security cusips", lambda: _rederive_cusips(lake, report)),
         ("short volume", short_volume_step),
         ("short interest", short_interest_step),
-        ("shares outstanding", lambda: _rederive_shares(lake, report)),
         ("treasury rates", rates_step),
     )
     steps = [Step(name, _reported(body, report)) for name, body in fetches]
@@ -345,15 +356,10 @@ def _refresh_sec(
 
 
 def stored_sources(lake: Lake, dataset: str) -> set[str]:
-    """The vendors the stored rows of *dataset* came from, judged by its latest partition."""
-    spec = lake.registry[dataset]
-    last = next((item.last for item in lake.summary() if item.dataset == dataset), None)
-    if last is None:
+    """The vendors the stored rows of *dataset* came from."""
+    rows = Lake.load(lake, dataset, columns=["source"])
+    if rows.is_empty() or "source" not in rows.columns:
         return set()
-    start = None
-    if spec.partition != "none" and spec.time is not None:
-        start = spec.period(spec.label(date.fromisoformat(str(last)[:10])))[0]
-    rows = Lake.load(lake, dataset, start=start, columns=["source"])
     return set(rows["source"].drop_nulls().unique().to_list())
 
 
@@ -487,6 +493,9 @@ def backfill(
     moment = now or datetime.now(UTC)
     report = Report()
     with lake_lock(lake.root):
+        derived = _derive(lake, moment.date())
+        if derived is not None:
+            report.commits.append(derived)
         if _settled_source(lake, "daily_bars", alpaca.NAME, report) is None:
             report.failures.append(
                 "daily bars: the stored source must be replaced before backfilling from Alpaca"
@@ -504,7 +513,7 @@ def backfill(
             progress=progress,
         )
         report.requests = dict(fetcher.requests)
-        _rederive_factors(lake, report)
+        finish_prices(lake, report)
     return report
 
 
@@ -535,6 +544,7 @@ def replace_sources(
             and stored != {chosen}
         }
     if not changed:
+        finish_prices(lake, report)
         report.notes.append("nothing to replace: every table already comes from its source")
         return report
     for dataset in sorted(changed):
@@ -560,6 +570,15 @@ def replace_sources(
             for dataset in ("trading_calendar", "security_attributes", "securities"):
                 write.replace(dataset, Lake.load(lake, dataset, snapshot=base))
             write.commit()
+        if replacing_bars:
+            stored_days = Lake.load(lake, "daily_bars", snapshot=base, columns=["trade_date"])
+            if stored_days.height:
+                first = stored_days["trade_date"].min()
+                last = stored_days["trade_date"].max()
+                start = min(start, first)
+                # No upper bound means through the latest finished session.
+                if end is not None:
+                    end = max(end, last)
         fetched = Report()
         watch = watchlist_vendor(watched)
         if (watch_bars or watch_actions) and watched is not None and watch is not None:
@@ -600,9 +619,13 @@ def replace_sources(
         if report.failures or report.missing:
             return report
         tables = {dataset: Lake.load(staged, dataset) for dataset in sorted(changed)}
-        if watch_bars:
-            _check_watchlist_replacement(lake, staged, base, start, end, watched, report)
-        elif watch_actions and Lake.load(staged, "daily_bars", columns=["symbol"]).is_empty():
+        if replacing_bars:
+            _check_replacement(lake, tables["daily_bars"], base, bars_from, watch_bars, report)
+        if (
+            not watch_bars
+            and watch_actions
+            and Lake.load(staged, "daily_bars", columns=["symbol"]).is_empty()
+        ):
             report.failures.append(f"{watched} returned no bars for the configured watchlist")
         for dataset, rows in tables.items():
             if rows.is_empty() and (dataset == "daily_bars" or actions_from == massive.NAME):
@@ -618,35 +641,29 @@ def replace_sources(
         commit = _publish_sources(lake, base, tables, empty_closes, moment)
     if commit is not None:
         report.commits.append(commit)
+    finish_prices(lake, report)
     return report
 
 
-def _check_watchlist_replacement(
+def _check_replacement(
     lake: Lake,
-    staged: Lake,
+    bars: pl.DataFrame,
     base: int,
-    start: date,
-    end: date | None,
-    vendor: str | None,
+    vendor: str,
+    watch: bool,
     report: Report,
 ) -> None:
+    """A session with some rows can still be missing a previously served ticker."""
     keys = ["trade_date", "symbol"]
-    new = Lake.load(staged, "daily_bars", columns=keys)
-    if new.is_empty():
-        report.failures.append(f"{vendor} returned no bars for the configured watchlist")
+    scope = pl.col("symbol").is_in(config.watchlist(lake.root)) if watch else None
+    old = Lake.load(lake, "daily_bars", snapshot=base, columns=keys, where=scope)
+    if bars.is_empty():
+        if watch:
+            report.failures.append(f"{vendor} returned no bars for the configured watchlist")
         return
-    old = Lake.load(
-        lake,
-        "daily_bars",
-        start=start,
-        end=end,
-        snapshot=base,
-        columns=keys,
-        where=pl.col("symbol").is_in(config.watchlist(staged.root)),
-    )
-    missing = old.join(new, on=keys, how="anti")
+    missing = old.join(bars.select(keys), on=keys, how="anti")
     if missing.height:
-        symbols = ", ".join(sorted(missing["symbol"].unique()))
+        symbols = ", ".join(sorted(missing["symbol"].unique())[:20])
         report.failures.append(
             f"{vendor} replacement is missing {missing.height:,} stored bars: {symbols}"
         )

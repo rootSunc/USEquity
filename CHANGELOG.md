@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Completing a price backfill, source switch or daily bar repair also
+  finishes the affected derived tables. A retry catches up after interruption.
+  Status and verification report outstanding rebuilds, including at a pinned
+  snapshot. Daily factors now use the same run's SEC filings.
+
 - The command is `useq`. `usequity` remains as an alias, so existing schedules
   and `uv run usequity` keep working. The package, import path and lake
   directory stay `usequity`.
@@ -15,5 +20,26 @@
   replay checks and repair row archives now come from the core. `load` is
   `scan(...).collect()`. A derived table rebuilds when its rule version or
   the revisions of its inputs change.
-- This tree still depends on a local `equitylake-core` checkout. Neither
-  package is published from this work.
+- `useq snapshot create` freezes cited datasets with their read receipts.
+  `useq snapshot replay` rereads that freeze; the same receipt returns the
+  same rows after the live lake has moved on.
+- Three examples run on a sample lake: momentum without survivorship bias,
+  earnings drift from the 8-K reaction session, and the effect of delisting
+  returns. `openbb-usequity` reads daily bars from the local lake.
+- Dataset contracts are generated from each `spec.py` into
+  `contracts/v0.2.0.json`, with a schema version. A read receipt also names
+  the macro version. Changing a column, a key, or read semantics raises
+  that version and records a rebuild or migration path.
+- The declared engine pin is `equitylake-core` 0.3.4, installed from PyPI.
+- The package and its plugins may import only the names EquityLake Core lists
+  in `__all__`. `scripts/check_core_wheel.sh` runs that check against one
+  candidate engine wheel.
+- Reading stored daily bars no longer asks Alpaca unless `include_now` is set.
+- `sync --start` derives the calendar when it is empty, reports a non-zero
+  exit when security identity is empty, and recomputes `returns` after the
+  bars land. Replacing a source covers every stored session.
+  An omitted end date still includes later finished sessions. A partial
+  replacement missing a previously served key in scope is rejected.
+- Yahoo bars without a lake restore prices through splits after the requested
+  window, keep a missing volume empty, and name a symbol that returned no rows.
+- A timestamped `fundamentals` receipt includes `financial_facts`.

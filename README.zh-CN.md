@@ -35,6 +35,14 @@ USEquity 把日线、公司行动、证券身份和 SEC 申报抓进本地数据
 
 每个数据集的说明写明了各行各列的含义（`open_lake().registry["returns"].description`）。研究口径——一行代表什么、何时可知、来源带来的缺口——见 [docs/methodology.zh-CN.md](docs/methodology.zh-CN.md)。不存储：盘前盘后、分钟线、OTC、期权。当前价格随要随取、从不存储（见[行情](#行情)）。
 
+来源本身的已知局限：
+
+- 退市收益覆盖不全。最后一根日线若不知道持有人拿到什么，`delisting_return` 为空，并标 `delisting_return_missing`。
+- 外国申报人（20-F、40-F）的股数常有缺口：年报封面比季报刷新得晚，对不上上市股类的计数保持未分配。
+- SIC 历史从湖开始跟踪该发行人那天起算。SEC 只公布当前代码。
+
+每个数据集的列、主键和读取语义由各自的 `spec.py` 生成到 [`contracts/`](contracts/v0.2.0.json)，并带 `schema_version`。改列、改主键或改读取语义都要升这个版本，见 [`contracts/migrations/`](contracts/migrations/README.md)。
+
 ## 安装
 
 需要 Python 3.11 及以上和 [uv](https://docs.astral.sh/uv/)。在本仓库的克隆里：
@@ -105,6 +113,11 @@ lake.load("daily_bars", snapshot=917)   # 某个保留下来的快照里的湖
 lake.scan("daily_bars", symbols=["AAPL"], start="2020-01-01").collect()  # 与 load 相同的行
 ```
 
+论文或回测可以引用一份冻结：`useq snapshot create --dataset daily_bars --out paper`
+复制当前快照上的湖，并保存每次读取的凭证。`useq snapshot replay paper` 按这些凭证再读一遍；同一凭证得到同样的行。
+
+[`examples/`](examples/README.md) 里的例子能在示例湖上跑：动量排名保留后来退市的证券，财报漂移从市场能够反应的那个交易日算起，组合收益分别计入和不计入退市收益。`openbb-usequity` 把同一份日线从本地湖提供给 OpenBB。
+
 - `symbols=["META"]` 指一只证券：包括它叫 FB 时的行，不包括更早用过 META 的另一只证券。加 `as_of` 则指那一天持有这个代码的证券。跨时间分析按 `security_id` 分组，不要按 `symbol`。
 - `adjust` 在原价旁边加 `adj_*` 列：`hfq`、`qfq` 只按拆股复权，`total_return` 还计入现金分红和拆分。
 - SEC 数据集上的 `as_of` 只保留当时已知的；带时区的时间戳按 EDGAR 受理时刻。
@@ -172,7 +185,7 @@ sh scripts/check.sh
 ```
 
 本地和 CI（Linux、macOS、Windows）跑同一套离线检查：锁文件、Ruff、临时湖上的命令行流程和测试。不需要任何供应商密钥：解析器用按供应商字段形状写、数字是编的样本来测试。
-变更记在 [CHANGELOG.md](CHANGELOG.md)。
+变更记在 [CHANGELOG.md](CHANGELOG.md)。如何贡献见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 许可
 

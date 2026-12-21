@@ -32,7 +32,9 @@ from equitylake_core.repairs import REMOVED, keep_removed
 from usequity.datasets.daily_bars import coverage
 from usequity.datasets.daily_bars.massive import parse_grouped
 from usequity.datasets.daily_bars.source import DIVERGENCE, flags_against
+from usequity.health import Report
 from usequity.sources import alpaca, massive
+from usequity.steps.run import finish_prices
 from usequity.symbols import plain
 
 __all__ = ["REMOVED", "Repair", "daily_bars", "keep_removed"]
@@ -50,11 +52,17 @@ class Repair:
     #: Where the rows the repair dropped or changed were kept, and how many.
     kept: Path | None = None
     kept_rows: int = 0
+    rebuilt: list[Commit] = field(default_factory=list)
 
 
 def daily_bars(lake: Lake, *, coverage_only: bool = False) -> Repair:
     with lake_lock(lake.root):
-        return _repair(lake, coverage_only)
+        result = _repair(lake, coverage_only)
+        if not coverage_only:
+            report = Report()
+            finish_prices(lake, report)
+            result.rebuilt = report.commits
+        return result
 
 
 def _repair(lake: Lake, coverage_only: bool) -> Repair:

@@ -49,6 +49,21 @@ means, when it could be known, and the gaps that follow from the sources —
 are in [docs/methodology.md](docs/methodology.md). Not stored: pre- and post-market, intraday bars, OTC, options.
 Current prices are asked for when wanted and never stored (see [Quotes](#quotes)).
 
+Known limits of the sources, not of a particular lake:
+
+- Delisting returns are incomplete. A last bar with no known holder value
+  keeps `delisting_return` empty and flagged `delisting_return_missing`.
+- Foreign filers (20-F, 40-F) often leave share-count gaps: annual covers
+  refresh later than quarterly ones, and a count that cannot be tied to a
+  listed class stays unassigned.
+- SIC history starts on the day the lake began following the issuer. SEC
+  publishes only the current code.
+
+Each dataset's columns, key and read semantics are generated from its
+`spec.py` into [`contracts/`](contracts/v0.2.0.json), with a
+`schema_version`. Changing a column, a key, or how a read is interpreted
+raises that version; see [`contracts/migrations/`](contracts/migrations/README.md).
+
 ## Install
 
 Python 3.11 or later and [uv](https://docs.astral.sh/uv/). From a clone of this repository:
@@ -139,6 +154,15 @@ lake.load("returns", start="2024-01-01", universe="market_cap")
 lake.load("daily_bars", snapshot=917)   # the lake as it was at a kept snapshot
 lake.scan("daily_bars", symbols=["AAPL"], start="2020-01-01").collect()  # same rows as load
 ```
+
+A paper or a backtest can cite a freeze: `useq snapshot create --dataset daily_bars --out paper`
+copies the lake at the current snapshot and stores each read's receipt. `useq snapshot replay paper`
+reads those receipts again; the same receipt returns the same rows.
+
+The examples in [`examples/`](examples/README.md) run on a sample lake:
+momentum that keeps a name after it delists, earnings drift from the session
+the market could react, and a portfolio with and without delisting returns.
+`openbb-usequity` serves the same daily bars to OpenBB from the local lake.
 
 - `symbols=["META"]` names a security: its rows from when it traded as FB are included, those
   of an earlier security that used META are not. Add `as_of` to name the holder on that day.
@@ -265,7 +289,8 @@ sh scripts/check.sh
 The same offline checks run locally and in CI on Linux, macOS and Windows: the lock file,
 Ruff, a command-line run on a temporary lake, and the tests. No vendor key is needed: parsers
 are tested against saved bodies with the vendors' field shapes and invented numbers.
-Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). How to contribute is in
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

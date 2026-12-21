@@ -498,7 +498,11 @@ def test_a_backfill_fetches_the_sessions_without_bars_a_month_at_a_time(lake):
     ]
     # Sessions the source had nothing for are reported, and asked for again next time.
     assert october not in report.missing and date(2026, 10, 29) in report.missing
-    assert len(report.commits) == 2
+    assert sum("daily_bars" in commit.rows for commit in report.commits) == 2
+    assert lake.load("returns").height == lake.load("daily_bars").height
+    from usequity.steps import derivations
+
+    assert not derivations.due(lake, "returns")
 
 
 def test_alpaca_switch_waits_for_official_closes_before_publishing(lake):
@@ -537,13 +541,31 @@ def test_alpaca_switch_waits_for_official_closes_before_publishing(lake):
 
     trade = {"t": f"{FRIDAY}T21:00:01Z", "p": 10.75, "s": 1000, "x": "N", "c": ["6"]}
     result = Response(200, json.dumps({"trades": {"AAA": [trade]}}).encode())
+    earlier = date(2026, 11, 12)
+    market.bars[earlier] = {"AAA": 10.5}
+    with lake.write("earlier-yahoo") as write:
+        write.put(
+            "daily_bars",
+            pl.DataFrame(
+                {
+                    "trade_date": [earlier],
+                    "symbol": ["AAA"],
+                    "close": [10.0],
+                    "source": ["yahoo"],
+                }
+            ),
+        )
+        write.commit()
     retry = replace_sources(lake, fetcher, roles, FRIDAY, FRIDAY, now=now)
-    assert not retry.missing and not retry.failures and len(retry.commits) == 1
-    assert set(retry.commits[0].rows) == {"daily_bars", "official_closes"}
-    assert lake.load("daily_bars").select("source", "close", "last", "close_basis").rows() == [
-        ("alpaca", 10.75, 11.0, "closing_auction")
+    assert not retry.missing and not retry.failures
+    stored = lake.load("daily_bars").sort("trade_date")
+    assert stored["trade_date"].to_list() == [earlier, FRIDAY]
+    assert set(stored["source"]) == {"alpaca"}
+    friday = stored.filter(pl.col("trade_date") == FRIDAY)
+    assert friday.select("close", "last", "close_basis").rows() == [
+        (10.75, 11.0, "closing_auction")
     ]
-    assert lake.load("official_closes")["price"].to_list() == [10.75]
+    assert lake.load("returns").height == stored.height
 
 
 def test_uncovered_fetches_tickers_no_interval_covers_on_sessions_already_stored(lake):
@@ -668,7 +690,10 @@ def test_repair_replays_flags_from_the_archive_and_drops_test_issues(lake):
         json.dumps(previous).encode(),
     )
     before = lake.load("daily_bars")
+    from usequity.steps import derivations
+
     done = repair.daily_bars(lake)
+    assert not derivations.due(lake, "returns")
     assert done.removed == {"ZZZTT": 1}
     # Every row dropped or changed is kept as it was: the test issue, and both reflagged bars.
     assert done.kept is not None and done.kept.parent == lake.root / repair.REMOVED / "daily_bars"
@@ -736,3 +761,107 @@ def test_the_replay_check_finds_a_published_bar_no_kept_answer_holds(lake):
         write.commit()
     state, detail = {name: (s, d) for name, s, d in replay(lake)}["replay daily_bars"]
     assert state == "fail" and "1 rows differ from every kept answer (2026-11-13 BBB)" in detail
+
+
+@pytest.mark.parametrize("end", [FRIDAY, MONDAY, date(2026, 11, 17), None])
+def test_alpaca_replacement_preserves_every_previous_key(lake, end):
+    now = datetime(2026, 11, 18, 12, tzinfo=UTC)
+    tuesday = date(2026, 11, 17)
+    update(lake, now=now)
+    with lake.write("yahoo") as write:
+        write.put(
+            "security_attributes",
+            pl.DataFrame(
+                {
+                    "symbol": ["AAA", "BBB"],
+                    "start_date": [FRIDAY] * 2,
+                    "security_id": ["US1", "US2"],
+                }
+            ),
+        )
+        write.put(
+            "daily_bars",
+            pl.DataFrame(
+                {
+                    "trade_date": [FRIDAY, MONDAY],
+                    "symbol": ["AAA"] * 2,
+                    "close": [10.0, 11.0],
+                    "source": ["yahoo"] * 2,
+                }
+            ),
+        )
+        before = write.commit().snapshot
+    market = Market()
+    market.bars = {FRIDAY: {"AAA": 11.0}, MONDAY: {"BBB": 11.0}, tuesday: {"AAA": 12.0}}
+    fetcher = market.fetcher(lake.root, with_massive=False)
+    args = (lake, fetcher, roles_for(fetcher), FRIDAY, end)
+    if end == MONDAY:
+        report = replace_sources(*args, now=now)
+        assert report.failures == ["alpaca replacement is missing 1 stored bars: AAA"]
+        assert lake.snapshot() == before
+    market.bars[MONDAY] = {"AAA": 11.0}
+    report = replace_sources(*args, now=now)
+    assert not report.failures and not report.missing
+    expected = [FRIDAY, MONDAY] if end in (FRIDAY, MONDAY) else [FRIDAY, MONDAY, tuesday]
+    assert lake.load("daily_bars")["trade_date"].to_list() == expected
+    assert lake.load("daily_bars", snapshot=before)["source"].to_list() == ["yahoo"] * 2
+
+
+def test_repricing_recovers_after_interruption_and_matches_clean_run(tmp_path, monkeypatch, capsys):
+    import shutil
+
+    from usequity import cli, open_lake
+    from usequity.health import Report
+    from usequity.sample import build
+    from usequity.steps import derivations
+    from usequity.steps.run import finish_prices
+    from usequity.verify import verify
+
+    source = build(tmp_path / "source")
+    with source.write("source") as write:
+        bars = Lake.load(source, "daily_bars").with_columns(source=pl.lit("alpaca"))
+        write.replace("daily_bars", bars)
+        write.commit()
+    finish_prices(source, Report())
+    assert not derivations.pending(source)
+
+    def backfill_official(lake):
+        market = Market()
+        trade = {"t": "2024-01-03T21:00:01Z", "x": "N", "p": 10.50, "s": 1000, "c": ["6"]}
+        market.trades = {"WIN": [trade]}
+        fetcher = market.fetcher(lake.root)
+        monkeypatch.setattr(cli, "fetcher_for", lambda _: fetcher)
+        monkeypatch.setattr(cli.access, "assignments", lambda _: roles_for(fetcher))
+        args = ["--root", str(lake.root), "sync", "--start", "2024-01-03", "--end", "2024-01-03"]
+        return cli.main([*args, "--official-closes"])
+
+    def stop_after_prices(*args):
+        raise RuntimeError("interrupted after prices")
+
+    def digests(lake):
+        checked = verify(lake, snapshot=lake.snapshot())
+        return {t.dataset: (t.rows, t.digest) for t in checked.tables}
+
+    lake = open_lake(shutil.copytree(source.root, tmp_path / "retry"))
+    with monkeypatch.context() as broken:
+        broken.setattr(cli, "finish_prices", stop_after_prices)
+        with pytest.raises(RuntimeError, match="interrupted after prices"):
+            backfill_official(lake)
+    interrupted = lake.snapshot()
+    assert derivations.due(lake, "returns")
+    assert cli.main(["--root", str(lake.root), "status"]) == 0
+    assert "pending rebuild:" in capsys.readouterr().out
+    assert "returns inputs" in verify(lake, snapshot=interrupted).failed
+    assert backfill_official(lake) == 0
+    assert not derivations.pending(lake)
+    assert not derivations.due(lake, "returns")
+    opts = {"symbols": ["WIN"], "end": "2024-01-04"}
+    assert lake.load("daily_bars", **opts)["close"].to_list() == [10, 10.5, 10.404]
+    assert lake.load("returns", **opts)["ret"].to_list()[1:] == pytest.approx(
+        [0.05, 10.404 / 10.5 - 1]
+    )
+    before = lake.snapshot()
+    assert backfill_official(lake) == 0 and lake.snapshot() == before
+    assert "returns inputs" in verify(lake, snapshot=interrupted).failed
+    assert backfill_official(source) == 0
+    assert digests(source) == digests(lake)

@@ -283,3 +283,52 @@ def test_source_switch_checks_that_the_serving_snapshot_has_not_changed(lake):
             lake, market.fetcher(), YAHOO, D1, D1, now=NOW, progress=publish_during_staging
         )
     assert lake.load("daily_bars").select("source", "close").rows() == [("alpaca", 102.0)]
+
+
+@pytest.mark.parametrize("end", [D1, D2, D3, None])
+def test_watchlist_replacement_covers_history_and_requested_sessions(lake, end):
+    update(lake, now=NOW)
+    old = pl.DataFrame({"trade_date": [D1, D2], "symbol": ["BRK.B"] * 2, "close": [100.0, 101.0]})
+    with lake.write("alpaca") as write:
+        write.put("daily_bars", old.with_columns(source=pl.lit("alpaca")))
+        before = write.commit().snapshot
+    market = Chart({"BRK-B": chart([(D1, 400.0), (D2, 404.0), (D3, 411.0)])})
+    report = replace_sources(lake, market.fetcher(), YAHOO, D1, end, now=NOW)
+    assert not report.failures and not report.missing
+    expected = [D1, D2] if end in (D1, D2) else [D1, D2, D3]
+    assert lake.load("daily_bars")["trade_date"].to_list() == expected
+    assert lake.load("daily_bars", snapshot=before)["close"].to_list() == [100, 101]
+
+
+def test_actions_only_switch_recomputes_returns(lake):
+    from usequity.steps import derivations
+
+    market = Chart({"BRK-B": chart([(D1, 100.0), (D2, 101.0)], dividends=[(D2, 1.0)])})
+    update(lake, now=NOW, fetcher=market.fetcher(), roles=YAHOO, identity=False)
+    with lake.write("other-actions") as write:
+        write.put(
+            "security_attributes",
+            pl.DataFrame(
+                {
+                    "symbol": ["BRK.B"],
+                    "security_id": ["US1"],
+                    "start_date": [D1],
+                }
+            ),
+        )
+        write.replace(
+            "corporate_actions",
+            lake.load("corporate_actions")
+            .drop("security_id", strict=False)
+            .with_columns(source=pl.lit("massive"), cash=pl.lit(2.0)),
+        )
+        write.commit()
+    update(lake, now=NOW)
+    assert not derivations.due(lake, "returns")
+    revision = lake.revisions("daily_bars")[-1]
+    result = replace_sources(lake, market.fetcher(), YAHOO, D1, D2, now=NOW)
+    assert not result.failures and not result.missing
+    assert lake.revisions("daily_bars")[-1] == revision
+    assert lake.load("corporate_actions")["cash"].to_list() == [1.0]
+    assert not derivations.due(lake, "adj_factors")
+    assert not derivations.due(lake, "returns")
