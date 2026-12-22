@@ -55,8 +55,7 @@ _DESCRIPTIONS = {
     "query_fundamentals": (
         "Standardised financial statement items from SEC XBRL, point-in-time. `as_of` is "
         "REQUIRED and is what prevents look-ahead: only figures accepted by SEC on or before "
-        "that day, in the version current then. For a historical study pass the day studied, "
-        "never today."
+        "that New York day or at the exact timestamp with offset, in the version current then."
     ),
     "query_dataset": (
         "Read any other dataset by window and symbol: returns, corporate_actions, "

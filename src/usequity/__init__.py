@@ -297,7 +297,7 @@ class USLake(Lake):
         if unknown:
             raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
 
-        if dataset == "fundamentals" and isinstance(moment, datetime):
+        if dataset == "fundamentals" and moment is not None:
             accepted = load(
                 "filings",
                 columns=["cik", "accession", "accepted_at"],

@@ -119,6 +119,14 @@ as reported. `fundamentals` differences cumulative cash-flow and Q4 figures
 when a filing only reported the year to date. IFRS filers are not in
 `fundamentals`.
 
+Each cumulative difference uses only earlier figures accepted by the time
+of its own filing. Later amendments cannot change that vintage. A query
+cutoff includes either the whole New York date or the exact timestamp with
+offset. The same filing wins ties for the earlier figure, then the greatest
+accession. An unknown acceptance cannot enter a timed read or a difference.
+This also applies to dated reads of old snapshots. After filling SEC data,
+`useq repair --fundamentals` rebuilds stored vintages in a new snapshot.
+
 ### `industry_classification`
 
 SEC SIC over time. SEC publishes only the current code, so history starts
@@ -145,6 +153,15 @@ sets, which round prices and amounts to two decimals. Filings since the last
 published quarter, and ownership XML from 2003-06-30 to 2005-12-31, are read
 from the filing itself and kept when the quarter arrives. Footnote texts are
 stored; which field cites a footnote is on the filing.
+
+A run reads up to 5,000 current XML documents first. Separate budgets allow
+500 historical filings and 100 missing footnotes. A historical failure
+waits 12, 24, 48, 96 hours and then a week between attempts. The next
+eligible time per accession is kept in `logs/insider-retries.json`.
+`useq status` reports requests, successes, empty answers, failures,
+deferrals and backlog change. Historical request failures mark the run
+degraded and allow ordinary retention. Current failures and write errors
+still fail the update and block cleanup.
 
 A line is known as of `filings.accepted_at`. Quarterly rows whose issuer the
 lake does not follow have no `filings` row, so a point-in-time read never

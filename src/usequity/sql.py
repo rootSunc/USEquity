@@ -33,6 +33,7 @@ from equitylake_core.sql import (
     members_macros,
 )
 
+from usequity.datasets.fundamentals import pit
 from usequity.universe import (
     CAP_AGE,
     CAP_COUNT,
@@ -113,7 +114,7 @@ def views(lake: Lake, snapshot: int | None = None) -> Iterator[Views]:
             if name not in unreadable:
                 for statement in lake.adjustment.views(name):
                     con.execute(statement)
-        for statement in as_of_macros(lake.registry):
+        for statement in _point_in_time(lake.registry):
             macro = statement.split("MACRO ", 1)[1].split("(", 1)[0]
             dataset = macro[: -len("_as_of")]
             if dataset not in unreadable:
@@ -160,6 +161,16 @@ def query(lake: Lake, sql: str, *, snapshot: int | None = None) -> pl.DataFrame:
         return found.frame(sql)
 
 
+def _point_in_time(registry) -> Iterator[str]:
+    for statement in as_of_macros(registry):
+        if "MACRO fundamentals_as_of(" not in statement:
+            yield statement
+    if "fundamentals" in registry.names():
+        # This must follow filings_as_of. A vintage can never see an
+        # amendment accepted after the statement it is derived from.
+        yield pit.macro()
+
+
 def macro_statements(registry) -> tuple[str, ...]:
     """The SQL macros a read uses: adjustment, point-in-time, and membership."""
     from usequity.adjust import SplitAdjustment
@@ -168,6 +179,6 @@ def macro_statements(registry) -> tuple[str, ...]:
     adjustment = SplitAdjustment()
     for name in registry.names():
         statements.extend(adjustment.views(name))
-    statements.extend(as_of_macros(registry))
+    statements.extend(_point_in_time(registry))
     statements.extend(members_macros(_UNIVERSES))
     return tuple(statements)

@@ -29,15 +29,17 @@ from equitylake_core.lock import lake_lock
 from equitylake_core.raw import RawArchive
 from equitylake_core.repairs import REMOVED, keep_removed
 
+from usequity import sql
 from usequity.datasets.daily_bars import coverage
 from usequity.datasets.daily_bars.massive import parse_grouped
 from usequity.datasets.daily_bars.source import DIVERGENCE, flags_against
+from usequity.datasets.fundamentals import pit
 from usequity.health import Report
 from usequity.sources import alpaca, massive
 from usequity.steps.run import finish_prices
 from usequity.symbols import plain
 
-__all__ = ["REMOVED", "Repair", "daily_bars", "keep_removed"]
+__all__ = ["REMOVED", "Repair", "daily_bars", "fundamentals", "keep_removed"]
 
 
 @dataclass
@@ -141,3 +143,29 @@ def _repair(lake: Lake, coverage_only: bool) -> Repair:
             coverage.record(write, day, prior.get(day), missing)
         found.commit = write.commit(message="daily_bars: today's rules on stored rows")
     return found
+
+
+def fundamentals(lake: Lake) -> Commit | None:
+    """Replace all filing vintages together, removing unprovable pre-v2 differences."""
+    with lake_lock(lake.root):
+        with sql.views(lake) as found:
+            if not {"financial_facts", "filings"} <= set(found.datasets):
+                raise ValueError("rebuilding fundamentals requires financial_facts and filings")
+            if "fundamentals" in found.unreadable:
+                raise ValueError(found.unreadable["fundamentals"])
+            # Refuse to discard the history of a partially imported issuer.
+            missing = found.value("""
+                SELECT count(*) FROM fundamentals d ANTI JOIN financial_facts f
+                    ON d.cik=f.cik AND d.accession=f.accession AND d.concept=f.concept
+                   AND d.unit=f.unit AND d.period_end=f.period_end AND f.taxonomy='us-gaap'
+            """)
+            if missing:
+                raise ValueError(
+                    f"{missing} fundamentals lack source facts; finish the SEC fill first"
+                )
+            query = pit.vintages("filings", keep_unknown=True)
+            rows = found.frame(f"SELECT * EXCLUDE (accepted_at) FROM ({query})")
+        with lake.write("fundamentals-v2") as write:
+            if write.replace("fundamentals", rows) != rows.height:
+                raise ValueError("fundamentals: derived rows were rejected")
+            return write.commit(message="fundamentals v2: EDGAR acceptance order")

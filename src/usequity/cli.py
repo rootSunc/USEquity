@@ -119,9 +119,12 @@ def _update(args: argparse.Namespace) -> int:
         )
         report = _run_update(lake, args, run)
         code = _print_report(report)
+        history = report.outcomes.get("insider history")
+        delayed = history is not None and history.reason == "xml_retry" and code == 0
         run.finish(
-            health.run_status(code),
-            None if code == 0 else f"exit_{code}",
+            history.status if delayed else health.run_status(code),
+            "xml_retry" if delayed else (None if code == 0 else f"exit_{code}"),
+            insider_xml=report.insider_xml,
             exit=code,
             snapshots=len(report.commits),
             missing=[day.isoformat() for day in report.missing],
@@ -287,6 +290,12 @@ def _clean(args: argparse.Namespace) -> int:
 
 def _repair(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
+    if args.fundamentals:
+        if args.coverage_only:
+            raise ValueError("--fundamentals cannot be combined with --coverage-only")
+        commit = repair.fundamentals(lake)
+        print(f"fundamentals v2: snapshot {commit.snapshot}" if commit else "nothing changed")
+        return 0
     done = repair.daily_bars(lake, coverage_only=args.coverage_only)
     for symbol, rows in sorted(done.removed.items()):
         print(f"daily_bars: removed {rows:,} row(s) of {symbol} (not a security)")
@@ -412,6 +421,8 @@ def _outcome(run: dict) -> str:
         return f"INTERRUPTED ({why}; see logs/update.log)"
     if run["status"] == "running":
         return "running"
+    if run.get("reason") == "xml_retry":
+        return "degraded (historical XML retry)"
     return f"exit {run['exit']}" if run.get("exit") is not None else run["status"]
 
 
@@ -476,6 +487,13 @@ def _status(args: argparse.Namespace) -> int:
                 f"  {run['started']}  {_outcome(run)}  {run['snapshots']} snapshot(s), "
                 f"{run['notes']} note(s){missing}"
             )
+            for queue, counts in run.get("metadata", {}).get("insider_xml", {}).items():
+                print(
+                    f"    XML {queue}: {counts['requested']} requested, "
+                    f"{counts['success']} succeeded, {counts['empty']} empty, "
+                    f"{counts['failed']} failed, {counts['deferred']} deferred, "
+                    f"{counts['remaining']} pending ({counts['delta']:+d})"
+                )
     active = jobs.active(lake.root)
     if active:
         print()
@@ -939,7 +957,8 @@ def clean_command(ctx: click.Context, **options: object) -> int:
     return _queued("_clean", ctx, "upkeep", **options)
 
 
-@cli.command("repair", help="apply today's rules to stored rows (test issues, divergence flags)")
+@cli.command("repair", help="apply today's rules to stored rows")
+@click.option("--fundamentals", is_flag=True, help="rebuild all SEC vintages in acceptance order")
 @click.option("--coverage-only", is_flag=True, help="record gaps from archived market responses")
 @_detach_option
 @click.pass_context

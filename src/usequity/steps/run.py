@@ -46,6 +46,7 @@ from usequity.steps.holdings import refresh as _refresh_holdings
 from usequity.steps.identity import refresh as _refresh_identity
 from usequity.steps.industry import record as _record_industry
 from usequity.steps.insider import refresh as _refresh_insider
+from usequity.steps.insider import refresh_history
 from usequity.steps.rates import refresh as _refresh_rates
 from usequity.steps.returns import rederive as _rederive_returns
 from usequity.steps.shares import rederive as _rederive_shares
@@ -216,6 +217,23 @@ def update(
         _refresh_insider(lake, fetcher, report, progress=progress)
         return None
 
+    def history_step() -> str | Outcome:
+        current = report.insider_xml.get("current")
+        if current is None or current["failed"]:
+            return "no_current_batch"
+        start = len(report.notes)
+        refresh_history(lake, fetcher, report, moment, progress=progress)
+        delayed = any(
+            stats["failed"] or stats["deferred"]
+            for name, stats in report.insider_xml.items()
+            if name != "current"
+        )
+        return Outcome(
+            Status.DEGRADED if delayed else Status.SUCCESS,
+            "xml_retry" if delayed else None,
+            "\n".join(report.notes[start:]),
+        )
+
     def short_volume_step() -> str | None:
         if primary(roles, "short_volume") is None:
             return "no_source"
@@ -283,6 +301,7 @@ def update(
         ("short volume", short_volume_step),
         ("short interest", short_interest_step),
         ("treasury rates", rates_step),
+        ("insider history", history_step),
     )
     steps = [Step(name, _reported(body, report)) for name, body in fetches]
     steps.append(
@@ -312,6 +331,8 @@ def _reported(body: Callable[[], object], report: Report) -> Callable[[], Outcom
         added = report.failures[failures:]
         if added:
             return Outcome(Status.FAILED, "reported", "\n".join(added), rows, snapshots)
+        if isinstance(skipped, Outcome):
+            return Outcome(skipped.status, skipped.reason, skipped.detail, rows, snapshots)
         if isinstance(skipped, str):
             return Outcome.skipped(skipped)
         return Outcome.success(rows=rows, snapshots=snapshots)

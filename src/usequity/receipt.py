@@ -14,7 +14,6 @@ which lake it came from.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime
 from typing import Any
 
 import polars as pl
@@ -75,19 +74,9 @@ def read_inputs(lake: USLake, dataset: str, options: dict[str, Any]) -> list[str
             names += ["security_attributes", "securities", "issuers"]
         if spec.available is not None and options.get("as_of") is not None:
             names.append("filings")
-    if dataset == "fundamentals" and _moment(options.get("as_of")):
+    if dataset == "fundamentals" and options.get("as_of") is not None:
         names.append("financial_facts")
     return list(dict.fromkeys(names))
-
-
-def _moment(value) -> bool:
-    """Whether *value* is an acceptance moment, which rebuilds fundamentals from facts."""
-    if isinstance(value, datetime):
-        return True
-    if isinstance(value, date) or value is None:
-        return False
-    text = str(value)
-    return "T" in text or " " in text
 
 
 def load_with_receipt(lake: USLake, dataset: str, **options: Any) -> tuple[pl.DataFrame, Receipt]:

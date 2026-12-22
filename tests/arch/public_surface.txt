@@ -46,6 +46,7 @@ useq quote <symbols>
 useq repair
 useq repair --coverage-only
 useq repair --detach
+useq repair --fundamentals
 useq schedule
 useq schedule --at
 useq schedule <action>

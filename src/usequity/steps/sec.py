@@ -263,10 +263,11 @@ def fill_issuers(
         if not fact_rows.is_empty():
             facts.append(fact_rows)
     found = _sourced(facts, facts_sec.FACT_SCHEMA)
-    derived = fundamentals.derive(found.filter(pl.col("concept").is_in(fundamentals.concepts())))
+    submissions = _sourced(filings, filings_sec.FILING_SCHEMA)
+    derived = _accepted_fundamentals(found, submissions)
     puts = {
         "issuers": _issuers(issuer_rows),
-        "filings": _sourced(filings, filings_sec.FILING_SCHEMA),
+        "filings": submissions,
         "financial_facts": found,
         "fundamentals": derived,
     }
@@ -315,7 +316,16 @@ def write_rows(
         return write.commit(message=message)
 
 
-def _derive_for(lake: Lake, fresh: pl.DataFrame) -> pl.DataFrame:
+def _accepted_fundamentals(facts: pl.DataFrame, filings: pl.DataFrame) -> pl.DataFrame:
+    # Keep direct observations even when acceptance is unknown. A null
+    # timestamp can never enter either side of a cumulative subtraction.
+    keys = ["cik", "accession"]
+    times = filings.select(*keys, "accepted_at").unique(keys, keep="last")
+    relevant = facts.filter(pl.col("concept").is_in(fundamentals.concepts()))
+    return fundamentals.derive(relevant.join(times, on=keys, how="left")).drop("accepted_at")
+
+
+def _derive_for(lake: Lake, fresh: pl.DataFrame, filed: pl.DataFrame) -> pl.DataFrame:
     concepts = fundamentals.concepts()
     history = Lake.load(
         lake,
@@ -325,8 +335,21 @@ def _derive_for(lake: Lake, fresh: pl.DataFrame) -> pl.DataFrame:
     )
     key = list(lake.registry["financial_facts"].key)
     relevant = fresh.filter(pl.col("concept").is_in(concepts))
-    combined = pl.concat([history.join(relevant.select(key), on=key, how="anti"), relevant])
-    return fundamentals.derive(combined)
+    columns = list(facts_sec.FACT_SCHEMA)
+    combined = pl.concat(
+        [
+            history.join(relevant.select(key), on=key, how="anti").select(columns),
+            relevant.select(columns),
+        ]
+    )
+    columns = ["cik", "accession", "accepted_at"]
+    known = Lake.load(
+        lake,
+        "filings",
+        columns=columns,
+        where=pl.col("cik").is_in(fresh["cik"].unique().to_list()),
+    )
+    return _accepted_fundamentals(combined, pl.concat([known, filed.select(columns)]))
 
 
 def fill(
@@ -423,9 +446,14 @@ def _stage_facts(staging: Path, ciks, progress) -> None:
         nonlocal pending
         facts = _stage(pending, facts_sec.FACT_SCHEMA, staging / f"facts-{count:06d}.parquet")
         # Every fact of an issuer is in one batch, so its fundamentals can be derived here.
-        derived = fundamentals.derive(
-            facts.filter(pl.col("concept").is_in(fundamentals.concepts()))
+        ciks_in_batch = facts["cik"].unique().implode()
+        times = (
+            pl.scan_parquet(staging / "filings-*.parquet")
+            .select("cik", "accession", "accepted_at")
+            .filter(pl.col("cik").is_in(ciks_in_batch))
+            .collect()
         )
+        derived = _accepted_fundamentals(facts, times)
         derived.write_parquet(staging / f"fundamentals-{count:06d}.parquet")
         progress(f"sec: parsed the facts of {count:,} issuers")
         pending = []
@@ -542,7 +570,7 @@ def refresh(
         puts = {"issuers": _issuers(issuer_rows), "filings": filed, "financial_facts": facts}
         with lake_lock(lake.root):
             if facts.height:
-                puts["fundamentals"] = _derive_for(lake, facts)
+                puts["fundamentals"] = _derive_for(lake, facts, filed)
             commit = write_rows(
                 lake,
                 f"sec-{day:%Y%m%d}",

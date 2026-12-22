@@ -52,6 +52,8 @@ class Report:
     requests: dict[str, int] = field(default_factory=dict)
     #: How each step of an update ended, by step name.
     outcomes: dict[str, Outcome] = field(default_factory=dict)
+    #: Logical documents, not HTTP attempts. Current XML and each backlog are separate.
+    insider_xml: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 def final_session(lake: Lake, now: datetime) -> date | None:

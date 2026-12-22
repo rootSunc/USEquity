@@ -639,3 +639,154 @@ def test_a_copy_is_refused_when_old_or_altered_and_a_stopped_load_resumes(
     monkeypatch.setattr("urllib.request.urlopen", serve)
     done = sec_snapshot.import_copy(other, "https://example.org/copy", today=date(2025, 11, 4))
     assert done.rows == {name: entry["rows"] for name, entry in manifest["datasets"].items()}
+
+
+def test_vintage_cutoffs_match_python_sql_and_mcp_and_repair_old_storage(lake):
+    from equitylake_core.lake import Lake
+
+    from usequity.cli import main
+    from usequity.mcp.tools import make, page
+
+    changes = [
+        _fact("2024-09-29", "2024-12-28", v, a, "2025-05-02")
+        for a, v in [("A-RESTATED", 110), ("B-RESTATED", 111), ("C-UNKNOWN", 120)]
+    ]
+    submissions_data = submissions(
+        accessions=(
+            ("A-Q1", "10-Q", "2025-01-31"),
+            ("A-Q2", "10-Q", "2025-05-02"),
+            ("A-RESTATED", "10-Q/A", "2025-05-02"),
+            ("B-RESTATED", "10-Q/A", "2025-05-02"),
+            ("C-UNKNOWN", "10-Q/A", "2025-05-02"),
+        )
+    )
+    _, filings, _ = filings_sec.parse_submissions(submissions_data)
+    filings = filings.with_columns(
+        accepted_at=pl.when(pl.col("accession").str.ends_with("RESTATED"))
+        .then(datetime(2025, 5, 2, 21, tzinfo=UTC))
+        .when(pl.col("accession") == "C-UNKNOWN")
+        .then(None)
+        .otherwise(pl.col("accepted_at"))
+    )
+    facts = facts_sec.parse_companyfacts(companyfacts(extra=changes)).filter(
+        pl.col("accession").is_in(filings["accession"].implode())
+    )
+    with lake.write("v1") as write:
+        write.put("filings", filings)
+        write.put("financial_facts", facts)
+        write.put("fundamentals", fundamentals.derive(facts))
+        before = write.commit().snapshot
+    tools = make(lake.root)
+    for cutoff, q1 in [
+        ("2025-05-02T16:00:00-04:00", 100),
+        ("2025-05-02T17:00:00-04:00", 111),
+        ("2025-05-02", 111),
+        ("2025-05-03T03:59:59Z", 111),
+    ]:
+        python = lake.load("fundamentals", as_of=cutoff)
+        assert python["value"].to_list() == [q1, 90]
+        kind = "TIMESTAMPTZ" if "T" in cutoff else "DATE"
+        text = f"SELECT * FROM fundamentals_as_of({kind} '{cutoff}') ORDER BY period_end"
+        query = sql.query(lake, text)
+        assert python.equals(query)
+        assert tools["run_sql"](sql=text)["rows"] == page(python, 200)["rows"]
+        assert tools["query_fundamentals"](as_of=cutoff)["rows"] == page(python, 200)["rows"]
+    assert lake.load("fundamentals", as_of="2025-05-01").height == 1
+    # Move the amendment to exactly midnight NY. A May 2 cutoff excludes it.
+    later = filings.filter(pl.col("accession").str.ends_with("RESTATED")).with_columns(
+        accepted_at=pl.lit(datetime(2025, 5, 3, 4, tzinfo=UTC))
+    )
+    with lake.write("midnight") as write:
+        write.put("filings", later)
+        write.commit()
+    for day, expected in [("2025-05-02", 100), ("2025-05-03", 111)]:
+        rows = lake.load("fundamentals", as_of=day)
+        assert rows["value"].to_list() == [expected, 90]
+        assert sql.query(
+            lake, f"SELECT * FROM fundamentals_as_of(DATE '{day}') ORDER BY period_end"
+        ).equals(rows)
+
+    def q2(snapshot):
+        return Lake.load(
+            lake,
+            "fundamentals",
+            snapshot=snapshot,
+            versions=True,
+            where=pl.col("accession") == "A-Q2",
+        )["value"].item()
+
+    assert q2(before) != 90
+    assert main(["--root", str(lake.root), "repair", "--fundamentals"]) == 0
+    assert q2(None) == 90 and q2(before) != 90
+    assert (
+        sql.query(
+            lake,
+            "SELECT value FROM fundamentals_as_of(DATE '2025-05-02') WHERE accession='A-Q2'",
+            snapshot=before,
+        ).item()
+        == 90
+    )
+    assert "C-UNKNOWN" in Lake.load(lake, "fundamentals", versions=True)["accession"]
+    assert (
+        sec_step._derive_for(lake, facts, filings)
+        .filter(pl.col("accession") == "A-Q2")["value"]
+        .item()
+        == 90
+    )
+
+
+@pytest.mark.parametrize("route", ["bulk", "issuer", "daily"])
+def test_ingestion_stores_the_same_quarter_before_a_same_day_amendment(lake, route):
+    from equitylake_core.lake import Lake
+
+    restated = _fact("2024-09-29", "2024-12-28", 110, "A-RESTATED", "2025-05-02")
+    raw = json.loads(companyfacts(extra=[restated]))
+    amounts = raw["facts"]["us-gaap"]["Revenues"]["units"]["USD"]
+    raw["facts"] = {
+        "us-gaap": {
+            "Revenues": {
+                "units": {
+                    "USD": [row for row in amounts if row["accn"] in ("A-Q1", "A-Q2", "A-RESTATED")]
+                }
+            }
+        }
+    }
+    facts = json.dumps(raw).encode()
+    report = json.loads(
+        submissions(
+            accessions=(
+                ("A-Q1", "10-Q", "2025-01-31"),
+                ("A-Q2", "10-Q", "2025-05-02"),
+                ("A-RESTATED", "10-Q/A", "2025-05-02"),
+            )
+        )
+    )
+    report["filings"]["recent"]["acceptanceDateTime"][-1] = "2025-05-02T21:00:00.000Z"
+    filed = json.dumps(report).encode()
+
+    def transport(url, headers, timeout):
+        if "/daily-index/" in url:
+            return Response(200, INDEX.replace(b"20251103", b"20250502").replace(b"A-Q4", b"A-Q2"))
+        return Response(200, filed if "submissions" in url else facts)
+
+    def download(policy, url, target):
+        with zipfile.ZipFile(target, "w") as stream:
+            stream.writestr(f"CIK{CIK}.json", filed if "submissions" in url else facts)
+        return target.stat().st_size
+
+    fetcher = Fetcher({"sec": Policy("sec")}, transport=transport)
+    if route == "bulk":
+        done = sec_step.fill(lake, fetcher, {CIK}, download=download)
+    elif route == "issuer":
+        done = sec_step.fill_issuers(lake, fetcher, {CIK})
+    else:
+        _, previous, _ = filings_sec.parse_submissions(filed)
+        with lake.write("first-quarter") as write:
+            write.put("filings", previous.filter(pl.col("accession") == "A-Q1"))
+            prior = facts_sec.parse_companyfacts(facts).filter(pl.col("accession") == "A-Q1")
+            write.put("financial_facts", prior)
+            write.commit()
+        done = sec_step.refresh(lake, fetcher, {CIK}, [date(2025, 5, 2)])
+    assert not done.blocked and done.commits
+    stored = Lake.load(lake, "fundamentals", versions=True, where=pl.col("accession") == "A-Q2")
+    assert stored.select("value", "derived").rows() == [(90.0, True)]

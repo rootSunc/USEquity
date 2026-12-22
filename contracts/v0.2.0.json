@@ -551,7 +551,7 @@
         "unit": "VARCHAR",
         "value": "DOUBLE"
       },
-      "contract_fingerprint": "bdc756c62f4691b15ca06fd3f0c9415ddbc474f851cfda9a2609cf062dc87b17",
+      "contract_fingerprint": "84a3ecbb04b31790869fc1191d60ca3cc7100dc91cfe0bdb2464196c2ab31d94",
       "fact": [
         "cik",
         "item",
@@ -587,7 +587,7 @@
           "ok": "period_type IN ('instant', 'quarter', 'year')"
         }
       ],
-      "schema_version": 1,
+      "schema_version": 2,
       "sort": [
         "cik",
         "item",
@@ -1636,7 +1636,7 @@
   },
   "format": "usequity-contract",
   "format_version": 1,
-  "macro_version": "fb7009b3f9d0fc14cdd13019b9ca42dcc536b1c4253f7c2dd40b275d6e29670a",
+  "macro_version": "04edee0f9b832c268e843bf34bb3a88d8a1342799e565936c3817b2522cd2d29",
   "package_version": "0.2.0",
   "reads": {
     "adjust": [

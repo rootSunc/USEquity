@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Scheduled insider XML work has separate current, historical and footnote
+  budgets. Failed historical requests are tracked by accession with backoff.
+  The step reports degraded coverage while ordinary retention remains eligible.
+  A current failure or an unexpected write error still blocks cleanup.
+
+- Fundamentals v2 uses EDGAR acceptance order for cumulative differences.
+  Dated and timestamped reads rebuild the visible vintages even on older
+  snapshots. `useq repair --fundamentals` refreshes stored versions offline.
+
 - Completing a price backfill, source switch or daily bar repair also
   finishes the affected derived tables. A retry catches up after interruption.
   Status and verification report outstanding rebuilds, including at a pinned

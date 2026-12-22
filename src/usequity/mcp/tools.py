@@ -22,6 +22,7 @@ from typing import Any
 
 import duckdb
 import polars as pl
+from equitylake_core.read import as_of_moment
 
 from usequity import open_lake
 from usequity.mcp.protocol import ToolError
@@ -249,9 +250,12 @@ def make(root: Path) -> dict[str, Callable[..., Any]]:
         limit: int | None = None,
         offset: int = 0,
     ) -> dict:
-        moment = _day(as_of, "as_of")
-        if moment is None:
-            raise ToolError("as_of is required: the day whose knowledge the answer may use")
+        if not as_of:
+            raise ToolError("as_of is required: a New York date or a timestamp with offset")
+        try:
+            moment = as_of_moment(as_of)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
         where = None if not items else pl.col("item").is_in([str(item) for item in items])
         frame = _read(lake, "fundamentals", as_of=moment, symbols=_symbols(symbols), where=where)
         return page(frame, _limit(limit), int(offset))

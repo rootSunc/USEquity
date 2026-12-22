@@ -367,3 +367,136 @@ def test_refresh_reads_quarters_then_the_filings_since(lake, tmp_path):
     assert downloads == [downloads[0]] and downloads[0].endswith("2026q4_form345.zip")
     kept = lake.load("insider_transactions").filter(pl.col("accession") == later)
     assert kept.height == 4 and kept["package"].null_count() == 4
+
+
+def _seed_xml(lake, accessions):
+    with lake.write("xml-index") as write:
+        write.put(
+            "filings",
+            _filings(
+                [
+                    (accession, "4", filed, datetime.combine(filed, datetime.min.time(), UTC))
+                    for accession, filed in accessions.items()
+                ]
+            ),
+        )
+        write.complete(insider.DATASET, ["2026q3"])
+        write.complete(insider.FOOTNOTES, ["2026q3"])
+        write.commit()
+
+
+@pytest.mark.failing_step
+def test_scheduled_history_retries_never_mask_current_errors(lake, monkeypatch):
+    import json
+    from datetime import timedelta
+    from time import monotonic
+
+    from usequity import cli, health, schedule, versions
+    from usequity.steps.run import roles_for
+
+    recent = "0000905148-26-009999"
+    a, b, empty = (f"0000905148-03-{n:06}" for n in (1, 2, 3))
+    _seed_xml(
+        lake,
+        {
+            recent: date(2026, 12, 16),
+            a: date(2003, 7, 1),
+            b: date(2003, 7, 2),
+            empty: date(2003, 7, 3),
+        },
+    )
+    asked = []
+    statuses = {a: 502, b: 504}
+
+    def transport(url, headers, timeout):
+        if url == form345.LISTING_URL:
+            return Response(
+                200,
+                b'<a href="/files/datastandardsinnovation/data/insider-transactions-data-sets/2026q3_form345.zip">',
+            )
+        accession = next(
+            acc for acc in (recent, a, b, empty, ACCESSION) if acc.replace("-", "") in url
+        )
+        asked.append(accession)
+        if accession == empty:
+            return Response(
+                200,
+                b"<ownershipDocument><issuer><issuerCik>1</issuerCik></issuer></ownershipDocument>",
+            )
+        return Response(statuses.get(accession, 200), FIXTURE.read_bytes())
+
+    fetcher = Fetcher({"sec": Policy("sec", attempts=1)}, transport=transport, sleep=lambda _: None)
+    roles = [r for r in roles_for(fetcher) if r.dataset == "insider_transactions"]
+    monkeypatch.setattr(cli, "fetcher_for", lambda lake: fetcher)
+    monkeypatch.setattr(cli.access, "assignments", lambda root: roles)
+    real_claim = schedule.claim
+    real_update = cli.update
+    moment = datetime(2026, 12, 19, 11, 30, tzinfo=UTC)
+    monkeypatch.setattr(schedule, "claim", lambda root, at: real_claim(root, at, moment))
+    monkeypatch.setattr(
+        cli, "update", lambda lake, **kwargs: real_update(lake, now=moment, **kwargs)
+    )
+    tick = ["--root", str(lake.root), "schedule", "tick", "--at", "06:30"]
+    journal = health.journal(lake.root)
+    for i, expected in enumerate([2, 1, 0]):
+        started = monotonic()
+        assert cli.main(tick) == 0
+        elapsed = monotonic() - started
+        assert cli.main(tick) == 0  # same day is claimed only once
+        runs = health.runs(lake)
+        assert len(runs) == i + 1
+        run = runs[-1]
+        assert run["code"] == versions.running()
+        steps = {r["step"]: r for r in journal.steps(run["run_id"])}
+        assert steps["retention"]["status"] == "success"
+        assert steps["insider transactions"]["status"] == "success"
+        assert (
+            run["status"]
+            == steps["insider history"]["status"]
+            == ("degraded" if expected else "success")
+        )
+        counts = run["metadata"]["insider_xml"]
+        assert counts["current"]["success"] == int(i == 0)
+        history = counts["history"]
+        assert history["failed"] == history["remaining"] == expected
+        assert history["empty"] == int(i == 0)
+        assert history["delta"] == -1
+        retries = json.loads((lake.root / insider.RETRY_FILE).read_text())["history"]
+        assert len(retries) == expected
+        print(
+            "SCHEDULE_EVIDENCE",
+            json.dumps(
+                dict(
+                    day=str(moment.date()),
+                    seconds=round(elapsed, 3),
+                    code=run["code"],
+                    status=run["status"],
+                    retention=steps["retention"]["status"],
+                    xml=counts,
+                )
+            ),
+        )
+        if i == 0:
+            assert asked == [recent, a, b, empty]
+            assert retries[a]["status"] == 502 and retries[b]["status"] == 504
+            assert set(lake.load(insider.OWNERS)["accession"]) == {recent}
+            early = Report()
+            insider.refresh_history(
+                lake, fetcher, early, moment + timedelta(hours=1), limit=1, footnote_limit=0
+            )
+            assert early.insider_xml["history"]["deferred"] == 2
+            assert early.insider_xml["history"]["requested"] == 0 and len(asked) == 4
+            statuses.pop(a)
+        elif i == 1:
+            assert retries[b]["attempts"] == 2
+            statuses.pop(b)
+        moment += timedelta(days=1)
+    assert asked == [recent, a, b, empty, a, b, b]
+    assert lake.load(insider.DATASET).group_by("accession").len()["len"].to_list() == [4, 4, 4]
+    assert insider.pending(lake, insider.XML_FROM).is_empty()
+    _seed_xml(lake, {ACCESSION: date(2026, 12, 18)})
+    statuses[ACCESSION] = 502
+    assert cli.main(tick) == 3
+    run = health.runs(lake)[-1]
+    assert run["status"] == "failed" and run["metadata"]["insider_xml"]["current"]["failed"] == 1
+    assert {s["step"]: s["status"] for s in journal.steps(run["run_id"])}["retention"] == "blocked"
