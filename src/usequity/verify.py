@@ -450,6 +450,7 @@ def verify(
                 checks.append(Check(f"{name} inputs", "fail", "pending rebuild: run `useq sync`"))
     if snapshot is None and datasets is None:
         checks += _coverage(lake, now)
+        checks += [Check("lost cells", "info", note) for note in health.loss_notes(lake)]
         checks += [Check(*found) for found in replay.replay(lake)]
     findings = checked_findings(
         as_finding(check, dataset=check.name if check.name in lake.registry.names() else "lake")

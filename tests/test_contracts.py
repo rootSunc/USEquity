@@ -49,6 +49,14 @@ def test_read_semantics_are_part_of_the_contract():
     assert live["reads"]["adjust"] == ["hfq", "qfq", "total_return"]
     assert live["reads"]["as_of"] == "available"
     assert "listed_common" in live["reads"]["universe"]
+    assert live["reads"]["liquid"]["previous_sessions"] == 21
+    assert live["reads"]["liquid"]["group_by"] == "security_id"
+    assert live["reads"]["receipt_version"] == 2
+    inputs = live["reads"]["inputs"]
+    assert inputs["availability_lookup"] == "as_of_or_fact_collapse"
+    assert inputs["fundamentals_as_of"] == ["filings", "financial_facts"]
+    assert "shares_outstanding" in inputs["universe"]["market_cap"]
+    assert "securities" not in inputs["universe"]["liquid"]
     assert live["macro_version"]
     bars = live["datasets"]["daily_bars"]
     assert bars["prices"] == ["open", "high", "low", "close", "last", "vwap"]

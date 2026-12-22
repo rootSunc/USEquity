@@ -433,8 +433,10 @@ def _coverage_note(spec, cells) -> str:
         if counts["gap"]:
             return "refresh due"
         return f"current ({cells.cells['period'].max()})" if counts["covered"] else "-"
-    owed = sum(counts[state] for state in ("covered", "empty", "gap"))
+    owed = sum(counts[state] for state in ("covered", "empty", "gap", "lost"))
     note = f"{counts['covered']:,}/{owed:,} {spec.coverage.grain}s"
+    if counts["lost"]:
+        note += f"; {counts['lost']:,} lost"
     if counts["empty"]:
         note += f"; {counts['empty']:,} checked empty"
     if counts["gap"]:
@@ -472,6 +474,8 @@ def _status(args: argparse.Namespace) -> int:
             f"{item.dataset:<20}{item.rows:>13,}{item.files:>7}  "
             f"{item.first or '-':<12}{item.last or '-':<12}{note}"
         )
+    for note in health.loss_notes(lake):
+        print(note)
     stale = derivations.pending(lake)
     if stale:
         print(f"pending rebuild: {', '.join(stale)} (run `useq sync`)")

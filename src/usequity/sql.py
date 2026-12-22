@@ -138,7 +138,7 @@ def views(lake: Lake, snapshot: int | None = None) -> Iterator[Views]:
                 con.execute(
                     "CREATE TEMP VIEW _universe_identity AS SELECT * FROM security_attributes"
                 )
-            for statement in members_macros(_UNIVERSES):
+            for statement in _membership():
                 con.execute(statement)
         yield Views(con, at, tuple(made), unreadable)
 
@@ -153,6 +153,78 @@ _UNIVERSES = UniverseSql(
     identity="_universe_identity",
     identity_where="h.line IS NULL OR h.line <> 'when_issued'",
 )
+
+
+def _membership() -> Iterator[str]:
+    # Core 0.3.4 ranks trailing bars by ticker. Keep its public dispatcher and
+    # the other three pools, replacing the US liquidity body before binding it.
+    for statement in members_macros(_UNIVERSES):
+        if f"MACRO {LIQUID}_members(" in statement:
+            yield _liquid_macro(TRAILING, LIQUID_COUNT)
+        else:
+            yield statement
+
+
+def _liquid_macro(trailing: int, count: int) -> str:
+    """Bound the scan to requested sessions and a single trailing window."""
+    return f"""CREATE OR REPLACE TEMP MACRO liquid_members(
+        start_date := NULL, end_date := NULL
+    ) AS TABLE (
+        WITH bounds AS (
+            SELECT CAST(start_date AS DATE) AS lo, CAST(end_date AS DATE) AS hi
+        ), days AS (
+            SELECT trade_date, row_number() OVER (ORDER BY trade_date) AS idx
+            FROM (
+                SELECT trade_date FROM trading_calendar, bounds
+                WHERE (lo IS NULL OR trade_date >= lo) AND (hi IS NULL OR trade_date <= hi)
+                UNION ALL
+                (SELECT trade_date FROM trading_calendar, bounds
+                 WHERE trade_date < lo ORDER BY trade_date DESC LIMIT {trailing})
+            )
+        ), dollars AS (
+            SELECT idx, b.trade_date, b.symbol, b.close * b.volume AS dollar
+            FROM daily_bars b JOIN days USING (trade_date)
+            WHERE b.close IS NOT NULL AND b.volume IS NOT NULL AND b.symbol IS NOT NULL
+              AND b.trade_date >= (SELECT min(trade_date) FROM days)
+              AND b.trade_date < (SELECT max(trade_date) FROM days)
+        ), lines AS (
+            SELECT h.symbol, 'id:' || h.security_id AS owner_id,
+                   h.start_date AS opened, h.end_date AS closed
+            FROM _universe_identity h
+            WHERE h.security_id IS NOT NULL AND ({_UNIVERSES.identity_where})
+            UNION ALL
+            SELECT DISTINCT b.symbol, 'ticker:' || b.symbol, NULL, NULL
+            FROM dollars b ANTI JOIN _universe_identity h USING (symbol)
+        ), active_days AS (
+            SELECT * FROM days
+            WHERE idx BETWEEN (SELECT min(idx) FROM dollars)
+                          AND (SELECT max(idx) FROM dollars) + {trailing}
+        ), grid AS (
+            SELECT d.idx, h.owner_id, min(h.symbol) AS symbol, sum(b.dollar) AS dollar
+            FROM active_days d JOIN lines h
+              ON (h.opened IS NULL OR d.trade_date >= h.opened)
+             AND (h.closed IS NULL OR d.trade_date <= h.closed)
+            LEFT JOIN dollars b ON b.trade_date = d.trade_date AND b.symbol = h.symbol
+            GROUP BY d.idx, h.owner_id
+        ), scored AS (
+            SELECT idx, symbol, sum(dollar) OVER (
+                PARTITION BY owner_id ORDER BY idx
+                RANGE BETWEEN {trailing} PRECEDING AND 1 PRECEDING
+            ) AS score FROM grid
+        ), picked AS (
+            SELECT idx, trade_date, symbol
+            FROM scored JOIN days USING (idx), bounds
+            WHERE score IS NOT NULL AND (lo IS NULL OR trade_date >= lo)
+              AND (hi IS NULL OR trade_date <= hi)
+            QUALIFY row_number() OVER (PARTITION BY idx ORDER BY score DESC, symbol) <= {count}
+        ), runs AS (
+            SELECT symbol, trade_date,
+                   idx - row_number() OVER (PARTITION BY symbol ORDER BY idx) AS run
+            FROM picked
+        )
+        SELECT symbol AS entity, min(trade_date) AS first, max(trade_date) AS last
+        FROM runs GROUP BY symbol, run
+    )"""
 
 
 def query(lake: Lake, sql: str, *, snapshot: int | None = None) -> pl.DataFrame:
@@ -180,5 +252,5 @@ def macro_statements(registry) -> tuple[str, ...]:
     for name in registry.names():
         statements.extend(adjustment.views(name))
     statements.extend(_point_in_time(registry))
-    statements.extend(members_macros(_UNIVERSES))
+    statements.extend(_membership())
     return tuple(statements)

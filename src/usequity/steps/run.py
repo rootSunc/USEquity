@@ -24,7 +24,7 @@ from usequity.datasets.daily_bars import closes as bar_closes
 from usequity.datasets.daily_bars import coverage as bar_coverage
 from usequity.datasets.daily_bars.spec import GUESSED
 from usequity.datasets.official_closes.prices import factors as derive_factors
-from usequity.health import Report, due, final_session, refreshed_label
+from usequity.health import Report, due, final_session, lost_periods, refreshed_label
 from usequity.market import roles as market_roles
 from usequity.market import vendors
 from usequity.plugins import WatchlistBars, split_answer, watchlist_vendor
@@ -454,6 +454,14 @@ def _fetch_watchlist(
     if all(begin > final for begin in asks.values()):
         return
     due = {symbol: begin for symbol, begin in asks.items() if begin <= final}
+    if any(
+        min(due.values()) <= date.fromisoformat(d) <= final
+        for d in lost_periods(lake, "daily_bars")
+    ):
+        report.failures.append(
+            "watchlist: cannot split adjusted history across lost daily_bars sessions"
+        )
+        return
     gaps = pl.DataFrame(
         {"period": [final.isoformat()] * len(due), "entity": list(due)},
         schema={"period": pl.String, "entity": pl.String},
@@ -576,6 +584,11 @@ def replace_sources(
         return report
 
     replacing_bars = "daily_bars" in changed
+    if replacing_bars and lost_periods(lake, "daily_bars", "official_closes"):
+        report.failures.append(
+            "cannot replace prices with active lost daily_bars or official_closes sessions"
+        )
+        return report
     replacing_actions = "corporate_actions" in changed
     watch_bars = replacing_bars and watchlist_vendor(bars_from) is not None
     watch_actions = replacing_actions and watchlist_vendor(actions_from) is not None

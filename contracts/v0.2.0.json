@@ -1636,7 +1636,7 @@
   },
   "format": "usequity-contract",
   "format_version": 1,
-  "macro_version": "04edee0f9b832c268e843bf34bb3a88d8a1342799e565936c3817b2522cd2d29",
+  "macro_version": "4fd8d30f0f1df8dbd5c902700fd0353967f0f00990f53f946130dc50f4cf5a30",
   "package_version": "0.2.0",
   "reads": {
     "adjust": [
@@ -1645,6 +1645,64 @@
       "total_return"
     ],
     "as_of": "available",
+    "inputs": {
+      "adjust": {
+        "hfq": [
+          "adj_factors",
+          "security_attributes"
+        ],
+        "qfq": [
+          "adj_factors",
+          "security_attributes"
+        ],
+        "total_return": [
+          "adj_factors",
+          "security_attributes"
+        ]
+      },
+      "availability_lookup": "as_of_or_fact_collapse",
+      "fundamentals_as_of": [
+        "filings",
+        "financial_facts"
+      ],
+      "issuer_symbols": [
+        "security_attributes",
+        "securities",
+        "issuers"
+      ],
+      "universe": {
+        "liquid": [
+          "security_attributes",
+          "trading_calendar",
+          "daily_bars"
+        ],
+        "listed_common": [
+          "security_attributes",
+          "securities"
+        ],
+        "listed_etf": [
+          "security_attributes",
+          "securities"
+        ],
+        "market_cap": [
+          "security_attributes",
+          "securities",
+          "trading_calendar",
+          "daily_bars",
+          "shares_outstanding"
+        ]
+      }
+    },
+    "liquid": {
+      "count": 1000,
+      "group_by": "security_id",
+      "line": "regular",
+      "previous_sessions": 21,
+      "tie_break": "selection_day_symbol",
+      "untracked": "isolated_symbol",
+      "version": 2
+    },
+    "receipt_version": 2,
     "universe": [
       "listed_common",
       "listed_etf",

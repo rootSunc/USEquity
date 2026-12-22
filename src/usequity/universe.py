@@ -5,11 +5,11 @@ Four built-in pools, named so a result can be reproduced:
 * ``listed_common`` — the ``security_attributes`` intervals of securities
   whose latest type is ``CS``. Measured 2026-12-02: 10,920 of 35,467 securities.
 * ``listed_etf`` — the same for type ``ETF`` (7,233 that day).
-* ``liquid`` — on each session, the ``LIQUID_COUNT`` symbols with the largest
+* ``liquid`` — on each session, the ``LIQUID_COUNT`` securities with the largest
   dollar volume (close times volume) over the previous ``TRAILING`` sessions,
   not including the session itself, so a day's own bar does not decide whether
-  the day is in the pool. Ties break by symbol. Before the first session there
-  is no membership.
+  the day is in the pool. Use the regular symbol on the selection day.
+  Ties break by that symbol. The first session has no membership.
 * ``market_cap`` — on each session, the ``CAP_COUNT`` common stocks with the
   largest market value: the previous session's close times the latest share
   count filed before the session (``shares_outstanding``, at most ``CAP_AGE``
@@ -38,6 +38,20 @@ LIQUID = "liquid"
 MARKET_CAP = "market_cap"
 NAMES = frozenset({LISTED_COMMON, LISTED_ETF, LIQUID, MARKET_CAP})
 TYPES = {LISTED_COMMON: frozenset({"CS"}), LISTED_ETF: frozenset({"ETF"})}
+
+# The market reader, contracts and receipts share these lookup tables.
+INPUTS = {
+    LISTED_COMMON: ("security_attributes", "securities"),
+    LISTED_ETF: ("security_attributes", "securities"),
+    LIQUID: ("security_attributes", "trading_calendar", "daily_bars"),
+    MARKET_CAP: (
+        "security_attributes",
+        "securities",
+        "trading_calendar",
+        "daily_bars",
+        "shares_outstanding",
+    ),
+}
 
 #: Sessions of dollar volume strictly before the day being judged.
 TRAILING = 21
@@ -89,7 +103,7 @@ def spans(
     if bars is None or sessions is None:
         raise ValueError(f"{name} is computed from daily bars and the session list")
     if name == LIQUID:
-        return _liquid(bars, sessions, trailing, LIQUID_COUNT if count is None else count)
+        return _liquid(bars, history, sessions, trailing, LIQUID_COUNT if count is None else count)
     if shares is None:
         raise ValueError("market_cap is computed from shares_outstanding")
     return _market_cap(
@@ -111,6 +125,10 @@ def members(
     count: int | None = None,
 ) -> pl.DataFrame:
     """The core ``Universe.members`` frame: ``entity``, ``first``, ``last``."""
+    if name == LIQUID and sessions is not None:
+        ordered = sorted(set(sessions))
+        warm = bar_start(ordered, start, trailing)
+        sessions = [d for d in ordered if warm <= d <= end]
     found = spans(
         name,
         securities,
@@ -127,6 +145,12 @@ def members(
         (pl.col("start_date").is_null() | (pl.col("start_date") <= end))
         & (pl.col("end_date").is_null() | (pl.col("end_date") >= start))
     )
+    if name == LIQUID:
+        # Keep the warm-up out of the public interval, even over a weekend.
+        first = next((day for day in sessions if day >= start), None)
+        if first is None:
+            return pl.DataFrame(schema=_MEMBERS)
+        overlapping = overlapping.with_columns(pl.col("start_date").clip(lower_bound=first))
     return overlapping.select(
         pl.col("symbol").alias("entity"),
         # An unknown start was in before the window: membership opens with it.
@@ -155,36 +179,106 @@ def _by_type(
     )
 
 
-def _liquid(bars: pl.DataFrame, sessions: list[date], trailing: int, count: int) -> pl.DataFrame:
+def _liquid(
+    bars: pl.DataFrame, history: pl.DataFrame, sessions: list[date], trailing: int, count: int
+) -> pl.DataFrame:
+    """Rank regular lines by security, including days that have no bar of their own."""
     empty = pl.DataFrame(schema=_SPANS)
     if not sessions or bars.is_empty() or trailing < 1 or count < 1:
         return empty
-    days = sorted(set(sessions))
-    index = {day: i for i, day in enumerate(days)}
+    calendar = pl.Series("trade_date", sorted(set(sessions)), dtype=pl.Date)
     dollars = (
         bars.select("trade_date", "symbol", (pl.col("close") * pl.col("volume")).alias("dollar"))
-        .drop_nulls(["trade_date", "symbol", "dollar"])
-        .filter(pl.col("trade_date").is_in(days))
+        .drop_nulls()
+        .filter(pl.col("trade_date").is_in(calendar.implode()))
+        .sort("trade_date")
     )
     if dollars.is_empty():
         return empty
-    chosen: list[tuple[str, date]] = []
-    for at, day in enumerate(days):
-        window = days[max(0, at - trailing) : at]
-        if not window:
-            continue
-        top = (
-            dollars.filter(pl.col("trade_date").is_in(window))
-            .group_by("symbol")
-            .agg(pl.col("dollar").sum())
-            .sort(["dollar", "symbol"], descending=[True, False])
-            .head(count)
-        )
-        chosen.extend((symbol, day) for symbol in top["symbol"].to_list())
-    if not chosen:
+    held = _liquid_lines(dollars, history)
+    # A long read keeps only one year of candidate sessions and its warm-up in memory.
+    dates = dollars["trade_date"]
+    first = calendar.search_sorted(dates[0]) + 1
+    stop = min(len(calendar), calendar.search_sorted(dates[-1]) + trailing + 1)
+    picked = []
+    for left in range(first, stop, 252):
+        right = min(left + 252, stop)
+        warm = max(0, left - trailing)
+        lo = dates.search_sorted(calendar[warm])
+        hi = dates.search_sorted(calendar[right - 1])
+        if lo < hi:
+            picked.append(
+                _liquid_window(
+                    dollars[lo:hi], held, calendar[warm:right], left - warm, trailing, count
+                )
+            )
+    if not picked:
         return empty
-    picked = pl.DataFrame({"symbol": [s for s, _ in chosen], "trade_date": [d for _, d in chosen]})
-    return _runs(picked, index)
+    return _runs(pl.concat(picked), {day: i for i, day in enumerate(calendar)})
+
+
+def _liquid_lines(bars: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
+    """A watchlist symbol absent from the entire directory has its own isolated key."""
+    if history.is_empty():
+        history = pl.DataFrame(schema={**_SPANS, "security_id": pl.String})
+    unknown = (
+        bars.select("symbol")
+        .unique()
+        .join(history.select("symbol"), on="symbol", how="anti")
+        .with_columns(
+            start_date=pl.lit(None, dtype=pl.Date),
+            end_date=pl.lit(None, dtype=pl.Date),
+            owner=pl.lit("ticker:") + pl.col("symbol"),
+        )
+    )
+    known = (
+        _regular(history)
+        .drop_nulls(["security_id"])
+        .select("symbol", "start_date", "end_date", owner=pl.lit("id:") + pl.col("security_id"))
+    )
+    # Integer keys keep the rolling window small.
+    return pl.concat([known, unknown], how="vertical_relaxed").with_columns(
+        pl.col("owner").rank("dense")
+    )
+
+
+def _liquid_window(
+    dollars: pl.DataFrame,
+    held: pl.DataFrame,
+    calendar: pl.Series,
+    first: int,
+    trailing: int,
+    count: int,
+) -> pl.DataFrame:
+    # Expand only active intervals. A missing bar occupies its session in the
+    # calendar. A gap between intervals still consumes time in the RANGE window.
+    opens = calendar.search_sorted(held["start_date"].fill_null(calendar[0]))
+    closes = calendar.search_sorted(held["end_date"].fill_null(calendar[-1]), side="right")
+    grid = (
+        held.select("owner", "symbol", idx=pl.int_ranges(opens, closes))
+        .explode("idx")
+        .drop_nulls("idx")
+        .with_columns(trade_date=pl.lit(calendar).gather("idx"))
+        .join(dollars, on=["trade_date", "symbol"], how="left")
+        .group_by("owner", "idx")
+        .agg(
+            pl.col("symbol").min(),
+            pl.col("dollar").sum().alias("total"),
+            pl.col("dollar").count().alias("observed"),
+        )
+        .sort("owner", "idx")
+    )
+    scores = grid.rolling("idx", period=f"{trailing}i", closed="left", group_by="owner").agg(
+        pl.col("total").sum(), pl.col("observed").sum()
+    )
+    return (
+        scores.with_columns(grid["symbol"])
+        .filter((pl.col("idx") >= first) & (pl.col("observed") > 0))
+        .sort(["idx", "total", "symbol"], descending=[False, True, False])
+        .group_by("idx", maintain_order=True)
+        .head(count)
+        .select("symbol", trade_date=pl.lit(calendar).gather("idx"))
+    )
 
 
 def _covers(day: str) -> pl.Expr:

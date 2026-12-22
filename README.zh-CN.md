@@ -93,7 +93,8 @@ uv run useq schedule install     # 每天纽约时间 06:30 运行 sync
 
 写湖的命令（`sync`、`repair`、`clean`、`mark-lost --apply`、`upgrade --apply`、`sec import`）会排队：另一个写入在跑时，新命令等它跑完，并说明在等什么，而不是报错。`--detach` 把 `sync` 或 `repair` 交给后台进程，命令立即返回；定时同步也这样运行，`status` 会列出排队和运行中的任务。
 
-来源永久不再提供某些日子时，`useq mark-lost <数据集> --start … --end … --reason "…" --apply` 把它们记为丢失：之后不再去问，`status` 会显示原因；以后真有数据写入仍然算数。`--withdraw` 撤销。
+来源永久不再提供某些日子时，`useq mark-lost <数据集> --start … --end … --reason "…" --apply` 把它们记为丢失：之后跳过这些请求，`status`、全湖 `check` 和控制台显示原因。后续入湖的数据仍计入覆盖。用 `--withdraw --apply` 撤销。
+日期窗口按整交易日（日线、官方收盘、卖空量）、整月（空头余额、交割失败）或整季度（内部人、13F）选择。共用的 SEC 文件只要触及任一表的丢失季度就暂缓，文件目录仍可查询。文件历史由常规同步补齐，价格历史用 `sync --start`。自选股复权历史与标记重叠时会拒绝请求，价格源切换也要求先撤销相关标记。
 
 `update`、`backfill`、`verify` 已改名为 `sync`、`sync --start`、`check`；旧名在下一个版本之前仍可用，会给出提示。
 
@@ -114,14 +115,16 @@ lake.scan("daily_bars", symbols=["AAPL"], start="2020-01-01").collect()  # 与 l
 ```
 
 论文或回测可以引用一份冻结：`useq snapshot create --dataset daily_bars --out paper`
-复制当前快照上的湖，并保存每次读取的凭证。`useq snapshot replay paper` 按这些凭证再读一遍；同一凭证得到同样的行。
+复制当前快照上的湖，并保存每次读取的凭证。`useq snapshot replay paper` 先核对版本，再用冻结副本重读，逐列检查类型、行序和数值。
+
+`rows, receipt = lake.load_with_receipt("fundamentals")` 会记录存量财务表和决定最新版本的申报受理时间。传入日期或时间戳时由申报和财务事实重建。复用结果前可用 `receipt.same_rows(other)` 比较凭证。旧包请用 `research.json` 中记录的 USEquity 和 Core 版本重放，详见[凭证版本与参数](contracts/migrations/0.2.0/receipts.md)。
 
 [`examples/`](examples/README.md) 里的例子能在示例湖上跑：动量排名保留后来退市的证券，财报漂移从市场能够反应的那个交易日算起，组合收益分别计入和不计入退市收益。`openbb-usequity` 把同一份日线从本地湖提供给 OpenBB。
 
 - `symbols=["META"]` 指一只证券：包括它叫 FB 时的行，不包括更早用过 META 的另一只证券。加 `as_of` 则指那一天持有这个代码的证券。跨时间分析按 `security_id` 分组，不要按 `symbol`。
 - `adjust` 在原价旁边加 `adj_*` 列：`hfq`、`qfq` 只按拆股复权，`total_return` 还计入现金分红和拆分。
 - SEC 数据集上的 `as_of` 只保留当时已知的；带时区的时间戳按 EDGAR 受理时刻。
-- `universe` 只保留当天在股票池里的代码：`listed_common`、`listed_etf`、`liquid`（前 21 个交易日成交额前 1000）或 `market_cap`（前一日收盘价乘当天之前申报的股数，普通股前 1000）。
+- `universe` 只保留当天在股票池里的代码：`listed_common`、`listed_etf`、`liquid`（按证券汇总前 21 个交易日成交额，取前 1000 名在选股日的常规代码）或 `market_cap`（前一日收盘价乘当天之前申报的股数，普通股前 1000）。
 
 命令行同样可以读，输出表格或 `.parquet`、`.csv` 文件：
 

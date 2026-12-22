@@ -33,6 +33,23 @@ where both tickers traded the day before, keeps both changes.
 research by `security_id`. An interval whose start is empty began before the
 lake can date it.
 
+### The liquid universe
+
+For each session we sum unadjusted close times volume across the preceding 21
+market sessions per security. We use the interval active on each bar date,
+then the regular ticker active on the selection day. A rename carries turnover
+forward. A different security reusing that ticker starts with its own trades.
+Expired lines, gaps in known identity, null owners and when-issued lines do
+not qualify. A watchlist ticker absent from the entire identity table competes
+under its own isolated key. Renames and reuse cannot be inferred for such a ticker.
+
+One priced bar with volume in the window suffices. A missing bar consumes a
+session without adding turnover. The selection day needs no bar, so loading
+daily bars may return fewer rows than the number of members. A security with
+multiple regular tickers contributes their combined turnover and uses the
+lexicographically first active ticker. Rank by descending turnover, then by
+that ticker ascending, keeping at most 1,000 securities.
+
 ### `security_events`
 
 Listings, renames and delistings. The delisting reason is read from the

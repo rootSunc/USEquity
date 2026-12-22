@@ -865,3 +865,39 @@ def test_repricing_recovers_after_interruption_and_matches_clean_run(tmp_path, m
     assert "returns inputs" in verify(lake, snapshot=interrupted).failed
     assert backfill_official(source) == 0
     assert digests(source) == digests(lake)
+
+
+def test_price_requests_observe_interior_losses_and_withdrawals(tmp_path, exclude_period):
+    from usequity.health import Report
+    from usequity.sample import build
+    from usequity.steps import bars
+
+    lake = build(tmp_path / "prices")
+    market = Market()
+    fetcher = market.fetcher(lake.root)
+    first, day, last = (date(2024, 1, d) for d in (2, 3, 4))
+    with exclude_period(lake, "official_closes", day):
+        assert bars.fetch_official_closes(lake, fetcher, Report(), day, day, archive=True) == 0
+        assert bars.fetch_official_closes(lake, fetcher, Report(), day, day) == 0
+        assert not market.asked
+    assert bars.fetch_official_closes(lake, fetcher, Report(), day, day) == 1
+    assert market.asked
+    market.asked.clear()
+    with lake.write("remove") as write:
+        write.replace("daily_bars", Lake.load(lake, "daily_bars").clear())
+        write.commit()
+    with exclude_period(lake, "daily_bars", day):
+        bars.backfill(
+            lake,
+            fetcher,
+            Report(),
+            roles_for(fetcher),
+            first,
+            last,
+            moment=datetime(2024, 2, 1, tzinfo=UTC),
+            uncovered=False,
+            progress=lambda _: None,
+        )
+        assert [(q["start"], _last_day(q["end"])) for _, q in market.asked] == [
+            (str(d), d) for d in (first, last)
+        ]

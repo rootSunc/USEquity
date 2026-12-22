@@ -122,7 +122,7 @@ def lake(tmp_path):
         pytest.skip(str(exc))
 
 
-def test_refresh_reads_each_file_once_and_the_cusips_follow(lake):
+def test_refresh_reads_each_file_once_and_the_cusips_follow(lake, exclude_period):
     pages = {"page": b'<a href="/files/data/fails-deliver-data/cnsfails202606a.zip">'}
 
     def transport(url, headers, timeout):
@@ -140,6 +140,9 @@ def test_refresh_reads_each_file_once_and_the_cusips_follow(lake):
 
     fetcher = Fetcher({"sec": Policy("sec")}, transport=transport, sleep=lambda _: None)
     report = Report()
+    with exclude_period(lake, "fails_to_deliver", date(2026, 6, 9)):
+        step.refresh(lake, fetcher, report, download=download)
+        assert not downloads
     step.refresh(lake, fetcher, report, download=download)
     step.refresh(lake, fetcher, report, download=download)
     assert not report.failures and len(downloads) == 1

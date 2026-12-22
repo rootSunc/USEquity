@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Read receipts v2 record availability lookups even when selecting the
+  latest filing without a cutoff. Dated fundamentals cite the raw facts and
+  filings used for reconstruction. Replay checks package, receipt, rule and
+  SQL versions before reading. Use the recorded environment for older freezes.
+
+- The liquid universe ranks securities across ticker changes. Python and the
+  SQL membership macros use the prior 21 sessions and the regular ticker on
+  the selection day. Recompute saved memberships with the updated reader.
+
 - Scheduled insider XML work has separate current, historical and footnote
   budgets. Failed historical requests are tracked by accession with backoff.
   The step reports degraded coverage while ordinary retention remains eligible.

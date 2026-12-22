@@ -24,7 +24,7 @@ from pathlib import Path
 import polars as pl
 from equitylake_core.app.journal import Journal
 from equitylake_core.app.steps import Outcome, Status
-from equitylake_core.coverage import attempted, label
+from equitylake_core.coverage import attempted, label, lost, lost_summary
 from equitylake_core.lake import Commit, Lake
 from equitylake_core.plan import Plan, Scope, plan
 
@@ -54,6 +54,33 @@ class Report:
     outcomes: dict[str, Outcome] = field(default_factory=dict)
     #: Logical documents, not HTTP attempts. Current XML and each backlog are separate.
     insider_xml: dict[str, dict[str, int]] = field(default_factory=dict)
+
+
+def completed_files(lake: Lake, dataset: str) -> set[str]:
+    """Provider package names, excluding planner cells cleared by a withdrawal."""
+    with lake.catalog() as catalog:
+        checks = attempted(catalog, dataset)
+    return set(
+        checks.filter(
+            (pl.col("outcome") == "complete") & ~pl.col("run").str.starts_with("mark-lost-")
+        )["period"]
+    )
+
+
+def lost_periods(lake: Lake, *datasets: str) -> set[str]:
+    """Active exclusions, shared across datasets delivered in a single request."""
+    with lake.catalog() as catalog:
+        return {period for name in datasets for period in lost(attempted(catalog, name))["period"]}
+
+
+def loss_notes(lake: Lake) -> list[str]:
+    """The same live ledger explanations for status, check and the console."""
+    with lake.catalog() as catalog:
+        losses = lost_summary(catalog)
+    return [
+        f"{name}: {count:,} lost ({first}..{last}) — {reason}"
+        for name, reason, first, last, count, _ in losses.iter_rows()
+    ]
 
 
 def final_session(lake: Lake, now: datetime) -> date | None:

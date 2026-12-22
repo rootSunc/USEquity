@@ -35,7 +35,7 @@ from equitylake_core.lock import lake_lock
 from equitylake_core.source import Fetcher, FetchError, gather
 
 from usequity.datasets.insider_transactions import sec as form345
-from usequity.health import Report
+from usequity.health import Report, completed_files, lost_periods
 from usequity.sources import sec
 
 DATASET = "insider_transactions"
@@ -56,9 +56,7 @@ _FILING_COLUMNS = ["cik", "accession", "form", "filed", "primary_document"]
 
 def done(lake: Lake) -> set[str]:
     """The quarters already read."""
-    with lake.catalog() as catalog:
-        checks = attempted(catalog, DATASET)
-    return set(checks.filter(pl.col("outcome") == "complete")["period"].to_list())
+    return completed_files(lake, DATASET)
 
 
 def after(quarter: str) -> date:
@@ -99,7 +97,12 @@ def refresh(
     listed = dict(listing.rows.iter_rows()) if "quarter" in listing.rows.columns else {}
     read = done(lake)
     noted = _footnote_quarters(lake)
+    excluded = lost_periods(lake, DATASET, OWNERS)
     owed = [quarter for quarter in listed if quarter not in read or quarter not in noted]
+    deferred = [q for q in owed if q.upper() in excluded]
+    if deferred:
+        report.notes.append(f"insider: deferred shared packages (lost {deferred})")
+        owed = [q for q in owed if q not in deferred]
     if owed and not _read_quarters(lake, fetcher, report, owed, listed, download, progress):
         return
     read |= set(owed)
@@ -240,6 +243,15 @@ def _read_from_filings(lake: Lake, quarter: str) -> pl.DataFrame:
     )
 
 
+def _eligible(lake: Lake, filings: pl.DataFrame) -> pl.DataFrame:
+    excluded = lost_periods(lake, DATASET, OWNERS)
+    if not excluded or filings.is_empty():
+        return filings
+    filed = pl.col("filed").dt
+    quarter = pl.format("{}Q{}", filed.year(), filed.quarter())
+    return filings.filter(~quarter.is_in(sorted(excluded)))
+
+
 def pending(lake: Lake, since: date, until: date | None = None) -> pl.DataFrame:
     """Ownership filings in *since*..*until* that the lake has neither rows nor an answer for."""
     names = _names(lake)
@@ -267,7 +279,7 @@ def pending(lake: Lake, since: date, until: date | None = None) -> pl.DataFrame:
         filings = filings.join(
             answered.select(pl.col("entity").alias("accession")), on="accession", how="anti"
         )
-    return filings
+    return _eligible(lake, filings)
 
 
 def pending_footnotes(lake: Lake) -> pl.DataFrame:
@@ -300,7 +312,8 @@ def pending_footnotes(lake: Lake) -> pl.DataFrame:
         where=pl.col("accession").is_in(xml["accession"].implode()),
     ).unique("accession", keep="first", maintain_order=True)
     return (
-        filings.join(xml, on="accession", how="inner")
+        _eligible(lake, filings)
+        .join(xml, on="accession", how="inner")
         .filter(pl.col("primary_document").str.ends_with(".xml"))
         .sort("filed", "accession")
     )

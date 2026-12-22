@@ -14,7 +14,7 @@ from usequity.datasets.daily_bars import closes
 from usequity.datasets.daily_bars import coverage as bar_coverage
 from usequity.datasets.daily_bars.source import fetch_day, fetch_range
 from usequity.datasets.official_closes.source import fetch_session, listing_on
-from usequity.health import SETTLE, Report, coverage
+from usequity.health import SETTLE, Report, coverage, lost_periods
 from usequity.roles import Assignment, sources_for
 from usequity.sources import alpaca, massive
 
@@ -52,6 +52,7 @@ def fetch_sessions(
         target = [day for day in target if day in only]
     if not target:
         return
+    excluded_closes = lost_periods(lake, "official_closes")
     pending = bar_coverage.pending(lake)
     stored = bar_coverage.symbols_by_day(
         Lake.load(
@@ -90,7 +91,7 @@ def fetch_sessions(
             if accepted != found.bars.height:
                 missing = (missing or set()) | (incoming - have)
             bar_coverage.record(write, day, previous, missing)
-            if accepted and have:
+            if accepted and have and day.isoformat() not in excluded_closes:
                 write.partial("official_closes", [day.isoformat()])
             commit = write.commit(message=f"daily_bars {day}")
         if commit is not None:
@@ -147,7 +148,9 @@ def backfill(
     be repeated. A ticker the history does not know of is not fetched.
     """
     last = min(end or moment.date(), moment.date())
-    due = [day for day in _sessions_due(lake, start, moment) if day <= last]
+    excluded = {date.fromisoformat(d) for d in lost_periods(lake, "daily_bars")}
+    excluded_closes = lost_periods(lake, "official_closes")
+    due = [day for day in _sessions_due(lake, start, moment) if day <= last and day not in excluded]
     retries = set() if uncovered else set(due) & bar_coverage.pending(lake).keys()
     if retries:
         fetch_sessions(lake, fetcher, report, roles, start, moment, only=retries)
@@ -178,7 +181,17 @@ def backfill(
         if not symbols:
             continue
         try:
-            bars = fetch_range(fetcher, symbols, target[0], target[-1])
+            # Cut the HTTP ranges themselves, including holes inside a month.
+            cuts = [d for d in sorted(excluded) if target[0] < d < target[-1]]
+            starts = [target[0], *(d + timedelta(days=1) for d in cuts)]
+            ends = [*(d - timedelta(days=1) for d in cuts), target[-1]]
+            bars = pl.concat(
+                [
+                    fetch_range(fetcher, symbols, days[0], days[-1])
+                    for low, high in zip(starts, ends, strict=True)
+                    if (days := [d for d in target if low <= d <= high])
+                ]
+            )
         except FetchError as exc:
             report.notes.append(f"{first:%Y-%m}: not fetched ({exc})")
             if uncovered:
@@ -208,7 +221,14 @@ def backfill(
             with lake.write(f"backfill-{first:%Y%m}") as write:
                 accepted = closes.put(write, lake, bars)
                 if uncovered and accepted:
-                    write.partial("official_closes", [day.isoformat() for day in sorted(got)])
+                    write.partial(
+                        "official_closes",
+                        [
+                            day.isoformat()
+                            for day in sorted(got)
+                            if day.isoformat() not in excluded_closes
+                        ],
+                    )
                 if accepted != bars.height:
                     for day, symbols in bar_coverage.symbols_by_day(bars).items():
                         bar_coverage.record(write, day, None, symbols)
@@ -251,7 +271,7 @@ def fetch_official_closes(
     # A late bar can reopen a session previously answered with rows or no prints.
     with lake.catalog() as catalog:
         attempts = attempted(catalog, "official_closes")
-    empty_days = attempts.filter(pl.col("outcome") == "empty")["period"]
+    empty_days = attempts.filter(pl.col("outcome").is_in(["empty", "lost"]))["period"]
     partial_days = attempts.filter(pl.col("outcome") == "partial")["period"]
     have |= {date.fromisoformat(period) for period in empty_days}
     partial = {date.fromisoformat(period) for period in partial_days}

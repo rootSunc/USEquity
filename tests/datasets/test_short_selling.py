@@ -54,7 +54,9 @@ def lake(tmp_path):
     return found
 
 
-def test_short_volume_reads_each_session_once_and_waits_for_a_missing_file(lake, monkeypatch):
+def test_short_volume_reads_each_session_once_and_waits_for_a_missing_file(
+    lake, monkeypatch, exclude_period
+):
     monkeypatch.setattr(short, "FIRST_DAY", date(2026, 11, 30))
     asked: list[str] = []
     body = (FIXTURES / "CNMSshvol20261217.txt").read_bytes()
@@ -71,6 +73,13 @@ def test_short_volume_reads_each_session_once_and_waits_for_a_missing_file(lake,
     fetcher = Fetcher({"finra": Policy("finra")}, transport=transport, sleep=lambda _: None)
     report = Report()
     now = datetime(2026, 12, 18, 23, tzinfo=UTC)
+    with exclude_period(lake, "short_volume", date(2026, 12, 17)):
+        short.refresh_volume(lake, fetcher, Report(), now, limit=1)
+        # Request only the marked day and the following one.
+        monkeypatch.setattr(short, "FIRST_DAY", date(2026, 12, 17))
+        short.refresh_volume(lake, fetcher, Report(), now)
+        assert asked and all("20261217" not in url for url in asked)
+        monkeypatch.setattr(short, "FIRST_DAY", date(2026, 11, 30))
     short.refresh_volume(lake, fetcher, report, now)
     stored = lake.load("short_volume", start=date(2026, 12, 16))
     assert stored.group_by("trade_date").len().sort("trade_date").rows() == [
@@ -102,7 +111,7 @@ def test_a_refusing_finra_answers_no_session(lake, monkeypatch):
     assert not short._done(lake, "short_volume")
 
 
-def test_short_interest_reads_every_page_and_rereads_the_latest(lake):
+def test_short_interest_reads_every_page_and_rereads_the_latest(lake, exclude_period):
     page = json.loads((FIXTURES / "short_interest.json").read_text())
     asked: list[tuple[str, int]] = []
 
@@ -122,6 +131,9 @@ def test_short_interest_reads_every_page_and_rereads_the_latest(lake):
 
     fetcher = Fetcher({"finra": Policy("finra")}, transport=transport, sleep=lambda _: None)
     report = Report()
+    with exclude_period(lake, "short_interest", date(2026, 11, 13)):
+        short.refresh_interest(lake, fetcher, report)
+        assert not asked
     short.refresh_interest(lake, fetcher, report)
     assert not report.failures, report.failures
     assert asked == [

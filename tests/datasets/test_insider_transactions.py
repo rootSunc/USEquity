@@ -295,7 +295,7 @@ def _filings(rows: list[tuple[str, str, date, datetime]]) -> pl.DataFrame:
     )
 
 
-def test_refresh_reads_quarters_then_the_filings_since(lake, tmp_path):
+def test_refresh_reads_quarters_then_the_filings_since(lake, tmp_path, exclude_period):
     later = "0000905148-26-009999"
     with lake.write("filings") as write:
         write.put(
@@ -336,6 +336,15 @@ def test_refresh_reads_quarters_then_the_filings_since(lake, tmp_path):
 
     fetcher = Fetcher({"sec": Policy("sec")}, transport=transport, sleep=lambda _: None)
     report = Report()
+    with exclude_period(lake, "insider_owners", date(2026, 9, 30)):
+        insider.refresh(lake, fetcher, report, download=download)
+        assert not downloads and asked == [form345.LISTING_URL]
+        asked.clear()
+    with exclude_period(lake, "insider_transactions", date(2026, 9, 30)):
+        assert insider.pending(lake, date(2026, 9, 1))["accession"].to_list() == [later]
+        insider.refresh(lake, fetcher, report, download=download)
+        assert not downloads
+        asked.clear()
     insider.refresh(lake, fetcher, report, download=download)
     assert not report.failures, report.failures
     assert len(downloads) == 1 and downloads[0].endswith("2026q3_form345.zip")

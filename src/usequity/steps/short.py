@@ -17,14 +17,14 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
 import polars as pl
-from equitylake_core.coverage import attempted
+from equitylake_core.coverage import attempted, label
 from equitylake_core.lake import Lake
 from equitylake_core.lock import lake_lock
 from equitylake_core.source import Fetcher, gather
 
 from usequity.datasets.short_interest import finra as interest
 from usequity.datasets.short_volume import finra as volume
-from usequity.health import Report, final_session
+from usequity.health import Report, final_session, lost_periods
 from usequity.sources.finra import NAME
 
 VOLUME = "short_volume"
@@ -64,7 +64,7 @@ def refresh_volume(
     last = final_session(lake, now)
     if last is None:
         return
-    read = _done(lake, VOLUME)
+    read = _done(lake, VOLUME) | lost_periods(lake, VOLUME)
     owed = [
         day for day in _sessions(lake) if FIRST_DAY <= day <= last and day.isoformat() not in read
     ]
@@ -157,8 +157,10 @@ def refresh_interest(
         return
     listed = listing.rows["settlement_date"].to_list() if listing.rows.height else []
     read = _done(lake, INTEREST)
-    owed = [day for day in listed if day.isoformat() not in read]
-    again = [day for day in listed[-REREAD:] if day not in owed]
+    excluded = lost_periods(lake, INTEREST)
+    eligible = [day for day in listed if label("month", day) not in excluded]
+    owed = [day for day in eligible if day.isoformat() not in read]
+    again = [day for day in listed[-REREAD:] if day in eligible and day not in owed]
     sessions = _sessions(lake)
     unread = []
     for day in owed + again:

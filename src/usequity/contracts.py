@@ -18,13 +18,18 @@ from typing import Any
 from equitylake_core.spec import DatasetSpec, Lookup
 
 from usequity import REGISTRY, __version__
+from usequity.adjust import SplitAdjustment
+from usequity.datasets import fundamentals
+from usequity.identity import ISSUER_INPUTS
 from usequity.sql import macro_statements
 from usequity.steps.derivations import DERIVATIONS
-from usequity.universe import LIQUID, LISTED_COMMON, LISTED_ETF, MARKET_CAP
+from usequity.universe import INPUTS as UNIVERSE_INPUTS
+from usequity.universe import LIQUID, LIQUID_COUNT, LISTED_COMMON, LISTED_ETF, MARKET_CAP, TRAILING
 
 __all__ = [
     "FORMAT",
     "FORMAT_VERSION",
+    "RECEIPT_VERSION",
     "build",
     "committed",
     "dump",
@@ -34,6 +39,7 @@ __all__ = [
 
 FORMAT = "usequity-contract"
 FORMAT_VERSION = 1
+RECEIPT_VERSION = 2
 
 #: Repository root: ``src/usequity/contracts.py`` → two parents up from ``src``.
 _ROOT = Path(__file__).resolve().parents[2]
@@ -53,15 +59,33 @@ def macro_version() -> str:
 def build() -> dict[str, Any]:
     """The contract document of the registry as it stands."""
     datasets = {name: _dataset(REGISTRY[name]) for name in sorted(REGISTRY.names())}
+    adjustments = ["hfq", "qfq", "total_return"]
     return {
         "format": FORMAT,
         "format_version": FORMAT_VERSION,
         "package_version": __version__,
         "macro_version": macro_version(),
         "reads": {
-            "adjust": ["hfq", "qfq", "total_return"],
+            "adjust": adjustments,
+            "receipt_version": RECEIPT_VERSION,
+            "inputs": {
+                "availability_lookup": "as_of_or_fact_collapse",
+                "issuer_symbols": list(ISSUER_INPUTS),
+                "fundamentals_as_of": list(fundamentals.AS_OF_INPUTS),
+                "universe": {k: list(v) for k, v in UNIVERSE_INPUTS.items()},
+                "adjust": {m: list(SplitAdjustment().inputs(m)) for m in adjustments},
+            },
             "as_of": "available",
             "universe": [LISTED_COMMON, LISTED_ETF, LIQUID, MARKET_CAP],
+            "liquid": {
+                "version": 2,
+                "previous_sessions": TRAILING,
+                "count": LIQUID_COUNT,
+                "group_by": "security_id",
+                "line": "regular",
+                "tie_break": "selection_day_symbol",
+                "untracked": "isolated_symbol",
+            },
         },
         "datasets": datasets,
     }

@@ -1,9 +1,45 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, time, timedelta
+
 import pytest
 
 from usequity import config
 from usequity.config import CREDENTIALS_ENV
+
+
+@pytest.fixture
+def exclude_period():
+    """Exclude a real planner cell during a scripted source read, then reopen it."""
+    from contextlib import contextmanager
+
+    from usequity.services.lost import mark_lost
+
+    @contextmanager
+    def exclude(lake, name, day):
+        lag = 1 if lake.registry[name].coverage.grain == "session" else 150
+
+        def change(withdraw):
+            return mark_lost(
+                lake,
+                name,
+                day,
+                day,
+                apply=True,
+                reason="gone",
+                withdraw=withdraw,
+                now=datetime.combine(
+                    day + timedelta(days=lag),
+                    time.min,
+                    tzinfo=UTC,
+                ),
+            )
+
+        assert change(False).applied
+        yield
+        assert change(True).applied
+
+    return exclude
 
 
 @pytest.fixture(autouse=True)

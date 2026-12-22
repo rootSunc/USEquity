@@ -8,6 +8,7 @@ same receipt must return the same rows, even after the live lake has moved on.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -15,8 +16,11 @@ import polars as pl
 from equitylake_core import research as core
 
 from usequity import REGISTRY, USLake
-from usequity.receipt import Receipt, load_with_receipt, read_inputs
+from usequity.contracts import RECEIPT_VERSION, macro_version
+from usequity.receipt import Receipt, load_with_receipt
+from usequity.steps.derivations import DERIVATIONS
 from usequity.upgrade import holds
+from usequity.versions import running
 
 __all__ = ["Frozen", "freeze", "replay"]
 
@@ -45,15 +49,18 @@ def freeze(
     results: list[pl.DataFrame] = []
     needed = list(datasets)
     for item in cited:
+        if not isinstance(item, Mapping) or "dataset" not in item:
+            raise ValueError("each research read needs a dataset")
         dataset = str(item["dataset"])
-        options = dict(item.get("options") or {})
-        if "where" in options:
-            raise ValueError("a research snapshot cannot replay a where expression")
+        extra = set(item) - {"dataset", "options"}
+        if extra:
+            raise ValueError(f"{dataset}: put read parameters {sorted(extra)} in options")
+        options = _options(dataset, item.get("options"))
         frame, receipt = load_with_receipt(lake, dataset, snapshot=snapshot, **options)
-        receipts.append(_plain(receipt.as_dict()))
+        receipts.append(receipt.as_dict())
         results.append(frame)
         needed.append(dataset)
-        needed.extend(read_inputs(lake, dataset, options))
+        needed.extend(receipt.inputs)
     return core.freeze(
         lake,
         destination,
@@ -69,21 +76,22 @@ def freeze(
 def replay(destination: str | Path) -> list[tuple[pl.DataFrame, Receipt]]:
     """Re-read every receipt in *destination*; each frame equals the stored rows."""
     found = core.verify(destination)
-    lake = USLake(core.lake_root(destination), REGISTRY)
     stored_reads = found.get("reads") or []
     receipts = found.get("receipts") or []
     if len(stored_reads) != len(receipts):
         raise ValueError(f"{destination}: receipts and stored reads do not match")
+    # Check every citation before executing any read with different semantics.
+    code, macros = running(), macro_version()
+    checked = [_receipt(item, found["snapshot"], code, macros) for item in receipts]
+    lake = USLake(core.lake_root(destination), REGISTRY)
     replayed = []
     root = Path(destination)
-    for receipt_data, stored in zip(receipts, stored_reads, strict=True):
-        receipt = _receipt(receipt_data)
-        options = dict(receipt.options)
+    for receipt, stored in zip(checked, stored_reads, strict=True):
         frame, again = load_with_receipt(
-            lake, receipt.dataset, snapshot=receipt.snapshot, **options
+            lake, receipt.dataset, snapshot=receipt.snapshot, **receipt.options
         )
         kept = pl.read_parquet(root / stored["path"])
-        if not frame.equals(kept):
+        if frame.schema != kept.schema or not frame.equals(kept):
             raise ValueError(
                 f"{destination}: {receipt.dataset} reread with its receipt is not the stored rows"
             )
@@ -95,24 +103,60 @@ def replay(destination: str | Path) -> list[tuple[pl.DataFrame, Receipt]]:
     return replayed
 
 
-def _plain(value: Any) -> Any:
-    """JSON-ready values: dates and times as ISO text, the rest as they are."""
-    if isinstance(value, dict):
-        return {str(key): _plain(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_plain(item) for item in value]
-    if hasattr(value, "isoformat") and not isinstance(value, (str, bytes)):
-        return value.isoformat()
-    return value
+def _options(dataset: str, values: Any) -> dict[str, Any]:
+    """Options that survive the JSON round trip, checked on both sides."""
+    if values is None:
+        return {}
+    if not isinstance(values, Mapping):
+        raise ValueError(f"{dataset}: read options must be a mapping")
+    options = {}
+    for key, value in values.items():
+        if key == "where":
+            if value is None:
+                continue
+            raise ValueError(f"{dataset}: a research snapshot cannot replay a where expression")
+        if key == "snapshot":
+            raise ValueError(f"{dataset}: set snapshot once on freeze, not per read")
+        if key in ("columns", "symbols"):
+            valid = isinstance(value, (tuple, list)) and all(isinstance(s, str) for s in value)
+        elif key in ("start", "end", "as_of"):
+            valid = isinstance(value, (date, str))
+        elif key in ("adjust", "universe"):
+            valid = isinstance(value, str)
+        elif key == "sort":
+            valid = isinstance(value, bool)
+        else:
+            raise ValueError(f"{dataset}: unsupported replay option {key!r}")
+        if value is None:
+            continue
+        if not valid:
+            raise ValueError(f"{dataset}: unsupported replay value for {key!r}")
+        options[key] = value
+    return options
 
 
-def _receipt(value: Mapping[str, Any]) -> Receipt:
-    return Receipt(
-        snapshot=int(value["snapshot"]),
-        dataset=str(value["dataset"]),
-        options=dict(value.get("options") or {}),
-        inputs=dict(value.get("inputs") or {}),
-        rules={name: int(version) for name, version in dict(value.get("rules") or {}).items()},
-        code=dict(value.get("code") or {}),
-        macros=str(value.get("macros") or ""),
-    )
+def _receipt(value: Mapping[str, Any], snapshot: int, code: dict[str, str], macros: str) -> Receipt:
+    dataset = str(value["dataset"])
+    recorded = value.get("code") or {}
+    version = value.get("version", 1)
+    problem = None
+    if version != RECEIPT_VERSION:
+        problem = f"receipt version {version} (reader supports {RECEIPT_VERSION})"
+    elif recorded != code:
+        problem = f"package versions differ from {code}"
+    elif value.get("macros") != macros:
+        problem = "SQL macro version differs"
+    elif dataset not in REGISTRY:
+        problem = "dataset unavailable"
+    if problem:
+        raise ValueError(f"{dataset}: {problem}. Replay with the recorded environment {recorded}")
+    if value.get("snapshot") != snapshot:
+        raise ValueError(f"{dataset}: receipt snapshot differs from the frozen snapshot {snapshot}")
+    options = _options(dataset, value.get("options"))
+    inputs = dict(value.get("inputs") or {})
+    rules = {name: DERIVATIONS[name].version for name in inputs if name in DERIVATIONS}
+    if value.get("rules") != rules:
+        raise ValueError(
+            f"{dataset}: derivation rule versions differ. Replay with the recorded environment {recorded}"
+        )
+    return Receipt(snapshot, dataset, options, inputs, rules, code, macros, version)

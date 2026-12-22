@@ -153,7 +153,9 @@ def test_listed_members_match_load(lake):
 def test_liquid_members_match_load(lake):
     loaded, made = _kept(lake, "liquid", start=D2, end=D4)
     assert made.equals(loaded)
-    assert set(loaded["symbol"]) <= {"AAA", "SPY", "BBB", "BBX"}
+    assert loaded.filter(trade_date=D3)["symbol"].to_list() == ["AAA", "BBX", "SPY"]
+    named = sql.query(lake, f"SELECT * FROM liquid_members(DATE '{D3}', DATE '{D3}')")
+    assert named.sort("entity").rows() == [(s, D3, D3) for s in ("AAA", "BBX", "SPY")]
 
 
 def test_market_cap_members_match_load_and_do_not_look_ahead(lake):
@@ -175,3 +177,129 @@ def test_members_dispatcher_matches_the_named_macro(lake):
 
 def test_an_unknown_universe_is_empty(lake):
     assert sql.query(lake, "SELECT * FROM members('listed_all', NULL, NULL)").is_empty()
+
+
+def _liquidity_results(days, history, bars, start, end, trailing, count):
+    import duckdb
+
+    from usequity.universe import members
+
+    python = members(
+        "liquid",
+        pl.DataFrame(),
+        history,
+        start,
+        end,
+        bars=bars,
+        sessions=days,
+        trailing=trailing,
+        count=count,
+    )
+    with duckdb.connect() as con:
+        con.register("trading_calendar", pl.DataFrame({"trade_date": days}))
+        con.register("_universe_identity", history)
+        con.register("daily_bars", bars)
+        con.execute(sql._liquid_macro(trailing, count))
+        actual = con.sql(f"""SELECT * FROM liquid_members(
+            start_date := DATE '{start}', end_date := DATE '{end}')""").pl()
+
+    def expand(runs):
+        return [(d, s) for d in days for s, a, b in runs.rows() if a <= d <= b]
+
+    assert python.sort("entity", "first").equals(actual.sort("entity", "first"))
+    return sorted(expand(python))
+
+
+def test_liquidity_renames_reuse_delisting_and_missing_sessions():
+    # A remains eligible without a bar on D2. B gets OLD with no inherited volume.
+    history = pl.DataFrame(
+        {
+            "symbol": ["OLD", "NEW", "OLD", "PEER", "GONE", "WI", "UNRESOLVED"],
+            "start_date": [D1, D2, D2, None, D1, D1, D1],
+            "end_date": [D1, None, None, None, D1, None, None],
+            "security_id": ["A", "A", "B", "C", "D", "C", None],
+            "line": ["regular"] * 5 + ["when_issued", "regular"],
+        }
+    )
+    bars = pl.DataFrame(
+        [
+            (D1, "OLD", 10),
+            (D1, "PEER", 9),
+            (D1, "GONE", 80),
+            (D1, "WI", 99),
+            (D1, "UNRESOLVED", 80),
+            (D1, "WATCH", 1),
+            (D2, "OLD", 8),
+            (D2, "PEER", 1),
+            (D2, "GONE", 120),
+            (D3, "NEW", 2),
+            (D4, "NEW", 500),
+        ],
+        schema=["trade_date", "symbol", "volume"],
+        orient="row",
+    ).with_columns(close=pl.lit(1.0))
+
+    def found(count, start=D1):
+        return _liquidity_results([D1, D2, D3, D4], history, bars, start, D4, 2, count)
+
+    # D2 NEW 10 beats PEER 9. D3 both score 10. D4 only D2 and D3 count.
+    assert found(1) == [(D2, "NEW"), (D3, "NEW"), (D4, "OLD")]
+    assert found(9, D2) == [
+        (D2, "NEW"),
+        (D2, "PEER"),
+        (D2, "WATCH"),
+        (D3, "NEW"),
+        (D3, "OLD"),
+        (D3, "PEER"),
+        (D3, "WATCH"),
+        (D4, "NEW"),
+        (D4, "OLD"),
+        (D4, "PEER"),
+    ]
+
+
+def test_liquidity_matches_a_direct_sum_across_21_sessions_and_block_boundaries():
+    from datetime import timedelta
+    from random import Random
+
+    rng = Random(95)
+    days = [D1 + timedelta(days=i) for i in range(400)]
+    days = [d for d in days if d.weekday() < 5]
+    # The change falls at the boundary of the rolling implementation's blocks.
+    history = pl.DataFrame(
+        {
+            "symbol": ["Z", "A", "Z", "B", "C"],
+            "security_id": ["1", "1", "2", "3", "4"],
+            "start_date": [None, days[253], days[253], None, None],
+            "end_date": [days[252], None, None, None, None],
+            "line": ["regular"] * 5,
+        }
+    )
+
+    def held(d):
+        return {"1": "Z" if d < 253 else "A", "3": "B", "4": "C"} | ({"2": "Z"} if d >= 253 else {})
+
+    trades = {
+        (i, k): rng.randrange(1, 21)
+        for i in range(len(days))
+        for k in held(i)
+        if rng.random() < 0.7
+    }
+    trades[0, "1"] = 5000
+    bars = pl.DataFrame(
+        [(days[i], held(i)[k], v) for (i, k), v in trades.items()],
+        schema=["trade_date", "symbol", "volume"],
+        orient="row",
+    ).with_columns(close=pl.lit(2.0))
+    expected = []
+    for i, day in enumerate(days):
+        scores = []
+        for k, symbol in held(i).items():
+            amounts = [trades[j, k] * 2 for j in range(max(0, i - 21), i) if (j, k) in trades]
+            if amounts:
+                scores.append((-sum(amounts), symbol))
+        expected.extend((day, s) for _, s in sorted(scores)[:2])
+    for first in [0, 22, 253]:
+        assert _liquidity_results(days, history, bars, days[first], days[-1], 21, 2) == sorted(
+            (d, s) for d, s in expected if d >= days[first]
+        )

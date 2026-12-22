@@ -24,6 +24,10 @@ _NEVER = date(9999, 12, 31)
 OWNER: pl.Expr = pl.coalesce(pl.col("security_id"), pl.lit("ticker:") + pl.col("symbol"))
 
 
+# In positional order for ciks_for, including the fallback issuer directory.
+ISSUER_INPUTS = ("security_attributes", "securities", "issuers")
+
+
 def ciks_for(
     attributes: pl.DataFrame,
     securities: pl.DataFrame,

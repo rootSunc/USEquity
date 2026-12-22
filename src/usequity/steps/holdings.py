@@ -10,17 +10,18 @@ once per run.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import polars as pl
-from equitylake_core.coverage import attempted
+from equitylake_core.coverage import label
 from equitylake_core.lake import Lake
 from equitylake_core.lock import lake_lock
 from equitylake_core.source import Fetcher, gather
 
 from usequity.datasets.institutional_holdings import sec as form13f
-from usequity.health import Report
+from usequity.health import Report, completed_files, lost_periods
 from usequity.sources import sec
 
 DATASET = "institutional_holdings"
@@ -32,9 +33,7 @@ PER_RUN = 12
 
 def done(lake: Lake) -> set[str]:
     """The packages already read."""
-    with lake.catalog() as catalog:
-        checks = attempted(catalog, DATASET)
-    return set(checks.filter(pl.col("outcome") == "complete")["period"].to_list())
+    return completed_files(lake, DATASET)
 
 
 def refresh(
@@ -56,7 +55,19 @@ def refresh(
         return
     listed = dict(listing.rows.iter_rows()) if "package" in listing.rows.columns else {}
     read = done(lake)
-    owed = [name for name in listed if name not in read]
+    excluded = lost_periods(lake, DATASET, REPORTS)
+    owed = []
+    for name in listed:
+        if name in read:
+            continue
+        # A rolling SEC package spans at most two calendar quarters.
+        first = form13f.start(name)
+        last = datetime.strptime(name.split("-")[1], "%d%b%Y").date() if "-" in name else first
+        overlap = excluded & {label("quarter", first), label("quarter", last)}
+        if overlap:
+            report.notes.append(f"13F: deferred shared package {name} (lost {sorted(overlap)})")
+        else:
+            owed.append(name)
     if not owed:
         return
     taken = owed if limit is None else owed[:limit]

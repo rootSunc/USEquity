@@ -198,7 +198,7 @@ def lake(tmp_path):
         pytest.skip(str(exc))
 
 
-def test_refresh_reads_each_package_once(lake):
+def test_refresh_reads_each_package_once(lake, exclude_period):
     base = b'<a href="/files/structureddata/data/form-13f-data-sets/'
     pages = {"page": base + b'2022q4_form13f.zip">'}
 
@@ -218,9 +218,15 @@ def test_refresh_reads_each_package_once(lake):
 
     fetcher = Fetcher({"sec": Policy("sec")}, transport=transport, sleep=lambda _: None)
     report = Report()
+    with exclude_period(lake, "institutional_holdings", date(2022, 11, 14)):
+        holdings.refresh(lake, fetcher, report, download=download)
+        assert not downloads
     holdings.refresh(lake, fetcher, report, download=download)
     assert not report.failures and len(downloads) == 1
     pages["page"] += base + b'01sep2026-30nov2026_form13f.zip">'
+    with exclude_period(lake, "institutional_reports", date(2026, 11, 14)):
+        holdings.refresh(lake, fetcher, report, download=download)
+        assert len(downloads) == 1 and "2026Q4" in report.notes[-1]
     holdings.refresh(lake, fetcher, Report(), download=download)
     assert len(downloads) == 2 and downloads[1].endswith("01sep2026-30nov2026_form13f.zip")
     stored = lake.load("institutional_holdings")

@@ -7,7 +7,7 @@ The datasets are grouped as the update builds them; coverage is the same plan
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from equitylake_core.app.serve import Check, Console, Report
@@ -54,16 +54,21 @@ GROUPS = {
 SINCE = date(2016, 1, 1)
 
 
-def report(root: Path) -> Report | None:
+def report(root: Path, *, lake=None) -> Report | None:
     """The last whole-lake `useq check`, as the console shows it."""
     body = verify.saved(root)
-    if body is None:
+    losses = health.loss_notes(lake) if lake is not None else []
+    if body is None and not losses:
         return None
+    if body is None:
+        body = {"at": datetime.now(UTC).isoformat(), "findings": []}
     return Report(
         checks=[
             Check(item.name, item.state, item.detail)
             for item in (verify.as_check(finding) for finding in body["findings"])
-        ],
+            if lake is None or item.name != "lost cells"
+        ]
+        + [Check("lost cells", "info", note) for note in losses],
         at=datetime.fromisoformat(body["at"]),
         snapshot=body.get("snapshot"),
         command="useq check",
@@ -79,7 +84,7 @@ def build(root: str | Path | None = None) -> Console:
         market="US equities",
         groups=GROUPS,
         coverage=lambda: health.coverage(lake),
-        report=lambda: report(where),
+        report=lambda: report(where, lake=lake),
         journal=health.journal(where),
         example="AAPL, META",
         since=SINCE,

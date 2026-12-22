@@ -17,10 +17,11 @@ from usequity.adjust import SplitAdjustment
 from usequity.calendar import EASTERN
 from usequity.datasets import fundamentals
 from usequity.datasets.fundamentals.derive import QUARTER
-from usequity.identity import ciks_for
+from usequity.identity import ISSUER_INPUTS, ciks_for
 from usequity.intervals import IDENTITY, SPAN
 from usequity.market import REGISTRY
 from usequity.universe import CAP_AGE, LIQUID, MARKET_CAP, TRAILING, bar_start
+from usequity.universe import INPUTS as UNIVERSE_INPUTS
 from usequity.universe import spans as universe_spans
 
 __version__ = "0.2.0"
@@ -59,8 +60,13 @@ def _as_of(value: date | datetime | str | None) -> tuple[date | None, date | dat
 
 def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFrame:
     """Membership intervals for *name* over the rows being read."""
-    securities = load("securities", columns=["security_id", "asset_type"])
-    if name not in (LIQUID, MARKET_CAP):
+    needs = UNIVERSE_INPUTS.get(name, ())
+    securities = (
+        load("securities", columns=["security_id", "asset_type"])
+        if "securities" in needs
+        else pl.DataFrame()
+    )
+    if "trading_calendar" not in needs:
         return universe_spans(name, securities, history)
     calendar = load("trading_calendar", end=end, columns=["trade_date"]).sort("trade_date")
     sessions = calendar["trade_date"].to_list()
@@ -70,10 +76,12 @@ def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFram
         "daily_bars",
         start=first,
         end=end,
+        sort=False,
         columns=["trade_date", "symbol", "close"] + (["volume"] if name == LIQUID else []),
     )
     if name == LIQUID:
-        return universe_spans(name, securities, history, bars=bars, sessions=sessions)
+        days = [d for d in sessions if first is None or d >= first]
+        return universe_spans(name, securities, history, bars=bars, sessions=days)
     shares = load(
         "shares_outstanding",
         columns=["security_id", "filed", "as_of_date", "shares"],
@@ -150,8 +158,9 @@ class USLake(Lake):
         USD cash dividends and spin-offs, on the first bar's scale.
 
         *universe* keeps rows whose ticker was in that pool on the row's day:
-        ``listed_common``, ``listed_etf``, ``liquid`` (the 1,000 symbols
-        with the largest dollar volume over the previous 21 sessions), or
+        ``listed_common``, ``listed_etf``, ``liquid`` (the 1,000 securities
+        with the largest dollar volume over the previous 21 sessions,
+        under their regular tickers on the selection day), or
         ``market_cap`` (the 1,000 common stocks with the largest previous close
         times the share count filed before the day).
 
@@ -285,9 +294,7 @@ class USLake(Lake):
         named = pl.lit(True)
         if symbols is not None:
             ciks = ciks_for(
-                load("security_attributes"),
-                load("securities"),
-                load("issuers"),
+                *(load(name) for name in ISSUER_INPUTS),
                 list(symbols),
                 day,
             )
@@ -298,16 +305,17 @@ class USLake(Lake):
             raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
 
         if dataset == "fundamentals" and moment is not None:
+            filings, facts = fundamentals.AS_OF_INPUTS
             accepted = load(
-                "filings",
+                filings,
                 columns=["cik", "accession", "accepted_at"],
                 where=named,
                 as_of=moment,
                 sort=False,
             )
             if accepted.is_empty():
-                return load(dataset, where=pl.lit(False)).select(wanted)
-            frame = _fundamentals_at(load, accepted, named, start, end, where)
+                return pl.DataFrame(schema=fundamentals.COLUMNS).select(wanted)
+            frame = _fundamentals_at(load, facts, accepted, named, start, end, where)
             frame = latest(frame.sort("accession").lazy(), spec, "accepted_at")
             return frame.sort(list(spec.order)).select(wanted).collect()
 
@@ -319,7 +327,7 @@ class USLake(Lake):
         return load(dataset, start=start, end=end, where=predicate, as_of=as_of).select(wanted)
 
 
-def _fundamentals_at(load, accepted, named, start, end, where) -> pl.DataFrame:
+def _fundamentals_at(load, source, accepted, named, start, end, where) -> pl.DataFrame:
     """Derive from available vintages so a same-day restatement cannot leak into a quarter."""
     predicate = (
         named & (pl.col("taxonomy") == "us-gaap") & pl.col("concept").is_in(fundamentals.concepts())
@@ -334,7 +342,7 @@ def _fundamentals_at(load, accepted, named, start, end, where) -> pl.DataFrame:
     if last is not None:
         predicate &= period <= last
         selected &= period <= last
-    facts = load("financial_facts", where=predicate, sort=False)
+    facts = load(source, where=predicate, sort=False)
     frame = fundamentals.derive(facts.join(accepted, on=["cik", "accession"], how="inner"))
     return frame.filter(selected if where is None else selected & where)
 

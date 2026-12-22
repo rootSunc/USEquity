@@ -130,7 +130,12 @@ running.
 
 When a source can no longer serve some days (it dropped them for good), `useq mark-lost
 <dataset> --start … --end … --reason "…" --apply` records that, so they are not asked for again
-and `status` shows why; rows that arrive later still count. `--withdraw` undoes it.
+and `status`, the whole-lake `check` and the console show why. Later rows still count.
+Use `--withdraw --apply` to reopen the cell. The window selects whole sessions (bars, closes,
+short volume), months (short interest, fails) or quarters (insider and 13F tables).
+A shared SEC package touching a lost quarter waits for withdrawal on both tables. Listings may
+still be queried. Use ordinary sync for file history, and `sync --start` for price history.
+Overlapping adjusted watchlist reads and price source switches with active exclusions are refused.
 
 `update`, `backfill` and `verify` are now `sync`, `sync --start` and `check`; the old names still
 work, with a note, until the next release.
@@ -157,7 +162,14 @@ lake.scan("daily_bars", symbols=["AAPL"], start="2020-01-01").collect()  # same 
 
 A paper or a backtest can cite a freeze: `useq snapshot create --dataset daily_bars --out paper`
 copies the lake at the current snapshot and stores each read's receipt. `useq snapshot replay paper`
-reads those receipts again; the same receipt returns the same rows.
+checks the recorded environment, then verifies each read against its saved rows and schema.
+
+`rows, receipt = lake.load_with_receipt("fundamentals")` records the stored
+fundamentals and the filing acceptance times used to choose the latest version.
+A date or timestamp rebuilds that answer from filings and financial facts.
+Compare receipts with `receipt.same_rows(other)` before reusing a result.
+See [receipt versions and replay](contracts/migrations/0.2.0/receipts.md)
+for supported arguments and how to reproduce a freeze with an older reader.
 
 The examples in [`examples/`](examples/README.md) run on a sample lake:
 momentum that keeps a name after it delists, earnings drift from the session
@@ -172,7 +184,8 @@ the market could react, and a portfolio with and without delisting returns.
 - `as_of` on SEC datasets keeps what was known by then; a timestamp with an offset uses EDGAR's
   acceptance time.
 - `universe` keeps rows whose ticker was in a pool that day: `listed_common`, `listed_etf`,
-  `liquid` (top 1,000 by dollar volume over the previous 21 sessions) or `market_cap`
+  `liquid` (top 1,000 by security over the previous 21 sessions of dollar volume,
+  mapped to the selection day’s regular ticker) or `market_cap`
   (top 1,000 common stocks by previous close times the share count filed before the day).
 
 The same reads from the shell write a table, or a `.parquet` or `.csv` file:

@@ -12,7 +12,7 @@ rows that arrive later still cover the cell. The rule is CNEquity's
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 import polars as pl
@@ -21,7 +21,8 @@ from equitylake_core.lake import Lake
 from equitylake_core.lock import lake_lock
 from equitylake_core.plan import Scope, plan
 
-from usequity.market import LakeCalendar
+from usequity.health import final_session
+from usequity.market import EASTERN, LakeCalendar
 
 __all__ = ["LostCells", "fillable", "mark_lost"]
 
@@ -75,7 +76,9 @@ def mark_lost(
     Only datasets filled cell by cell qualify, and only cells the planner
     calls ``gap`` are marked: a covered, empty or
     not-yet-due cell is not a loss. Withdrawing takes the cells whose latest
-    answer is ``lost`` and records them ``partial``, which the planner owes.
+    answer is ``lost`` and clears the exclusion. A complete answer without
+    rows is a gap. Use partial for volume (its downloader keys on
+    complete sessions) and for price sessions with existing rows. A partial month would mask later file imports.
     Nothing is written without *apply*.
     """
     spec = lake.registry[dataset]
@@ -102,16 +105,33 @@ def mark_lost(
         )
         states = {"lost": len(cells)}
     else:
+        # Core uses the scope end as its publication cutoff. A request for
+        # one old day must still include the month/quarter end plus its lag.
+        grain = spec.coverage.grain
+        cutoff = moment.astimezone(EASTERN).date() - timedelta(days=1)
+        if grain == "session":
+            cutoff = final_session(lake, moment) or date.min
+        last = cov.span(grain, cov.label(grain, end))[1] + spec.coverage.lag
+        through = max(end, min(cutoff, last))
         planned = (
             plan(
                 lake,
-                Scope(start, end, datasets=(dataset,)),
+                Scope(start, through, datasets=(dataset,)),
                 now=moment,
                 calendar=LakeCalendar(lake),
             )
             .datasets[dataset]
-            .cells
+            .cells.filter(pl.col("period") <= cov.label(grain, end))
         )
+        if end > cutoff:
+            future = [
+                p for p in planned["period"] if cov.span(grain, p)[1] + spec.coverage.lag > cutoff
+            ]
+            planned = planned.with_columns(
+                state=pl.when(pl.col("period").is_in(future) & (pl.col("state") == "gap"))
+                .then(pl.lit("not_due"))
+                .otherwise(pl.col("state"))
+            )
         states = {
             str(state): int(n)
             for state, n in planned.group_by("state").len().sort("state").iter_rows()
@@ -124,6 +144,10 @@ def mark_lost(
     if not apply or not cells:
         return found
     run = f"mark-lost-{uuid4().hex[:12]}" + (":withdraw" if withdraw else "")
+    reopen = {period for period, _ in cells} if dataset == "short_volume" else set()
+    if withdraw and dataset in ("daily_bars", "official_closes"):
+        stored = Lake.load(lake, dataset, start=start, end=end, columns=["trade_date"])
+        reopen = {day.isoformat() for day in stored["trade_date"].unique()}
     rows = pl.DataFrame(
         {
             "dataset": [dataset] * len(cells),
@@ -131,7 +155,10 @@ def mark_lost(
             "entity": [entity for _, entity in cells],
             "run": [run] * len(cells),
             "asked_at": [moment] * len(cells),
-            "outcome": ["partial" if withdraw else "lost"] * len(cells),
+            "outcome": [
+                ("partial" if period in reopen else "complete") if withdraw else "lost"
+                for period, _ in cells
+            ],
             "note": [reason] * len(cells),
         },
         schema_overrides={"asked_at": pl.Datetime("us", "UTC")},

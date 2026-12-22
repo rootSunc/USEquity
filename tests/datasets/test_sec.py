@@ -790,3 +790,74 @@ def test_ingestion_stores_the_same_quarter_before_a_same_day_amendment(lake, rou
     assert not done.blocked and done.commits
     stored = Lake.load(lake, "fundamentals", versions=True, where=pl.col("accession") == "A-Q2")
     assert stored.select("value", "derived").rows() == [(90.0, True)]
+
+
+def test_receipts_follow_acceptance_order_and_replay_the_original_vintages(lake, tmp_path):
+    from usequity.research import freeze, replay
+
+    day = date(2025, 5, 2)
+    early = datetime(2025, 5, 2, 20, tzinfo=UTC)
+    late = datetime(2025, 5, 2, 21, tzinfo=UTC)
+    changes = [
+        _fact("2024-09-29", "2024-12-28", value, acc, day.isoformat())
+        for acc, value in [("X", 105), ("Y", 110)]
+    ]
+    issuer, filings, _ = filings_sec.parse_submissions(
+        submissions(accessions=(("X", "10-Q/A", day.isoformat()), ("Y", "10-Q/A", day.isoformat())))
+    )
+    filings = filings.sort("accession").with_columns(accepted_at=pl.Series([early, late]))
+    facts = facts_sec.parse_companyfacts(companyfacts(extra=changes)).filter(
+        pl.col("accession").is_in(["X", "Y"])
+    )
+    with lake.write("two amendments") as write:
+        write.put("issuers", pl.DataFrame([issuer]))
+        write.put("filings", filings)
+        write.put("financial_facts", facts)
+        write.put("fundamentals", fundamentals.derive(facts))
+        initial = write.commit().snapshot
+
+    def read(**options):
+        return lake.load_with_receipt("fundamentals", **options)
+
+    before, original = read()
+    assert before.select("accession", "value").rows() == [("Y", 110)]
+    assert set(original.inputs) == {"filings", "fundamentals"}
+    assert all(original.inputs.values())
+    reads = [{}, {"as_of": day}, {"as_of": early}, {"symbols": ("AAPL",), "as_of": early}]
+    cited = [read(**options) for options in reads]
+    assert [frame["value"].item() for frame, _ in cited] == [110, 110, 105, 105]
+    assert set(cited[1][1].inputs) == set(cited[2][1].inputs) == {"financial_facts", "filings"}
+    assert set(cited[3][1].inputs) == {
+        "filings",
+        "financial_facts",
+        "issuers",
+        "securities",
+        "security_attributes",
+    }
+    assert not cited[1][1].same_rows(cited[2][1])
+    frozen = freeze(
+        lake,
+        tmp_path / "vintages",
+        [],
+        reads=[{"dataset": "fundamentals", "options": options} for options in reads],
+    )
+    assert set(frozen.datasets) == set(cited[3][1].inputs) | {"fundamentals"}
+    with lake.write("unrelated") as write:
+        write.put("trading_calendar", pl.DataFrame({"trade_date": [day]}))
+        write.commit()
+    assert all(
+        receipt.same_rows(read(**options)[1])
+        for options, (_, receipt) in zip(reads, cited, strict=True)
+    )
+    with lake.write("correct acceptance order only") as write:
+        write.put("filings", filings.with_columns(accepted_at=pl.Series([late, early])))
+        write.commit()
+    after, changed = read()
+    assert after.select("accession", "value").rows() == [("X", 105)]
+    assert changed.inputs["fundamentals"] == original.inputs["fundamentals"]
+    assert changed.inputs["filings"] != original.inputs["filings"]
+    assert not original.same_rows(changed)
+    assert read(snapshot=initial)[1].same_rows(original)
+    assert [read(**o)[0]["value"].item() for o in reads] == [105, 105, 110, 110]
+    for (prior, receipt), (again, copied) in zip(cited, replay(frozen.path), strict=True):
+        assert prior.equals(again) and receipt.same_rows(copied)

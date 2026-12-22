@@ -13,14 +13,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import polars as pl
-from equitylake_core.coverage import attempted
+from equitylake_core.coverage import label
 from equitylake_core.lake import Lake
 from equitylake_core.lock import lake_lock
 from equitylake_core.source import Fetcher, gather
 
 from usequity.datasets import security_cusips
 from usequity.datasets.fails_to_deliver import sec as fails
-from usequity.health import Report
+from usequity.health import Report, completed_files, lost_periods
 from usequity.sources import sec
 from usequity.steps import derivations
 
@@ -31,9 +31,7 @@ CHUNK = 20
 
 def done(lake: Lake) -> set[str]:
     """The files already read."""
-    with lake.catalog() as catalog:
-        checks = attempted(catalog, DATASET)
-    return set(checks.filter(pl.col("outcome") == "complete")["period"].to_list())
+    return completed_files(lake, DATASET)
 
 
 def refresh(
@@ -53,7 +51,12 @@ def refresh(
         return
     listed = dict(listing.rows.iter_rows()) if "package" in listing.rows.columns else {}
     read = done(lake)
-    owed = [name for name in listed if name not in read]
+    excluded = lost_periods(lake, DATASET)
+    owed = [
+        name
+        for name in listed
+        if name not in read and label("month", fails.ends(name)) not in excluded
+    ]
     taken = owed if limit is None else owed[:limit]
     policy = fetcher.policies[sec.NAME]
     parent = lake.root / "staging"

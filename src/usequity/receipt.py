@@ -13,15 +13,20 @@ which lake it came from.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
 from typing import Any
 
 import polars as pl
+from equitylake_core.spec import Lookup
 
 from usequity import USLake
-from usequity.contracts import macro_version
+from usequity.contracts import RECEIPT_VERSION, macro_version
+from usequity.datasets import fundamentals
+from usequity.identity import ISSUER_INPUTS
 from usequity.steps.derivations import DERIVATIONS
-from usequity.universe import LIQUID, MARKET_CAP
+from usequity.universe import INPUTS as UNIVERSE_INPUTS
 from usequity.versions import running
 
 __all__ = ["Receipt", "load_with_receipt"]
@@ -31,7 +36,7 @@ __all__ = ["Receipt", "load_with_receipt"]
 class Receipt:
     snapshot: int
     dataset: str
-    #: The read's arguments, as given (an expression by its text).
+    #: Read arguments, including the complete expression fingerprint for filters.
     options: dict[str, Any]
     #: Each dataset read, by its revision at the snapshot (``None``: never written).
     inputs: dict[str, str | None]
@@ -42,41 +47,58 @@ class Receipt:
     #: Fingerprint of the SQL macros this market generates for adjusted,
     #: point-in-time and universe reads.
     macros: str = ""
+    version: int = RECEIPT_VERSION
 
     def same_rows(self, other: Receipt) -> bool:
         """Whether *other* names a read that returns the same rows as this one."""
-        mine, theirs = asdict(self), asdict(other)
+        if self.version != RECEIPT_VERSION or other.version != RECEIPT_VERSION:
+            return False
+        mine, theirs = self.as_dict(), other.as_dict()
         mine.pop("snapshot"), theirs.pop("snapshot")
         # Two snapshots that leave every input at the same revision hold the same rows.
         return mine == theirs
 
     def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        """The portable representation shared by comparisons and research snapshots."""
+        data = asdict(self)
+        for key, value in data["options"].items():
+            if isinstance(value, datetime) and key in ("start", "end"):
+                value = value.date()
+            if isinstance(value, date):
+                data["options"][key] = value.isoformat()
+        return data
 
 
 def read_inputs(lake: USLake, dataset: str, options: dict[str, Any]) -> list[str]:
     """The datasets a ``load`` of *dataset* with *options* reads."""
     spec = lake.registry[dataset]
-    names = [dataset]
+    cutoff = options.get("as_of") is not None
+    if dataset == "fundamentals" and cutoff:
+        # The physical vintages are never used to calculate this answer.
+        names = list(fundamentals.AS_OF_INPUTS)
+    else:
+        names = [dataset]
+        # Core consults availability when collapsing versions even without a cutoff.
+        if isinstance(spec.available, Lookup) and (cutoff or spec.fact):
+            names.append(spec.available.dataset)
     if lake.by_security(dataset):
-        names.append("security_attributes")
+        names.append(lake.identity.dataset)
     if options.get("adjust") is not None:
-        names += ["adj_factors", "security_attributes"]
-    universe = options.get("universe")
-    if universe is not None:
-        names += ["securities", "security_attributes"]
-        if universe in (LIQUID, MARKET_CAP):
-            names += ["trading_calendar", "daily_bars"]
-        if universe == MARKET_CAP:
-            names.append("shares_outstanding")
-    if "cik" in spec.key:
-        if options.get("symbols") is not None:
-            names += ["security_attributes", "securities", "issuers"]
-        if spec.available is not None and options.get("as_of") is not None:
-            names.append("filings")
-    if dataset == "fundamentals" and options.get("as_of") is not None:
-        names.append("financial_facts")
+        names.extend(lake.adjustment.inputs(options["adjust"]))
+    if options.get("universe") is not None:
+        names.extend(UNIVERSE_INPUTS[options["universe"]])
+    if "cik" in spec.key and options.get("symbols") is not None:
+        names.extend(ISSUER_INPUTS)
     return list(dict.fromkeys(names))
+
+
+def _argument(value: Any) -> Any:
+    if isinstance(value, pl.Expr):
+        # Display text can abbreviate lists and lose the distinguishing values.
+        return {"text": str(value), "sha256": hashlib.sha256(value.meta.serialize()).hexdigest()}
+    if isinstance(value, (tuple, list)):
+        return list(value)
+    return value
 
 
 def load_with_receipt(lake: USLake, dataset: str, **options: Any) -> tuple[pl.DataFrame, Receipt]:
@@ -89,11 +111,7 @@ def load_with_receipt(lake: USLake, dataset: str, **options: Any) -> tuple[pl.Da
         if row["snapshot"] is not None and row["snapshot"] <= snapshot:
             at[row["dataset"]] = row["revision_id"] or f"snapshot:{row['snapshot']}"
     names = read_inputs(lake, dataset, options)
-    shown = {
-        name: (str(value) if isinstance(value, pl.Expr) else value)
-        for name, value in sorted(options.items())
-        if value is not None
-    }
+    shown = {name: _argument(value) for name, value in sorted(options.items()) if value is not None}
     return frame, Receipt(
         snapshot,
         dataset,
