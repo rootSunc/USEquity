@@ -738,6 +738,11 @@ def _publish_sources(
                     "official_closes", sorted(set(attempts["period"]) - set(empty_closes))
                 )
                 write.empty("official_closes", empty_closes)
+                # The staged close fetch is a backfill, including sessions with no prints.
+                periods = tables["official_closes"]["trade_date"].unique().to_list()
+                bar_refresh.record_trades(
+                    write, [day.isoformat() for day in periods] + empty_closes, archive=False
+                )
             return write.commit(
                 message=f"replaced {', '.join(tables)} with their configured sources"
             )

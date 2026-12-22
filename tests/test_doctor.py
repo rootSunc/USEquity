@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from equitylake_core.extensions import ExtensionUnavailableError
 
-from usequity import config, doctor, schedule, upgrade, versions
+from usequity import config, doctor, health, schedule, upgrade, versions
 from usequity.cli import main
 
 
@@ -85,6 +85,7 @@ def test_a_missing_package_fails(root, monkeypatch):
 
 
 class _Installed:
+    kind = "test"
     name = "usequity.tick.test"
     argv = ["/opt/usequity", "--root", "/lake", "schedule", "tick", "--at", "06:30"]
 
@@ -101,10 +102,20 @@ def test_a_timer_defined_but_not_active_fails(root, monkeypatch, capsys):
     monkeypatch.setattr(schedule, "installed", lambda path: _Installed(False, "cannot read"))
     assert states(root)["schedule"] == "fail"
     monkeypatch.setattr(schedule, "installed", lambda path: _Installed(True))
-    monkeypatch.setattr(schedule, "installed_from", lambda executable, package: "0.3.0@abc")
+    active = {"usequity": "0.2.0@abc", "equitylake-core": "0.3.4"}
+    monkeypatch.setattr(versions, "running", lambda: dict(active))
+    pinned = active.copy()
+    monkeypatch.setattr(schedule, "installed_from", lambda executable, package: pinned.get(package))
     check = next(c for c in doctor.checks(root) if c.name == "schedule")
     assert check.state == "ok"
-    assert check.detail == "usequity.tick.test daily from 06:30 New York, runs usequity 0.3.0@abc"
+    assert (
+        check.detail
+        == "usequity.tick.test daily from 06:30 New York, runs usequity 0.2.0@abc, equitylake-core 0.3.4"
+    )
+    pinned["equitylake-core"] = "0.3.1"
+    assert states(root)["schedule"] == "warn"
+    pinned.pop("equitylake-core")
+    assert states(root)["schedule"] == "warn"
 
 
 def test_a_probe_that_raises_is_a_failure_not_a_crash(root, monkeypatch):
@@ -114,3 +125,18 @@ def test_a_probe_that_raises_is_a_failure_not_a_crash(root, monkeypatch):
     monkeypatch.setattr(upgrade, "owed", broken)
     check = next(c for c in doctor.checks(root) if c.name == "format")
     assert check.state == "fail" and "disk went away" in check.detail
+
+
+def test_schedule_status_distinguishes_installed_versions_and_earlier_run(
+    root, monkeypatch, capsys
+):
+    monkeypatch.setattr(schedule, "installed", lambda path: _Installed(True))
+    pinned = {"usequity": "0.2.0@abc", "equitylake-core": "0.3.4"}
+    monkeypatch.setattr(schedule, "installed_from", lambda exe, name: pinned[name])
+    previous = {"usequity": "0.2.0@old", "equitylake-core": "0.3.1"}
+    run = dict(started="2026-12-01", status="success", snapshots=1, code=previous)
+    monkeypatch.setattr(health, "runs", lambda lake, last: [run])
+    assert main(["--root", str(root), "schedule", "status"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "usequity 0.2.0@abc, equitylake-core 0.3.4" in lines[-2]
+    assert "usequity 0.2.0@old, equitylake-core 0.3.1" in lines[-1]

@@ -397,9 +397,14 @@ def _schedule(args: argparse.Namespace) -> int:
     state = "scheduled" if active else (seen["error"] or "defined but not active")
     print(f"{found.name} ({found.kind}): {state}, update daily from {shown} New York")
     print(f"  runs   {' '.join(found.argv)}")
-    print(f"  code   usequity {schedule.installed_from(found.argv[0], 'usequity') or 'unknown'}")
+    code = schedule.installed_versions(found)
+    print("  code   " + ", ".join(f"{name} {version}" for name, version in code.items()))
     for run in health.runs(open_lake(root), last=3):
-        print(f"  ran    {run['started']}  {_outcome(run)}  {run['snapshots']} snapshot(s)")
+        recorded = run.get("code") or {}
+        versions_used = ", ".join(f"{name} {recorded.get(name, 'unknown')}" for name in code)
+        print(
+            f"  ran    {run['started']}  {_outcome(run)}  {run['snapshots']} snapshot(s)  {versions_used}"
+        )
     return 0 if active else 1
 
 
@@ -451,7 +456,14 @@ def _status(args: argparse.Namespace) -> int:
     found = health.coverage(lake)
     unsourced = access.unsourced(lake.root)
     pending = bar_coverage.pending(lake)
-    print(f"{lake.root}  snapshot {lake.snapshot()}")
+    current = lake.snapshot()
+    print(f"{lake.root}  snapshot {current}")
+    last = verify.saved(lake.root)
+    if last:
+        checked = last.get("snapshot")
+        gap = verify.freshness(checked, current)["snapshot_gap"]
+        state = "current" if gap == 0 else "stale"
+        print(f"last check {last.get('at')}  snapshot {checked}  {state} (gap {gap})")
     print(f"{'dataset':<20}{'rows':>13}{'files':>7}  {'first':<12}{'last':<12}coverage")
     for item in lake.summary():
         spec = lake.registry[item.dataset]
@@ -557,7 +569,16 @@ def _verify(args: argparse.Namespace) -> int:
     if found.breakdown and args.snapshot is None:
         print("Year and type breakdown in logs/verify.json under quality")
     failed = found.failed
-    print(f"{len(failed)} check(s) failed: {', '.join(failed)}" if failed else "all checks passed")
+    warnings = sum(check.state == "warn" for check in found.checks)
+    if found.current_snapshot is not None and found.current_snapshot != found.snapshot:
+        print(f"stale: current snapshot {found.current_snapshot}, checked {found.snapshot}")
+        warnings += 1
+    if failed:
+        print(f"{len(failed)} check(s) failed: {', '.join(failed)}")
+    elif warnings:
+        print(f"no failures, {warnings} warning(s)")
+    else:
+        print("all checks passed")
     if args.snapshot is None and not args.dataset:
         verify.save(found, Path(open_lake(args.root).root))
     return 1 if failed else 0
@@ -1166,6 +1187,17 @@ def sec_group() -> None:
 @click.pass_context
 def sec_export_command(ctx: click.Context, **options: object) -> int:
     return _call("_sec_export", ctx, **options)
+
+
+@sec_group.command("verify", help="check the manifest and every partition without writing a lake")
+@click.argument("source")
+def sec_verify_command(source: str) -> int:
+    manifest = sec_snapshot.verify_copy(source)
+    for name in sec_snapshot.DATASETS:
+        item = manifest["datasets"][name]
+        print(f"{name}: {item['rows']:,} rows, {len(item['files'])} files")
+    print(f"SEC copy verified through {manifest['indexed_through']}")
+    return 0
 
 
 @sec_group.command(

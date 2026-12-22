@@ -173,7 +173,8 @@ def make(root: Path) -> dict[str, Callable[..., Any]]:
             if checked is None
             else {
                 "at": checked["at"],
-                "snapshot": checked["snapshot"],
+                "snapshot": checked.get("snapshot"),
+                **verify.freshness(checked.get("snapshot"), snapshot),
                 "failed": [
                     item["check"] for item in checked["findings"] if item["severity"] == "error"
                 ],

@@ -25,6 +25,8 @@ smoke=$(mktemp -d)
 trap 'rm -rf -- "$smoke"' EXIT
 export USEQUITY_CREDENTIALS="$smoke/no-credentials.toml"
 unset APCA_API_KEY_ID APCA_API_SECRET_KEY MASSIVE_API_KEY OPENFIGI_API_KEY SEC_USER_AGENT
+uv run --no-sync useq --version
+uv run --no-sync usequity --version
 uv run --no-sync useq --root "$smoke/lake" init
 # FINRA, the Treasury and OpenFIGI need no key; a smoke sync must not ask them.
 {
@@ -34,7 +36,7 @@ uv run --no-sync useq --root "$smoke/lake" init
 } >> "$smoke/lake/lake.toml"
 uv run --no-sync useq --root "$smoke/lake" sync
 uv run --no-sync useq --root "$smoke/lake" doctor
-uv run --no-sync useq --root "$smoke/lake" load trading_calendar \
+uv run --no-sync usequity --root "$smoke/lake" load trading_calendar \
     --start 2024-01-02 --end 2024-01-02 --out "$smoke/calendar.parquet"
 uv run --no-sync python - "$smoke/calendar.parquet" <<'PY'
 import sys
@@ -56,7 +58,12 @@ from pathlib import Path
 root = Path(sys.argv[1]).resolve()
 os.chdir(root)
 sys.path.insert(0, str(root / "site"))
+from importlib.metadata import distributions
 from usequity import contracts
+
+dist, = distributions(path=[str(root / "site")], name="usequity")
+commands = {e.name: e for e in dist.entry_points if e.group == "console_scripts"}
+assert commands["useq"].load() is commands["usequity"].load()
 
 assert contracts.path_for().resolve().is_relative_to(root / "site")
 assert contracts.committed() == contracts.build()

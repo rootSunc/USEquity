@@ -112,8 +112,14 @@ def _schedule(root: Path) -> Check:
     if seen["error"] or not (seen["active"] and seen.get("owned")):
         return Check("schedule", "fail", seen["error"] or f"{found.name} is defined but not active")
     detail = f"{found.name} daily from {schedule.scheduled_at(found) or '?'} New York"
-    code = schedule.installed_from(found.argv[0], "usequity")
-    return Check("schedule", "ok", f"{detail}, runs usequity {code or 'unknown'}")
+    code = schedule.installed_versions(found)
+    running = versions.running()
+    detail += ", runs " + ", ".join(f"{name} {version}" for name, version in code.items())
+    if "unknown" in code.values():
+        return Check("schedule", "warn", f"{detail}; unable to confirm installed versions")
+    if any(version != running.get(name) for name, version in code.items()):
+        return Check("schedule", "warn", f"{detail}; differs from this CLI")
+    return Check("schedule", "ok", detail)
 
 
 def _guarded(name: str, probe: Callable[[], Check]) -> Check:

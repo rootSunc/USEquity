@@ -93,6 +93,8 @@ class Verification:
     findings: list[dict]
     at: datetime = field(default_factory=lambda: datetime.now(UTC))
     breakdown: dict[str, list[dict]] = field(default_factory=dict)
+    replay: list[dict] = field(default_factory=list)
+    current_snapshot: int | None = None
 
     @property
     def checks(self) -> list[Check]:
@@ -435,6 +437,7 @@ def verify(
     unknown = sorted(set(datasets or ()) - set(lake.registry.names()))
     if unknown:
         raise ValueError(f"no dataset {', '.join(unknown)}")
+    whole = snapshot is None and datasets is None
     with views(lake, snapshot) as found:
         names = [name for name in found.datasets if datasets is None or name in datasets]
         tables = [_table(found, lake, name) for name in names]
@@ -459,15 +462,32 @@ def verify(
         for name in derivations.pending(lake, at):
             if datasets is None or name in datasets:
                 checks.append(Check(f"{name} inputs", "fail", "pending rebuild: run `useq sync`"))
-    if snapshot is None and datasets is None:
+        rows = replay.inspect(lake, found) if whole and not found.unreadable else []
+    if whole:
         checks += _coverage(lake, now)
         checks += [Check("lost cells", "info", note) for note in health.loss_notes(lake)]
-        checks += [Check(*found) for found in replay.replay(lake)]
+        if found.unreadable:
+            checks.append(Check("replay", "warn", "skipped: unreadable datasets"))
+        else:
+            checks += [Check(*item) for item in replay.checks(rows)]
     findings = checked_findings(
         as_finding(check, dataset=check.name if check.name in lake.registry.names() else "lake")
         for check in checks
     )
-    return Verification(at, tables, findings, breakdown=groups)
+    return Verification(
+        at,
+        tables,
+        findings,
+        breakdown=groups,
+        replay=rows,
+        current_snapshot=lake.snapshot() if whole else None,
+    )
+
+
+def freshness(checked: int | None, current: int | None) -> dict:
+    """Compare snapshot identities again when serving a saved report."""
+    gap = current - checked if checked is not None and current is not None else None
+    return {"current_snapshot": current, "snapshot_gap": gap, "stale": gap != 0}
 
 
 def save(found: Verification, root: Path) -> Path:
@@ -480,6 +500,8 @@ def save(found: Verification, root: Path) -> Path:
         "snapshot": found.snapshot,
         "findings": found.findings,
         "quality": found.breakdown,
+        "replay": found.replay,
+        **freshness(found.snapshot, found.current_snapshot),
         "tables": [asdict(table) for table in found.tables],
     }
     temp = path.with_suffix(".tmp")

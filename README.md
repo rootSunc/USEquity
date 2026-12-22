@@ -57,6 +57,12 @@ Known limits of the sources, not of a particular lake:
   terminal values without an estimate flag, estimates and missing values.
   See `quality` in `logs/verify.json` for counts by year and type, including unresolved bars,
   other listing types, share counts and insider filing visibility.
+- Whole-lake checks also save `replay` by source, table and day for the last five
+  Alpaca sessions and recent action ex-dates. Coverage (`replayed`, `partial`,
+  `missing`, `not_required`) is separate from the comparison verdict. Only an
+  explicit close backfill excuses absent trades. The latest complete action
+  window supersedes earlier announcements. The console and `useq status`
+  compare the checked snapshot with the live one each time.
 - Foreign filers (20-F, 40-F) often leave share-count gaps: annual covers
   refresh later than quarterly ones, and a count that cannot be tied to a
   listed class stays unassigned.
@@ -148,7 +154,9 @@ A prebuilt copy of the SEC datasets skips that first fill: `useq sec import <fol
 loads one into a new lake in a few minutes, checking every file's SHA-256, and `sync` goes on
 from the copy's last day. `useq sec export <folder>` makes one from a lake, with a manifest
 and a dataset card ready to upload to Hugging Face. A copy holds SEC data only and is refused
-once it is more than 30 days old.
+once it is more than 30 days old. Run `useq sec verify <folder or URL>` to check the
+five-table inventory, file hashes, sizes, columns, sources and row counts without writing a
+lake. Use a trusted manifest. A hash checks the file against that manifest only.
 
 ### Read
 

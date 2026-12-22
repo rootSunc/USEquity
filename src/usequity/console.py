@@ -7,7 +7,7 @@ The datasets are grouped as the update builds them; coverage is the same plan
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from equitylake_core.app.serve import Check, Console, Report
@@ -61,15 +61,35 @@ def report(root: Path, *, lake=None) -> Report | None:
     if body is None and not losses:
         return None
     if body is None:
-        body = {"at": datetime.now(UTC).isoformat(), "findings": []}
+        body = {"findings": []}
+    at = datetime.fromisoformat(body["at"]) if body.get("at") else None
+    status = []
+    if lake is not None:
+        current = lake.snapshot()
+        checked = body.get("snapshot")
+        gap = verify.freshness(checked, current)["snapshot_gap"]
+        if gap is None or at is None:
+            status.append(
+                Check("last check", "warn", f"no dated snapshot report; current {current}")
+            )
+        else:
+            state = "stale" if gap else "current"
+            status.append(
+                Check(
+                    "last check",
+                    "warn" if gap else "ok",
+                    f"{state}: {at.isoformat()}, checked snapshot {checked}, current {current}, gap {gap}",
+                )
+            )
     return Report(
-        checks=[
+        checks=status
+        + [
             Check(item.name, item.state, item.detail)
             for item in (verify.as_check(finding) for finding in body["findings"])
             if lake is None or item.name != "lost cells"
         ]
         + [Check("lost cells", "info", note) for note in losses],
-        at=datetime.fromisoformat(body["at"]),
+        at=at,
         snapshot=body.get("snapshot"),
         command="useq check",
     )

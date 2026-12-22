@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Whole-lake checks record Alpaca replay coverage by day for bars, closing
+  trades and corporate actions. The console flags older snapshot reports.
+- `useq sec verify` validates the five-table copy without writing a lake.
+  Import checks the inventory before writing. Doctor and schedule status
+  show the scheduled app and Core versions alongside the CLI or recent runs.
+
 - Sync skips marked sessions, months and quarters, including shared SEC
   packages. Status, check and the console show the recorded reasons.
 - Whole-lake checks report coverage by year and type. Daily return counts

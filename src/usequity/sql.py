@@ -111,7 +111,7 @@ def views(lake: Lake, snapshot: int | None = None) -> Iterator[Views]:
             )
             made.append(name)
         for name in lake.registry.names():
-            if name not in unreadable:
+            if name not in unreadable and lake.adjustment is not None:
                 for statement in lake.adjustment.views(name):
                     con.execute(statement)
         for statement in _point_in_time(lake.registry):

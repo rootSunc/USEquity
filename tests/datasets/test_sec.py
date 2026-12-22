@@ -570,6 +570,28 @@ def _copy_of_a_filled_lake(lake, tmp_path):
     """A lake filled from the fake EDGAR's bulk files, and a copy of its SEC datasets."""
     edgar = Edgar()
     sec_step.fill(lake, edgar.fetcher(lake.root), {CIK, OTHER}, download=edgar.download)
+    with lake.write("cover") as write:
+        write.put(
+            "cover_pages",
+            pl.DataFrame(
+                {
+                    "cik": [CIK],
+                    "accession": ["A-Q3"],
+                    "form": ["10-Q"],
+                    "filed": [date(2025, 8, 1)],
+                    "accepted_at": [datetime(2025, 8, 1, 16, tzinfo=UTC)],
+                    "share_class": [""],
+                    "as_of_date": [date(2025, 7, 24)],
+                    "shares": [100.0],
+                    "symbols": [["AAA"]],
+                    "titles": [["Common"]],
+                    "package": ["2025_08"],
+                    "source": ["sec"],
+                }
+            ),
+        )
+        write.complete("cover_pages", ["2025_08"])
+        write.commit()
     copy = tmp_path / "copy"
     manifest = sec_snapshot.export(lake, copy)
     return edgar, copy, manifest
@@ -581,9 +603,17 @@ def test_a_copy_of_the_sec_datasets_fills_a_new_lake_that_goes_on_a_day_at_a_tim
     edgar, copy, manifest = _copy_of_a_filled_lake(lake, tmp_path)
     assert manifest["indexed_through"] == "2025-10-30"
     assert "shares_outstanding" not in manifest["datasets"]
+    assert set(manifest["datasets"]) == set(sec_snapshot.DATASETS)
+    assert all(entry["rows"] > 0 for entry in manifest["datasets"].values())
+    assert sec_snapshot.verify_copy(str(copy), today=date(2025, 11, 29)) == manifest
+    with pytest.raises(sec_snapshot.SnapshotError, match="more than 30 days"):
+        sec_snapshot.verify_copy(str(copy), today=date(2025, 11, 30))
     other = USLake.init(tmp_path / "other", REGISTRY)
     done = sec_snapshot.import_copy(other, str(copy), today=date(2025, 11, 4))
     assert done.indexed == date(2025, 10, 30)
+    from usequity.steps import cover
+
+    assert cover.done(other) == {"2025_08"}
     for name in sec_snapshot.DATASETS:
         key = ", ".join(REGISTRY[name].key)
         query = f"SELECT * FROM {name} ORDER BY {key}"
@@ -614,9 +644,32 @@ def test_a_copy_is_refused_when_old_or_altered_and_a_stopped_load_resumes(
     other = USLake.init(tmp_path / "other", REGISTRY)
     with pytest.raises(sec_snapshot.SnapshotError, match="more than 30 days ago"):
         sec_snapshot.import_copy(other, str(copy), today=date(2026, 1, 15))
+    inventory = copy / sec_snapshot.MANIFEST
+    before = other.snapshot()
+    for change in ("extra", "missing", "duplicate", "count", "path"):
+        bad = json.loads(json.dumps(manifest))
+        tables = bad["datasets"]
+        entry = tables["filings"]
+        if change == "extra":
+            tables["daily_bars"] = entry
+        elif change == "missing":
+            del tables["cover_pages"]
+        elif change == "duplicate":
+            entry["files"].append(entry["files"][0])
+        elif change == "count":
+            entry["rows"] += 1
+        else:
+            entry["files"][0]["path"] = "../unrelated.parquet"
+        inventory.write_text(json.dumps(bad))
+        with pytest.raises(sec_snapshot.SnapshotError):
+            sec_snapshot.import_copy(other, str(copy), today=date(2025, 11, 4))
+        assert other.snapshot() == before
+    inventory.write_text(json.dumps(manifest))
     facts = copy / manifest["datasets"]["financial_facts"]["files"][0]["path"]
     original = facts.read_bytes()
     facts.write_bytes(original + b"\0")
+    with pytest.raises(sec_snapshot.SnapshotError, match="does not match its SHA-256"):
+        sec_snapshot.verify_copy(str(copy), today=date(2025, 11, 4))
     with pytest.raises(sec_snapshot.SnapshotError, match="does not match its SHA-256"):
         sec_snapshot.import_copy(other, str(copy), today=date(2025, 11, 4))
     assert sec_step.last_indexed(other, include_facts=True) is None

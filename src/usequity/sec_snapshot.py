@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import urllib.request
 from collections.abc import Callable
@@ -34,6 +35,7 @@ from equitylake_core.lake import Commit, Lake
 from equitylake_core.lock import lake_lock
 
 from usequity import config, sql
+from usequity.market import REGISTRY
 from usequity.steps import cover
 from usequity.steps import sec as sec_lake
 from usequity.versions import installed
@@ -122,6 +124,10 @@ def _export_dataset(found: sql.Views, lake: Lake, name: str, target: Path, progr
     order = ", ".join(quote_identifier(column) for column in spec.key)
     folder = target / name
     folder.mkdir()
+    if "source" in spec.columns and found.value(
+        f"SELECT EXISTS(SELECT 1 FROM {view} WHERE source IS DISTINCT FROM 'sec')"
+    ):
+        raise SnapshotError(f"{name}: refusing to export rows from another source")
     if spec.partition == "none" or spec.time is None:
         parts = [("all", "TRUE")]
     else:
@@ -150,6 +156,66 @@ def _export_dataset(found: sql.Views, lake: Lake, name: str, target: Path, progr
     return {"rows": sum(item["rows"] for item in files), "files": files}
 
 
+def _manifest(source: str, today: date | None) -> tuple[dict, date]:
+    """Validate the entire inventory before opening a destination for writes."""
+    today = today or datetime.now(UTC).date()
+    try:
+        manifest = json.loads(_read(source, MANIFEST))
+        if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
+            raise SnapshotError(f"unsupported SEC copy format, expected {FORMAT}")
+        indexed = date.fromisoformat(manifest["indexed_through"])
+        if indexed > today:
+            raise SnapshotError(f"the copy ends {indexed}, in the future")
+        if today - indexed > sec_lake.CATCH_UP:
+            raise SnapshotError(
+                f"the copy ends {indexed}, more than {sec_lake.CATCH_UP.days} days ago; "
+                "`useq sync` would fill from SEC's bulk files anyway"
+            )
+        datasets = manifest["datasets"]
+        if not isinstance(datasets, dict) or set(datasets) != set(DATASETS):
+            raise SnapshotError("a copy must contain exactly the five SEC datasets")
+        packages = manifest["cover_packages"]
+        if not isinstance(packages, list) or not all(isinstance(p, str) and p for p in packages):
+            raise SnapshotError("invalid cover_packages in the SEC manifest")
+        for name, entry in datasets.items():
+            seen = set()
+            total = 0
+            if not isinstance(entry["files"], list):
+                raise SnapshotError(f"{name}: expected a list of files")
+            for item in entry["files"]:
+                path = item["path"]
+                if not re.fullmatch(rf"{name}/(?:all|[0-9]{{4}})\.parquet", path) or path in seen:
+                    raise SnapshotError(f"{name}: invalid or duplicate partition path")
+                seen.add(path)
+                if (
+                    type(item["rows"]) is not int
+                    or item["rows"] < 0
+                    or type(item["bytes"]) is not int
+                    or item["bytes"] <= 0
+                    or not re.fullmatch("[a-f0-9]{64}", item["sha256"])
+                ):
+                    raise SnapshotError(f"{path}: invalid file metadata")
+                total += item["rows"]
+            if type(entry["rows"]) is not int or total != entry["rows"]:
+                raise SnapshotError(f"{name}: partition counts disagree with the table total")
+        return manifest, indexed
+    except SnapshotError:
+        raise
+    except (KeyError, ValueError, TypeError) as exc:
+        raise SnapshotError("invalid SEC copy manifest") from exc
+
+
+def verify_copy(source: str, *, today: date | None = None) -> dict:
+    """Check all five tables one file at a time without making or changing a lake."""
+    manifest, _ = _manifest(source, today)
+    with TemporaryDirectory(prefix="sec-verify-") as temp:
+        for entry in manifest["datasets"].values():
+            for item in entry["files"]:
+                path = _fetch(source, item, Path(temp))
+                path.unlink()
+    return manifest
+
+
 def import_copy(
     lake: Lake,
     source: str,
@@ -158,19 +224,7 @@ def import_copy(
     progress: Callable[[str], None] = lambda _line: None,
 ) -> Loaded:
     """Write the copy at *source* (a folder, or the URL of one) into *lake*."""
-    today = today or datetime.now(UTC).date()
-    manifest = json.loads(_read(source, MANIFEST))
-    if manifest.get("format") != FORMAT:
-        raise SnapshotError(
-            f"the copy is format {manifest.get('format')}, this usequity reads {FORMAT}: "
-            "upgrade usequity, or use a newer copy"
-        )
-    indexed = date.fromisoformat(manifest["indexed_through"])
-    if today - indexed > sec_lake.CATCH_UP:
-        raise SnapshotError(
-            f"the copy ends {indexed}, more than {sec_lake.CATCH_UP.days} days ago; "
-            "`useq sync` would fill from SEC's bulk files anyway"
-        )
+    manifest, indexed = _manifest(source, today)
     if config.sec_scope(lake.root) != "all":
         raise SnapshotError(
             'a copy holds every issuer: load it into a lake whose [sec] scope is "all"'
@@ -190,10 +244,6 @@ def import_copy(
                 path = _fetch(source, item, Path(temp))
                 frame = pl.read_parquet(path)
                 path.unlink()
-                if frame.height != item["rows"]:
-                    raise SnapshotError(
-                        f"{item['path']} holds {frame.height:,} rows, not {item['rows']:,}"
-                    )
                 put = sec_lake.write_rows(
                     lake, f"sec-copy-{name}", {name: frame}, f"{name} (sec copy)"
                 )
@@ -273,6 +323,23 @@ def _fetch(source: str, item: dict, folder: Path) -> Path:
         shutil.copyfile(Path(source) / item["path"], target)
     if _sha256(target) != item["sha256"]:
         raise SnapshotError(f"{item['path']} does not match its SHA-256 in the manifest")
+    name = item["path"].split("/")[0]
+    if target.stat().st_size != item["bytes"]:
+        raise SnapshotError(f"{item['path']}: file size differs from manifest")
+    try:
+        scan = pl.scan_parquet(target)
+        columns = list(REGISTRY[name].columns)
+        if scan.collect_schema().names() != columns:
+            raise SnapshotError(f"{item['path']}: unexpected columns")
+        if scan.select(pl.len()).collect().item() != item["rows"]:
+            raise SnapshotError(f"{item['path']}: row count differs from manifest")
+        if (
+            "source" in columns
+            and scan.filter(pl.col("source").ne_missing("sec")).limit(1).collect().height
+        ):
+            raise SnapshotError(f"{item['path']}: expected SEC rows only")
+    except pl.exceptions.PolarsError as exc:
+        raise SnapshotError(f"{item['path']}: invalid Parquet file") from exc
     return target
 
 

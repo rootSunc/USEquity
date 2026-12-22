@@ -6,8 +6,8 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
 import polars as pl
-from equitylake_core.coverage import attempted
-from equitylake_core.lake import Lake
+from equitylake_core.coverage import ATTEMPTS, attempted
+from equitylake_core.lake import Lake, LakeWrite
 from equitylake_core.source import Fetcher, FetchError
 
 from usequity.datasets.daily_bars import closes
@@ -243,6 +243,34 @@ def backfill(
         )
 
 
+# Separate entities keep retention evidence out of the session's coverage outcome.
+_TRADES_KEPT = "trades:kept"
+_TRADES_OMITTED = "trades:omitted"
+
+
+def record_trades(write: LakeWrite, periods: list[str], *, archive: bool) -> None:
+    entity = _TRADES_KEPT if archive else _TRADES_OMITTED
+    write.complete("official_closes", [(period, entity) for period in periods])
+
+
+def omitted_trades(lake: Lake, snapshot: int) -> set[str]:
+    """Only explicit backfills at the checked snapshot may excuse absent trades."""
+    with lake.catalog() as catalog:
+        if not catalog.has_table(ATTEMPTS):
+            return set()
+        rows = catalog.records(ATTEMPTS, "dataset, period, entity, snapshot_id")
+    return set(
+        rows.filter(
+            pl.col("dataset") == "official_closes",
+            pl.col("entity").is_in([_TRADES_KEPT, _TRADES_OMITTED]),
+            pl.col("snapshot_id") <= snapshot,
+        )
+        .sort("snapshot_id")
+        .unique("period", keep="last")
+        .filter(pl.col("entity") == _TRADES_OMITTED)["period"]
+    )
+
+
 def fetch_official_closes(
     lake: Lake,
     fetcher: Fetcher,
@@ -326,6 +354,9 @@ def fetch_official_closes(
                 if empty:
                     # Asked and no closing print: answered, not to be asked again.
                     write.empty("official_closes", [day.isoformat() for day in empty])
+                record_trades(
+                    write, [day.isoformat() for day in (*frames, *empty)], archive=archive
+                )
                 commit = write.commit(message=f"official_closes {month:%Y-%m}")
             if commit is not None:
                 report.commits.append(commit)

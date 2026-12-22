@@ -40,6 +40,7 @@ __all__ = [
     "due",
     "install",
     "installed_from",
+    "installed_versions",
     "pinned",
     "remove",
     "timer",
@@ -79,6 +80,14 @@ def installed(root: Path) -> Timer | None:
         return None
     found.argv = argv
     return found
+
+
+def installed_versions(found: Timer) -> dict[str, str]:
+    """Probe the timer's interpreter, which can differ from the current CLI."""
+    return {
+        name: installed_from(found.argv[0], name) or "unknown"
+        for name in ("usequity", "equitylake-core")
+    }
 
 
 def pinned() -> Pinned:

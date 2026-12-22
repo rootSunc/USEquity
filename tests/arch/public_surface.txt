@@ -55,6 +55,8 @@ useq sec export
 useq sec export <target>
 useq sec import
 useq sec import <source>
+useq sec verify
+useq sec verify <source>
 useq serve
 useq serve --host
 useq serve --open
