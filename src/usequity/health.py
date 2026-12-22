@@ -86,7 +86,9 @@ def loss_notes(lake: Lake) -> list[str]:
 def final_session(lake: Lake, now: datetime) -> date | None:
     """The last session whose bars can be had at *now*: closed, and settled for ``SETTLE``."""
     calendar = Lake.load(lake, "trading_calendar", columns=["trade_date", "close_at"])
-    closed = calendar.filter(pl.col("close_at") + SETTLE <= now)
+    if now.tzinfo is None:
+        raise ValueError("the session cutoff needs a time zone")
+    closed = calendar.filter(pl.col("close_at") + SETTLE <= now.astimezone(UTC))
     return closed["trade_date"].max() if closed.height else None
 
 
@@ -103,7 +105,7 @@ def coverage(
     if end is None:
         return None
     scope = Scope(start or date(2016, 1, 4), end, datasets=datasets)
-    return plan(lake, scope, now=moment, calendar=LakeCalendar(lake))
+    return plan(lake, scope, now=moment.astimezone(UTC), calendar=LakeCalendar(lake))
 
 
 def due(lake: Lake, dataset: str, now: datetime) -> bool:

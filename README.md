@@ -280,6 +280,36 @@ next bar takes back (`suspected_bad_print`) and marks a jump beside a change of 
 (`suspected_reverse_merger`). Source tables are never rewritten, and `useq check` counts
 each flag and the tenfold returns no flag explains.
 
+### Measure data readiness
+
+`useq readiness report` reads local arrivals, empty answers and run history for daily bars,
+official closes and short volume. The first publication is a baseline. The report joins
+publication snapshots to run starts. Normal starts fall between 06:30 and 06:35 New York
+time the next calendar day. Early, late, historical and unknown starts appear separately.
+
+```sh
+useq readiness plan --start 2026-12-22
+useq readiness probe --start 2026-12-22 --journal ~/survey/probes.sqlite
+useq readiness report --journal ~/survey/probes.sqlite --trial 05:30
+```
+
+`plan` lists slots for sessions over 28 calendar days. To opt in, run `probe` every five
+minutes with a fixed start date. The first ask rotates between 35, 65 and 95 minutes after
+close. Later slots are 150 minutes after close, 21:00, 03:00 and 05:45 the next morning.
+Each slot lasts ten minutes. Missed slots stay missing. Each table gets at most one request
+per slot until its first success for that session. No requests follow the last slot.
+
+Probes use the lake's source settings and pacing for SPY bars and closing trades from Alpaca
+and the CNMS file from FINRA. A separate SQLite journal keeps only timing and outcomes.
+Refusals, missing pages and absent closing prints give no lower bound. Nearest-rank p50 and
+p90 measure first success per session across midnight (T and T+1). They bound availability
+for the sample only. Keep 06:30 with fewer than 16 successful sessions, a span below 24 days,
+a single success clock or no empty-to-success pair.
+
+`--trial` replays historical steps that wrote rows, assuming an earlier ask can still be empty.
+Compare replacing the daily clock with retaining the original retry. No command installs a
+timer or changes sync.
+
 ## Configuration
 
 Settings live in three places that never mix: the repository holds code; the lake's own

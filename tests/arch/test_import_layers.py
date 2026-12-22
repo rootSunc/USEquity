@@ -41,6 +41,8 @@ RANKS: dict[str, int] = {
     # SQL views of a lake's datasets, and `useq check`'s checks over them.
     "usequity.sql": 40,
     # Kept answers of the last sessions, parsed again and compared with the published rows.
+    "usequity.probes": 40,
+    "usequity.readiness": 42,
     "usequity.replay": 42,
     "usequity.quality": 42,
     "usequity.verify": 45,

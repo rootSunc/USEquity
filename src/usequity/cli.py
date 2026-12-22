@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 from collections.abc import Sequence
@@ -27,6 +28,8 @@ from usequity import (
     jobs,
     lake_root,
     open_lake,
+    probes,
+    readiness,
     repair,
     research,
     retention,
@@ -670,7 +673,6 @@ INTRADAY_COLUMNS = ("minute", "price", "avg_price", "volume")
 
 
 def _emit_quotes(frame, receipt, fmt: str, *, intraday: bool = False) -> None:
-    import json
 
     import polars as pl
 
@@ -1000,6 +1002,44 @@ def upgrade_command(ctx: click.Context, **options: object) -> int:
     if not options["apply"]:
         return _call("_upgrade", ctx, **options)
     return _queued("_upgrade", ctx, "upkeep", **options)
+
+
+@cli.group("readiness", help="measure source availability without changing sync")
+def readiness_group() -> None:
+    pass
+
+
+@readiness_group.command("plan", help="list four weeks of probe slots without contacting sources")
+@click.option("--start", required=True, help="first New York date, YYYY-MM-DD")
+def readiness_plan_command(start: str) -> None:
+    plan = [
+        {"day": day.day.isoformat(), "slot": slot.isoformat()}
+        for day, slot in probes.slots(date.fromisoformat(start))
+    ]
+    click.echo(json.dumps(plan, indent=2))
+
+
+@readiness_group.command("probe", help="ask configured sources once if a planned slot is due")
+@click.option("--start", required=True, help="fixed first date of the four-week plan, YYYY-MM-DD")
+@click.option("--journal", required=True, type=click.Path(dir_okay=False, path_type=Path))
+@click.pass_context
+def readiness_probe_command(ctx: click.Context, start: str, journal: Path) -> None:
+    found = probes.tick(lake_root(ctx.obj["root"]), journal, date.fromisoformat(start))
+    click.echo(json.dumps(found))
+
+
+@readiness_group.command(
+    "report", help="compare publication and probe times and replay a trial clock"
+)
+@click.option("--journal", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option(
+    "--trial", default="05:30", show_default=True, help="hypothetical New York ask, HH:MM"
+)
+@click.pass_context
+def readiness_report_command(ctx: click.Context, journal: Path | None, trial: str) -> None:
+    samples = probes.observations(journal) if journal else []
+    report = readiness.report(open_lake(ctx.obj["root"]), samples, time.fromisoformat(trial))
+    click.echo(json.dumps(report, indent=2))
 
 
 @cli.command("schedule", help="run `sync` every day")

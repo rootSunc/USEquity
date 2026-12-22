@@ -43,6 +43,15 @@ useq quote --source
 useq quote --top
 useq quote --watch
 useq quote <symbols>
+useq readiness
+useq readiness plan
+useq readiness plan --start
+useq readiness probe
+useq readiness probe --journal
+useq readiness probe --start
+useq readiness report
+useq readiness report --journal
+useq readiness report --trial
 useq repair
 useq repair --coverage-only
 useq repair --detach

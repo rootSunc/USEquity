@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `useq readiness report` separates lake arrival times from independent
+  observations and replays a proposed daily clock. Use `readiness plan` and
+  the opt-in `readiness probe` for a 28-day survey outside the lake.
+  Coverage checks accept New York timestamps and compare cutoffs in UTC.
+
 - Whole-lake checks record Alpaca replay coverage by day for bars, closing
   trades and corporate actions. The console flags older snapshot reports.
 - `useq sec verify` validates the five-table copy without writing a lake.
