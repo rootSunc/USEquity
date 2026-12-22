@@ -7,6 +7,7 @@ from equitylake_core.lake import Lake
 from equitylake_core.lock import lake_lock
 
 from usequity.datasets import returns
+from usequity.datasets.returns.spec import DELISTING_RETURN_ESTIMATED, DELISTING_RETURN_MISSING
 from usequity.health import Report
 from usequity.steps import derivations
 
@@ -57,8 +58,19 @@ def _load(lake: Lake, name: str, **options) -> pl.DataFrame:
 
 def coverage(frame: pl.DataFrame) -> dict[str, int]:
     """How many last bars carry a delisting return, by basis, and how many are missing."""
-    ends = frame.filter(pl.col("delisting_basis").is_not_null() | pl.col("flags").list.len().gt(0))
-    counts = {"last_bars": ends.height, "with_return": ends["delisting_return"].is_not_null().sum()}
+    valued = pl.col("delisting_return").is_not_null()
+    ends = frame.filter(valued | pl.col("flags").list.contains(DELISTING_RETURN_MISSING))
+    total = ends["delisting_return"].is_not_null().sum()
+    estimates = ends.filter(
+        valued & pl.col("flags").list.contains(DELISTING_RETURN_ESTIMATED)
+    ).height
+    counts = {
+        "last_bars": ends.height,
+        "with_return": total,
+        "estimated": estimates,
+        "unestimated": total - estimates,
+        "missing": ends.height - total,
+    }
     for basis, count in ends.group_by("delisting_basis").len().sort("delisting_basis").rows():
         counts[f"basis:{basis}"] = count
     return counts
@@ -78,6 +90,7 @@ def rederive(lake: Lake, report: Report) -> None:
         report.commits.append(commit)
     counted = coverage(frame)
     report.notes.append(
-        f"returns: {counted['with_return']:,} of {counted['last_bars']:,} delisted securities' "
-        "last bars have a delisting return"
+        f"returns: {counted['last_bars']:,} terminal rows, "
+        f"{counted['unestimated']:,} unestimated, {counted['estimated']:,} estimated, "
+        f"{counted['missing']:,} missing"
     )

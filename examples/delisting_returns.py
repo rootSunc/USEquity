@@ -1,72 +1,70 @@
-"""What delisting returns do to a portfolio.
-
-On a delisted security's last bar, ``returns.delisting_return`` is the return
-from that close to what a holder got. A portfolio that compounds only ``ret``
-stops at the last close and misses that last step.
-
-    uv run python examples/delisting_returns.py
-    uv run python examples/delisting_returns.py /path/to/lake
-"""
+"""Compare two daily equal-weight portfolios using identical security-days."""
 
 from __future__ import annotations
 
-import sys
+from datetime import date
 from pathlib import Path
 
 import polars as pl
 
 from usequity import open_lake
-from usequity.sample import build
+from usequity.datasets.returns.spec import DELISTING_RETURN_ESTIMATED, DELISTING_RETURN_MISSING
+from usequity.sample import example_options
 
 
-def run(root: str | Path) -> dict:
-    """Equal-weight growth with and without each delisting return."""
+def run(
+    root: str | Path,
+    start: date | None = None,
+    end: date | None = None,
+    snapshot: int | None = None,
+) -> dict:
     lake = open_lake(root)
-    returns = lake.load("returns", universe="listed_common")
+    returns = lake.load(
+        "returns", universe="listed_common", start=start, end=end, snapshot=snapshot
+    )
+    known = pl.col("delisting_return").is_finite().fill_null(False)
+    missing = pl.col("flags").list.contains(DELISTING_RETURN_MISSING).fill_null(False)
+    estimate = pl.col("flags").list.contains(DELISTING_RETURN_ESTIMATED).fill_null(False)
+    valid = pl.col("ret").is_finite().fill_null(False)
+    sample = returns.filter(valid & ~missing & (known | pl.col("delisting_return").is_null()))
+    # On a regular day the terminal multiplier is one. An explicitly missing
+    # terminal value or absent ordinary return removes the row from both legs.
     daily = (
-        returns.with_columns(
-            pl.when(pl.col("delisting_return").is_null())
-            .then(pl.col("ret"))
-            .otherwise((1 + pl.col("ret").fill_null(0)) * (1 + pl.col("delisting_return")) - 1)
-            .alias("with_delisting")
-        )
-        .group_by("trade_date")
+        sample.group_by("trade_date")
         .agg(
-            pl.col("ret").mean().alias("without"),
-            pl.col("with_delisting").mean().alias("with"),
+            (1 + pl.col("ret")).mean().alias("baseline"),
+            ((1 + pl.col("ret")) * (1 + pl.col("delisting_return").fill_null(0)))
+            .mean()
+            .alias("adjusted"),
         )
         .sort("trade_date")
     )
-    without = _growth(daily["without"])
-    with_delisting = _growth(daily["with"])
-    marked = returns.filter(pl.col("delisting_return").is_not_null())
+    marked = sample.filter(known)
     return {
-        "without": without,
-        "with": with_delisting,
+        "without": daily["baseline"].product() - 1 if daily.height else None,
+        "with": daily["adjusted"].product() - 1 if daily.height else None,
         "delistings": marked.height,
         "symbols": marked["symbol"].to_list(),
+        "coverage": {
+            "rows": returns.height,
+            "paired_rows": sample.height,
+            "securities": sample["security_id"].n_unique(),
+            "sessions": daily.height,
+            "missing_returns": returns.filter(~valid).height,
+            "excluded_terminal_values": returns.filter(known & ~valid).height,
+            "estimated": marked.filter(estimate).height,
+            "unestimated": marked.filter(~estimate).height,
+            "missing_terminal": returns.filter(missing).height,
+        },
     }
 
 
-def _growth(values: pl.Series) -> float:
-    growth = 1.0
-    for value in values.drop_nulls().to_list():
-        growth *= 1 + value
-    return growth - 1
-
-
 def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-    if args:
-        root = Path(args[0])
-    else:
-        root = Path("sample-lake")
-        if not (root / "catalog.sqlite").is_file():
-            build(root)
-    found = run(root)
-    print(f"delistings: {found['delistings']} ({', '.join(found['symbols']) or 'none'})")
-    print(f"without delisting returns: {found['without']:.4f}")
-    print(f"with delisting returns:    {found['with']:.4f}")
+    found = run(**example_options(argv))
+    print("coverage", found["coverage"])
+    print("delistings (first 10)", ", ".join(found["symbols"][:10]) or "none")
+    print("without delisting returns", found["without"])
+    print("with delisting returns", found["with"])
     return 0
 
 

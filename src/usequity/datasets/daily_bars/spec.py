@@ -28,7 +28,8 @@ SPEC = DatasetSpec(
         "listing venue's official close where `official_closes` has one, else the last "
         "sale; `close_basis` says which, and `last` is always the last sale. `open`, "
         "`high` and `low` are the vendor's, so an official close can fall outside them. "
-        "Preferred shares, warrants, rights and units are not covered."
+        "Identity can be unresolved. Interval types may include preferred shares, warrants, "
+        "rights and units. Filter on the effective ticker interval for a specific population."
     ),
     columns={
         "trade_date": "DATE",

@@ -861,3 +861,44 @@ def test_receipts_follow_acceptance_order_and_replay_the_original_vintages(lake,
     assert [read(**o)[0]["value"].item() for o in reads] == [105, 105, 110, 110]
     for (prior, receipt), (again, copied) in zip(cited, replay(frozen.path), strict=True):
         assert prior.equals(again) and receipt.same_rows(copied)
+
+
+def test_migration_guide_runs_on_an_isolated_lake(lake, tmp_path, monkeypatch):
+    import re
+    import shlex
+    from pathlib import Path
+
+    from usequity import cli, research
+
+    guide = Path(__file__).resolve().parents[2] / "contracts/migrations"
+    commands = {
+        cmd
+        for path in guide.rglob("*.md")
+        for cmd in re.findall(r"`(useq [^`]+)`", path.read_text(encoding="utf-8"))
+    }
+    # Keep the documented order explicit and require a fixture for new commands.
+    ordered = [
+        "useq upgrade",
+        "useq upgrade --apply",
+        "useq repair --fundamentals",
+        "useq sync",
+        "useq snapshot replay paper",
+    ]
+    assert commands == set(ordered)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("USEQUITY_ROOT", str(lake.root))
+    (lake.root / "lake.toml").write_text(
+        "".join(
+            f"[sources.{name}]\nenabled = false\n" for name in ("finra", "treasury", "openfigi")
+        )
+    )
+    facts = facts_sec.parse_companyfacts(companyfacts())
+    _, filings, _ = filings_sec.parse_submissions(submissions())
+    with lake.write("inputs") as write:
+        write.put("financial_facts", facts)
+        write.put("filings", filings)
+        write.commit()
+    research.freeze(lake, tmp_path / "paper", ["filings"])
+    for command in ordered:
+        assert cli.main(shlex.split(command)[1:]) == 0, command
+    assert lake.load("fundamentals").height > 0

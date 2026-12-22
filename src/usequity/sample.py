@@ -1,12 +1,8 @@
-"""A small lake the examples can run on, with a survivor, a laggard and a delisting.
-
-The rows are invented. They are enough for a momentum rank that still holds a
-name after it leaves, an earnings reaction, and a delisting return that changes
-the portfolio. A real lake is read the same way: ``open_lake().load(...)``.
-"""
+"""Invented January market with departures before and after the formation date."""
 
 from __future__ import annotations
 
+import argparse
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 
@@ -24,6 +20,25 @@ SESSIONS = tuple(
 WIN, LOSE, DEAD = "WIN", "LOSE", "DEAD"
 WIN_ID, LOSE_ID, DEAD_ID = "S_WIN", "S_LOSE", "S_DEAD"
 DEAD_LAST = date(2024, 1, 12)
+LATE, LATE_ID, LATE_LAST = "LATE", "S_LATE", date(2024, 1, 24)
+LAST = {DEAD: DEAD_LAST, LATE: LATE_LAST}
+
+
+def example_options(argv: list[str] | None = None) -> dict:
+    """Common date bounds and snapshot selection for the three example scripts."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root", nargs="?", type=Path)
+    parser.add_argument("--start", type=date.fromisoformat)
+    parser.add_argument("--end", type=date.fromisoformat)
+    parser.add_argument("--snapshot", type=int)
+    args = parser.parse_args(argv)
+    if args.start and args.end and args.end < args.start:
+        parser.error("--end precedes --start")
+    if args.root is None:
+        args.root = Path("sample-lake")
+        if not (args.root / "catalog.sqlite").is_file():
+            build(args.root)
+    return vars(args)
 
 
 def build(root: str | Path) -> USLake:
@@ -57,21 +72,21 @@ def _calendar(sessions: list[date]) -> pl.DataFrame:
 def _securities() -> pl.DataFrame:
     return pl.DataFrame(
         {
-            "security_id": [WIN_ID, LOSE_ID, DEAD_ID],
-            "symbol": [WIN, LOSE, DEAD],
-            "name": ["Winner Inc", "Laggard Inc", "Gone Inc"],
-            "asset_type": ["CS", "CS", "CS"],
-            "type_basis": ["vendor", "vendor", "vendor"],
-            "exchange": ["NYSE", "NYSE", "NYSE"],
-            "cik": ["0000000001", "0000000002", "0000000003"],
-            "figi": [None, None, None],
-            "share_class_figi": [None, None, None],
-            "figi_source": [None, None, None],
-            "active": [True, True, False],
-            "delist_date": [None, None, DEAD_LAST],
-            "source": ["sample", "sample", "sample"],
-            "cik_check": ["ok", "ok", "ok"],
-            "vendor_cik": [None, None, None],
+            "security_id": [WIN_ID, LOSE_ID, DEAD_ID, LATE_ID],
+            "symbol": [WIN, LOSE, DEAD, LATE],
+            "name": ["Winner Inc", "Laggard Inc", "Gone Inc", "Later Inc"],
+            "asset_type": ["CS"] * 4,
+            "type_basis": ["vendor"] * 4,
+            "exchange": ["NYSE"] * 4,
+            "cik": ["0000000001", "0000000002", "0000000003", "0000000004"],
+            "figi": [None] * 4,
+            "share_class_figi": [None] * 4,
+            "figi_source": [None] * 4,
+            "active": [True, True, False, False],
+            "delist_date": [None, None, DEAD_LAST, LATE_LAST],
+            "source": ["sample"] * 4,
+            "cik_check": ["ok"] * 4,
+            "vendor_cik": [None] * 4,
         }
     )
 
@@ -80,27 +95,27 @@ def _attributes() -> pl.DataFrame:
     start = SESSIONS[0]
     return pl.DataFrame(
         {
-            "symbol": [WIN, LOSE, DEAD],
-            "start_date": [start, start, start],
-            "end_date": [None, None, DEAD_LAST],
-            "security_id": [WIN_ID, LOSE_ID, DEAD_ID],
-            "name": ["Winner Inc", "Laggard Inc", "Gone Inc"],
-            "asset_type": ["CS", "CS", "CS"],
-            "exchange": ["NYSE", "NYSE", "NYSE"],
-            "basis": ["directory", "directory", "directory"],
-            "start_basis": ["stated", "stated", "stated"],
-            "status": ["listed", "listed", "delisted"],
-            "line": ["regular", "regular", "regular"],
+            "symbol": [WIN, LOSE, DEAD, LATE],
+            "start_date": [start] * 4,
+            "end_date": [None, None, DEAD_LAST, LATE_LAST],
+            "security_id": [WIN_ID, LOSE_ID, DEAD_ID, LATE_ID],
+            "name": ["Winner Inc", "Laggard Inc", "Gone Inc", "Later Inc"],
+            "asset_type": ["CS"] * 4,
+            "exchange": ["NYSE"] * 4,
+            "basis": ["directory"] * 4,
+            "start_basis": ["stated"] * 4,
+            "status": ["listed", "listed", "delisted", "delisted"],
+            "line": ["regular"] * 4,
         }
     )
 
 
 def _path(symbol: str, sessions: list[date]) -> list[tuple[date, float]]:
-    price = {WIN: 10.0, LOSE: 10.0, DEAD: 10.0}[symbol]
-    step = {WIN: 1.02, LOSE: 0.99, DEAD: 1.01}[symbol]
+    price = 10.0
+    step = {WIN: 1.02, LOSE: 0.99, DEAD: 1.01, LATE: 1.005}[symbol]
     rows = []
     for day in sessions:
-        if symbol == DEAD and day > DEAD_LAST:
+        if symbol in LAST and day > LAST[symbol]:
             break
         rows.append((day, round(price, 4)))
         price *= step
@@ -109,7 +124,7 @@ def _path(symbol: str, sessions: list[date]) -> list[tuple[date, float]]:
 
 def _bars(sessions: list[date]) -> pl.DataFrame:
     rows = []
-    for symbol in (WIN, LOSE, DEAD):
+    for symbol in (WIN, LOSE, DEAD, LATE):
         for day, close in _path(symbol, sessions):
             rows.append(
                 {
@@ -133,12 +148,13 @@ def _bars(sessions: list[date]) -> pl.DataFrame:
 
 def _returns(sessions: list[date]) -> pl.DataFrame:
     rows = []
-    for symbol in (WIN, LOSE, DEAD):
+    for symbol in (WIN, LOSE, DEAD, LATE):
         path = _path(symbol, sessions)
         previous = None
         for day, close in path:
             ret = None if previous is None else close / previous[1] - 1
-            delist = -0.5 if symbol == DEAD and day == DEAD_LAST else None
+            terminal = day == LAST.get(symbol)
+            delist = {DEAD: -0.5, LATE: 0.0}.get(symbol) if terminal else None
             rows.append(
                 {
                     "trade_date": day,
@@ -147,8 +163,10 @@ def _returns(sessions: list[date]) -> pl.DataFrame:
                     "ret": ret,
                     "retx": ret,
                     "delisting_return": delist,
-                    "delisting_basis": "cash_merger" if delist is not None else None,
-                    "flags": [],
+                    "delisting_basis": ("cash_merger" if symbol == DEAD else "last_close")
+                    if terminal
+                    else None,
+                    "flags": ["delisting_return_estimated"] if terminal and symbol == LATE else [],
                 }
             )
             previous = (day, close)

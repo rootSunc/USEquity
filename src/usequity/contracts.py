@@ -12,10 +12,12 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
 from equitylake_core.spec import DatasetSpec, Lookup
+from packaging.version import Version
 
 from usequity import REGISTRY, __version__
 from usequity.adjust import SplitAdjustment
@@ -35,19 +37,57 @@ __all__ = [
     "dump",
     "macro_version",
     "path_for",
+    "previous",
+    "validate_change",
 ]
 
 FORMAT = "usequity-contract"
 FORMAT_VERSION = 1
 RECEIPT_VERSION = 2
+READ_VERSION = 2
 
-#: Repository root: ``src/usequity/contracts.py`` → two parents up from ``src``.
-_ROOT = Path(__file__).resolve().parents[2]
+
+def _filename(version: str | None) -> str:
+    name = __version__ if version is None else version
+    Version(name)  # Reject anything other than a version component.
+    return f"v{name}.json"
 
 
 def path_for(version: str | None = None) -> Path:
-    """The committed contract file for *version* (this package when omitted)."""
-    return _ROOT / "contracts" / f"v{version or __version__}.json"
+    """The contract on disk, in an installed wheel or in a source checkout."""
+    folder = Path(__file__).with_name("_contracts")
+    if not folder.is_dir():
+        folder = Path(__file__).resolve().parents[2] / "contracts"
+    return folder / _filename(version)
+
+
+def previous(folder: Path, version: str) -> dict[str, Any] | None:
+    """Highest strictly earlier release. A newer file can coexist on a maintenance branch."""
+    current = Version(version)
+    candidates = {Version(p.stem[1:]): p for p in folder.glob("v*.json")}
+    prior = max((v for v in candidates if v < current), default=None)
+    if prior is None:
+        return None
+    return json.loads(candidates[prior].read_text(encoding="utf-8"))
+
+
+def validate_change(old: dict, new: dict) -> set[str]:
+    """Reject unversioned changes and return the names of required migration notes."""
+    changed = set()
+    for name, before in old["datasets"].items():
+        after = new["datasets"].get(name)
+        if after is None:
+            raise ValueError(f"{name}: removed dataset needs an explicit migration")
+        if after != before:
+            if after["schema_version"] <= before["schema_version"]:
+                raise ValueError(f"{name}: raise schema_version for a changed dataset contract")
+            changed.add(name)
+    old_reads, new_reads = old["reads"], new["reads"]
+    if old_reads != new_reads or old["macro_version"] != new["macro_version"]:
+        if new_reads.get("version", 1) <= old_reads.get("version", 1):
+            raise ValueError("raise reads.version for changed read semantics or SQL macros")
+        changed.add("receipts")
+    return changed
 
 
 def macro_version() -> str:
@@ -66,6 +106,7 @@ def build() -> dict[str, Any]:
         "package_version": __version__,
         "macro_version": macro_version(),
         "reads": {
+            "version": READ_VERSION,
             "adjust": adjustments,
             "receipt_version": RECEIPT_VERSION,
             "inputs": {
@@ -98,6 +139,9 @@ def dump(document: Mapping[str, Any] | None = None) -> str:
 
 def committed(version: str | None = None) -> dict[str, Any]:
     """The contract committed for *version*."""
+    resource = files("usequity").joinpath("_contracts", _filename(version))
+    if resource.is_file():
+        return json.loads(resource.read_text(encoding="utf-8"))
     return json.loads(path_for(version).read_text(encoding="utf-8"))
 
 

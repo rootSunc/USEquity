@@ -1,7 +1,7 @@
-# Examples
+# Research examples
 
-Three reads a paper can cite. Each one runs on the sample lake
-(`usequity.sample.build`) and on a lake you keep yourself.
+Run the scripts without a lake path to create or reuse an invented January 2024 lake in
+`sample-lake/`. Use an empty working directory to try a fresh sample.
 
 ```sh
 uv run python examples/momentum.py
@@ -9,11 +9,25 @@ uv run python examples/earnings_drift.py
 uv run python examples/delisting_returns.py
 ```
 
-Pass a lake directory to read that lake instead of the sample.
+All three accept a lake path, inclusive session bounds and an optional retained
+`--snapshot` number. Limit the dates for a large lake. Each script prints coverage and
+at most ten names or events. The Python `run` result includes the full selections.
 
-- `momentum.py` ranks listed common stocks by the return they already made.
-  A name that later delists stays in the rank for the days it traded.
-- `earnings_drift.py` measures the return from `reaction_date`, the first
-  session whose close came after the 8-K.
-- `delisting_returns.py` compounds an equal-weight book with and without
-  `delisting_return`.
+```sh
+uv run python examples/momentum.py /path/to/lake --start 2024-01-02 --end 2024-01-31
+uv run python examples/earnings_drift.py /path/to/lake --start 2024-01-02 --end 2024-01-31
+uv run python examples/delisting_returns.py /path/to/lake --start 2024-01-02 --end 2024-01-31
+```
+
+- Momentum ranks common stocks at the middle session. Require positive volume and a
+  usable return that day. Compound observed formation returns and report missing rows.
+  On January 17, DEAD has already left and LATE is still trading. Later delistings
+  appear only in the retrospective count.
+- Drift counts one observation per filing and eligible common share class. Follow the
+  security across ticker changes. Require the reaction session and the next two exchange
+  sessions, each with a trade and a return from the preceding session. Report out-of-sample
+  reactions, short windows, unmatched identities and incomplete or halted pairs separately.
+- The portfolio rebalances to equal weights each day. Drop missing ordinary returns
+  and explicitly missing terminal values from both legs. Compound the terminal value
+  only in the second leg. Last-close estimates are included and counted separately.
+  Empty samples return null. Missing categories can overlap.

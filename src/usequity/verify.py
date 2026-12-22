@@ -25,7 +25,7 @@ from equitylake_core.catalog import quote_identifier
 from equitylake_core.findings import checked_findings, finding
 from equitylake_core.lake import Lake
 
-from usequity import access, health, replay
+from usequity import access, health, quality, replay
 from usequity.datasets.security_events.spec import DELISTING
 from usequity.sql import Views, views
 from usequity.steps import derivations
@@ -92,6 +92,7 @@ class Verification:
     tables: list[Table]
     findings: list[dict]
     at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    breakdown: dict[str, list[dict]] = field(default_factory=dict)
 
     @property
     def checks(self) -> list[Check]:
@@ -216,6 +217,56 @@ def _invariants(found: Views) -> list[Check]:
     return checks
 
 
+def _summaries(groups: dict[str, list[dict]]) -> list[Check]:
+    """The first grouping set covers the whole snapshot, independent of yearly counts."""
+    checks = []
+    if "delistings" in groups:
+        r = groups["delistings"][0]
+        checks.append(
+            Check(
+                "delisting share",
+                "info",
+                f"{r['events']:,} events ({r['securities']:,} securities), "
+                f"{r['no_last_trade']:,} without a last trade, {r['with_last_trade']:,} with one "
+                f"= {r['unestimated']:,} unestimated + {r['estimated']:,} estimated + "
+                f"{r['missing']:,} missing ({r['unmarked']:,} without terminal record)",
+            )
+        )
+    if "bars" in groups:
+        r = groups["bars"][0]
+        checks.append(
+            Check(
+                "bar identity",
+                "info",
+                f"{r['records']:,} rows, {r['securities']:,} resolved securities, "
+                f"{r['unresolved']:,} unresolved rows ({r['unresolved_tickers']:,} tickers), "
+                f"{r['other_listings']:,} WARRANT/UNIT/RIGHT/PFD rows",
+            )
+        )
+    if "shares" in groups:
+        r = groups["shares"][0]
+        checks.append(
+            Check(
+                "shares tied",
+                "info",
+                f"{r['assigned']:,} of {r['records']:,} share counts tied to {r['securities']:,} securities, "
+                f"{r['no_acceptance']:,} rows without acceptance time",
+            )
+        )
+    if "insiders" in groups:
+        r = groups["insiders"][0]
+        checks.append(
+            Check(
+                "insider as-of",
+                "info",
+                f"{r['no_filing']:,} of {r['filings']:,} accessions lack a matching filing, "
+                f"{r['no_acceptance']:,} matched without acceptance time, "
+                f"{r['hidden_records']:,} of {r['records']:,} lines invisible as of any time",
+            )
+        )
+    return checks
+
+
 def _figures(found: Views) -> list[Check]:
     """How much of what the data model promises the stored rows give (§6 of the design)."""
     have = set(found.datasets)
@@ -231,21 +282,6 @@ def _figures(found: Views) -> list[Check]:
                 "delisted",
                 "info",
                 f"{with_event:,} of {delisted:,} inactive securities have a delisting event",
-            )
-        )
-    if {"security_events", "returns", "security_attributes"} <= have:
-        holds = _HOLDS.format(symbol="r.symbol", day="r.trade_date")
-        events, with_return = found.con.execute(
-            "SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM returns r "
-            f"JOIN security_attributes a ON {holds} WHERE a.security_id = e.security_id "
-            "AND r.delisting_return IS NOT NULL)) "
-            f"FROM security_events e WHERE e.event_type = '{DELISTING}'"
-        ).fetchall()[0]
-        checks.append(
-            Check(
-                "delisting share",
-                "info",
-                f"{with_return:,} of {events:,} delisting events have a delisting return",
             )
         )
     for name in ("adj_factors", "returns"):
@@ -278,21 +314,6 @@ def _figures(found: Views) -> list[Check]:
             )
         )
     if {"insider_transactions", "filings"} <= have:
-        untracked = _count(
-            found,
-            "SELECT count(DISTINCT t.accession) FROM insider_transactions t "
-            "WHERE NOT EXISTS (SELECT 1 FROM filings f "
-            "WHERE f.cik = t.cik AND f.accession = t.accession)",
-        )
-        total = _count(found, "SELECT count(DISTINCT accession) FROM insider_transactions")
-        checks.append(
-            Check(
-                "insider as-of",
-                "info",
-                f"{untracked:,} of {total:,} insider filings have no `filings` row, "
-                "so they are never known as of a moment",
-            )
-        )
         read = (
             "SELECT accession FROM insider_owners"
             if "insider_owners" in have
@@ -345,18 +366,6 @@ def _figures(found: Views) -> list[Check]:
         )
         last = found.value("SELECT max(filed) FROM institutional_holdings")
         checks.append(Check("13F fill", "info", f"latest 13F filing stored: {last or 'none'}"))
-    if "shares_outstanding" in have:
-        tied, total = found.con.execute(
-            "SELECT count(*) FILTER (WHERE security_id IS NOT NULL), count(*) "
-            "FROM shares_outstanding"
-        ).fetchall()[0]
-        checks.append(
-            Check(
-                "shares tied",
-                "info",
-                f"{tied:,} of {total:,} share counts are tied to a security",
-            )
-        )
     if "security_attributes" in have:
         crossed = _count(
             found,
@@ -442,8 +451,10 @@ def verify(
             checks.append(
                 Check(table.dataset, "fail" if problems else "ok", "; ".join(problems) or "ok")
             )
+        groups = {}
         if datasets is None:
-            checks += _invariants(found) + _figures(found)
+            groups = quality.breakdown(found)
+            checks += _invariants(found) + _figures(found) + _summaries(groups)
         at = found.snapshot
         for name in derivations.pending(lake, at):
             if datasets is None or name in datasets:
@@ -456,7 +467,7 @@ def verify(
         as_finding(check, dataset=check.name if check.name in lake.registry.names() else "lake")
         for check in checks
     )
-    return Verification(at, tables, findings)
+    return Verification(at, tables, findings, breakdown=groups)
 
 
 def save(found: Verification, root: Path) -> Path:
@@ -468,6 +479,7 @@ def save(found: Verification, root: Path) -> Path:
         "at": found.at.isoformat(),
         "snapshot": found.snapshot,
         "findings": found.findings,
+        "quality": found.breakdown,
         "tables": [asdict(table) for table in found.tables],
     }
     temp = path.with_suffix(".tmp")

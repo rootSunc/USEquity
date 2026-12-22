@@ -63,7 +63,9 @@ liquidation, ...). A security is delisted at most once.
 Unadjusted regular-session bars from 2016, one row per ticker per session.
 `symbol` is the ticker of that day. `close` is the listing venue's official
 close when `official_closes` has one, otherwise the last sale; `last` is
-always the last sale. Preferreds, warrants, rights and units are not covered.
+always the last sale. The effective ticker interval may identify a preferred share, warrant,
+right or unit. Some bars have no resolved identity. Filter by interval and asset type
+when defining the population. Reference types can be current or last known values.
 OTC is not covered.
 
 ### `official_closes`
@@ -88,6 +90,24 @@ distributions out. Both are empty on the first bar, after 20 or more
 sessions without a trade, on a tenfold print the next bar takes back, and
 on a bar where a split is inferred. On a delisted security's last bar,
 `delisting_return` is the return to what a holder got, when that is known.
+
+### Interpreting coverage
+
+A whole-lake `useq check` saves `quality` in `logs/verify.json`. The console uses the same
+totals. A null year or type `all` denotes a subtotal. Count each security once within a
+group. Distinct counts across groups can overlap.
+
+- Delistings use the event year and the security's type. Events without a last trade
+  stand alone. Match the rest by security and exact last trade. Values without the
+  estimate flag have no independent guarantee. Estimates use the last close.
+  Missing includes unmatched terminal records, counted separately as `unmarked`.
+  Daily statistics count only terminal values and explicit missing flags.
+- Bars use the trade year and inclusive ticker interval. Unresolved tickers are counted
+  separately from securities. Share counts use filing year and the assigned security's
+  type. Their assignment rate measures rows, so it cannot establish market cap coverage.
+- Insider transactions use filing year and form. Match issuer CIK and accession. A
+  missing filing or acceptance time hides lines in as-of reads. Count accessions and
+  lines separately. Neither counts securities or measures the XML queue.
 
 ## Rates
 

@@ -16,6 +16,7 @@ dependencies = [
     # Pinned exactly while both are 0.x: an engine release may change its API.
     # `serve` brings FastAPI and uvicorn for `useq serve`.
     "equitylake-core[serve]==0.3.4",
+    "packaging>=23",
     "polars>=1.32",
     # zoneinfo has no time zone database of its own on Windows.
     "tzdata; sys_platform == 'win32'",
@@ -49,6 +50,9 @@ openbb-usequity = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/usequity"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"contracts" = "usequity/_contracts"
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "plugins/yahoo/tests", "plugins/openbb/tests"]

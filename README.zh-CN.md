@@ -2,13 +2,13 @@
 
 **在自己机器上、用免费数据源搭建并维护的美股研究数据库。**
 
-USEquity 把日线、公司行动、证券身份和 SEC 申报抓进本地数据湖（[DuckLake](https://ducklake.select/) 目录加 Parquet 文件），每天更新，供 Python、SQL 和命令行读取。它没有幸存者偏差：退市证券、代码变更和退市收益都在数据里。
+USEquity 把日线、公司行动、证券身份和 SEC 申报抓进本地数据湖（[DuckLake](https://ducklake.select/) 目录加 Parquet 文件），每天更新，供 Python、SQL 和命令行读取。湖保留能识别的退市证券和代码变更。身份未解析、退市收益不完整仍会影响研究样本。
 
 [English](README.md)
 
 - **全市场、日频、2016 年起**：NMS 交易所上市的普通股、ADR、ETF 和封闭式基金。
-- **按证券，不按代码**：每一行按代码存的数据都带 `security_id`，它跟着证券走，不随改名和代码复用而变。有股类 FIGI 的证券就用 FIGI，所以不同的人各自建的湖编号一致。
-- **按时点**：SEC 数据可以按日期或 EDGAR 受理的精确时刻读取；股票池只用当天已知的信息。
+- **按证券，不按代码**：能解析到有效证券的行带有 `security_id`，它跟着证券走，不随改名和代码复用而变。有股类 FIGI 的证券就用 FIGI，所以不同的人各自建的湖编号一致。
+- **按时点**：SEC 数据可以按日期或 EDGAR 受理的精确时刻读取；历史身份和资产类型可能反映后来取得的参考信息。
 - **可复现**：每次写入是一个快照，保留下来的快照可以再读；`useq check` 检查整个湖。
 - **基于 [EquityLake Core](https://pypi.org/project/equitylake-core/)**，与 A 股的 [CNEquity](https://github.com/rootSunc/CNEquity) 共用同一个引擎。
 
@@ -37,7 +37,7 @@ USEquity 把日线、公司行动、证券身份和 SEC 申报抓进本地数据
 
 来源本身的已知局限：
 
-- 退市收益覆盖不全。最后一根日线若不知道持有人拿到什么，`delisting_return` 为空，并标 `delisting_return_missing`。
+- 退市收益覆盖不全。最后一根日线若不知道持有人拿到什么，`delisting_return` 为空，并标 `delisting_return_missing`。全湖 `useq check` 和控制台单列无最后交易日的事件，有末日的再分非估算、估算和缺失。`logs/verify.json` 的 `quality` 按年度和类型列示缺口，含未解析日线、上市类型、股数归属与内部人申报可见性。
 - 外国申报人（20-F、40-F）的股数常有缺口：年报封面比季报刷新得晚，对不上上市股类的计数保持未分配。
 - SIC 历史从湖开始跟踪该发行人那天起算。SEC 只公布当前代码。
 
@@ -76,7 +76,7 @@ import usequity
 bars = usequity.bars("AAPL", start="2024-01-01")
 ```
 
-有湖时读湖里的日线。没有湖时，向 Yahoo 的 chart 接口取今天这个代码的日线，缓存在 `~/.cache/usequity/bars`，返回未复权价。Yahoo 不是官方来源，没有退市历史，历史也按今天的代码给。要做无幸存者偏差的研究，还是建湖。
+有湖时读湖里的日线。没有湖时，向 Yahoo 的 chart 接口取今天这个代码的日线，缓存在 `~/.cache/usequity/bars`，返回未复权价。Yahoo 不是官方来源，没有退市历史，历史也按今天的代码给。需要历史代码和退市记录时应建湖。
 
 ## 使用
 

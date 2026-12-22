@@ -554,6 +554,8 @@ def _verify(args: argparse.Namespace) -> int:
     for check in found.checks:
         state = "FAIL" if check.state == "fail" else check.state
         print(f"{state:<6}{check.name:<20}{check.detail}")
+    if found.breakdown and args.snapshot is None:
+        print("Year and type breakdown in logs/verify.json under quality")
     failed = found.failed
     print(f"{len(failed)} check(s) failed: {', '.join(failed)}" if failed else "all checks passed")
     if args.snapshot is None and not args.dataset:

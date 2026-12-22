@@ -144,3 +144,49 @@ def test_the_flags_and_the_tenfold_returns_none_explains_are_counted(lake):
     assert checks["returns flags"].detail == (
         "suspected_reverse_merger 1; tenfold returns no flag explains: 1"
     )
+
+
+def test_quality_matches_terminal_date_and_counts_unique_identities(tmp_path):
+    import duckdb
+
+    from usequity import console, quality
+    from usequity import verify as checks
+
+    with duckdb.connect() as con:
+        con.execute("""
+            CREATE TABLE securities AS SELECT 'S' security_id, 'CS' asset_type;
+            CREATE TABLE security_attributes AS SELECT 'S' security_id, 'WIN' symbol,
+               DATE '2024-01-02' start_date, NULL::DATE end_date, 'CS' asset_type;
+            CREATE TABLE daily_bars AS SELECT 'WIN' symbol, d::DATE trade_date FROM
+              range(DATE '2024-01-01', DATE '2024-01-05', INTERVAL 1 DAY) t(d);
+            CREATE TABLE security_events AS SELECT 'S' security_id, 'delisting' event_type,
+              DATE '2025-01-01' event_date, DATE '2024-01-04' last_trade;
+            CREATE TABLE returns AS SELECT 'WIN' symbol, DATE '2024-01-03' trade_date,
+              0.3 delisting_return, []::VARCHAR[] flags;
+            CREATE TABLE shares_outstanding AS SELECT 'S' security_id, DATE '2023-01-01' filed,
+              NULL::TIMESTAMP accepted_at;
+            CREATE TABLE insider_transactions AS SELECT * FROM (VALUES
+                ('A','1','4', DATE '2024-01-01'),('A','1','4', DATE '2024-01-01'),
+                ('B','2','4', DATE '2024-01-01')
+            ) t(cik,accession,form,filed);
+            CREATE TABLE filings AS SELECT 'A' cik, '1' accession, NULL::TIMESTAMP accepted_at;
+        """)
+        names = tuple(name for (name,) in con.execute("SHOW TABLES").fetchall())
+        groups = quality.breakdown(sql.Views(con, 7, names, {}))
+    event = next(r for r in groups["delistings"] if r["year"] == 2025 and r["type"] == "CS")
+    assert event["missing"] == event["unmarked"] == 1 and not event["unestimated"]
+    bars = groups["bars"][0]
+    assert (bars["records"], bars["unresolved"], bars["securities"]) == (4, 1, 1)
+    assert groups["shares"][0]["no_acceptance"] == 1
+    xml = groups["insiders"][0]
+    assert (xml["filings"], xml["no_filing"], xml["no_acceptance"], xml["hidden_records"]) == (
+        2,
+        1,
+        1,
+        3,
+    )
+    findings = [checks.as_finding(c) for c in checks._summaries(groups)]
+    report = checks.Verification(7, [], findings, breakdown=groups)
+    checks.save(report, tmp_path)
+    assert checks.saved(tmp_path)["quality"] == groups
+    assert [c.detail for c in console.report(tmp_path).checks] == [c.detail for c in report.checks]

@@ -48,6 +48,7 @@ BASES = ("cash_merger", "stock_merger", "worthless", "last_close")
 
 SPEC = DatasetSpec(
     name="returns",
+    schema_version=2,
     description=(
         "One row per row of `daily_bars`, like CRSP's daily RET and RETX, derived from the "
         "bars, `adj_factors`, `corporate_actions`, `security_events` and `filings` and "
@@ -63,7 +64,8 @@ SPEC = DatasetSpec(
         "the acquirer's close (plus cash); nothing for a worthless removal. A merger without "
         "Alpaca's terms where the target filed no 425 (cash-like), a SPAC that liquidated, or "
         "an exchange-traded fund or note that closed is valued at the last close and flagged "
-        "estimated; anything else is flagged missing. "
+        "`delisting_return_estimated`; an unknown terminal value is flagged "
+        "`delisting_return_missing`. Events without a last trade have no terminal row. "
         "`delisting_basis` says which. Compound `ret` with `delisting_return` on that day."
     ),
     columns={

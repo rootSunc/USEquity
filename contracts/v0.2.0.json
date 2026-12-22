@@ -1096,7 +1096,7 @@
         "symbol": "VARCHAR",
         "trade_date": "DATE"
       },
-      "contract_fingerprint": "e39195c3844fc41363fbec8ebf4202b01fcc7c1518974f9dd8d4c49b608a51ec",
+      "contract_fingerprint": "7e203e16fcbc70f1c0c5b816896c9f931ccf50ccd31ddc16e251e231f9270693",
       "fact": [],
       "interval": null,
       "key": [
@@ -1109,7 +1109,7 @@
       ],
       "partition": "month",
       "prices": [],
-      "rule_version": 2,
+      "rule_version": 3,
       "rules": [
         {
           "name": "returns_have_a_previous_close",
@@ -1136,7 +1136,7 @@
           "ok": "list_has_all(['delisting_return_estimated', 'delisting_return_missing', 'split_inferred', 'stale_prev', 'suspected_bad_print', 'suspected_reverse_merger', 'suspected_unrecorded_split']::VARCHAR[], flags)"
         }
       ],
-      "schema_version": 1,
+      "schema_version": 2,
       "sort": [
         "trade_date",
         "symbol"
@@ -1708,6 +1708,7 @@
       "listed_etf",
       "liquid",
       "market_cap"
-    ]
+    ],
+    "version": 2
   }
 }

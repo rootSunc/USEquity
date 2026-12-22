@@ -4,19 +4,19 @@
 
 USEquity fetches daily prices, corporate actions, security identity and SEC filings into a
 local data lake ([DuckLake](https://ducklake.select/) catalog, Parquet files), keeps it up to
-date every day, and serves it to Python, SQL and the command line. It is survivorship-bias
-free: delisted securities, ticker changes and delisting returns are part of the data, not an
-afterthought.
+date every day, and serves it to Python, SQL and the command line. It retains delisted
+securities and ticker changes where the sources identify them. Unresolved identities and
+incomplete terminal values can still bias a study.
 
 [中文说明](README.zh-CN.md)
 
 - **Whole US market, daily, from 2016:** common stocks, ADRs, ETFs and closed-end funds listed
   on NMS exchanges.
-- **Securities, not tickers:** every row keyed by ticker also carries a `security_id` that stays
+- **Security identity** — a resolved ticker row carries a `security_id` that stays
   with the security through renames and ticker reuse. It is the share-class FIGI where one
   exists, so two people's lakes agree on it.
 - **Point in time:** SEC data is read as of a date or an exact EDGAR acceptance time;
-  universes use only what was known on each day.
+  historical identity and asset type can reflect later reference data.
 - **Reproducible:** every write is a snapshot; read any kept snapshot again, and check the lake
   with `useq check`.
 - **Built on [EquityLake Core](https://pypi.org/project/equitylake-core/)**, the engine
@@ -53,6 +53,10 @@ Known limits of the sources, not of a particular lake:
 
 - Delisting returns are incomplete. A last bar with no known holder value
   keeps `delisting_return` empty and flagged `delisting_return_missing`.
+  Whole-lake `useq check` and the console separate events without a last trade from
+  terminal values without an estimate flag, estimates and missing values.
+  See `quality` in `logs/verify.json` for counts by year and type, including unresolved bars,
+  other listing types, share counts and insider filing visibility.
 - Foreign filers (20-F, 40-F) often leave share-count gaps: annual covers
   refresh later than quarterly ones, and a count that cannot be tied to a
   listed class stays unassigned.
@@ -105,7 +109,7 @@ bars = usequity.bars("AAPL", start="2024-01-01")
 With a lake, this reads the lake's daily bars. With no lake, it fetches Yahoo's
 chart for today's ticker, caches it under `~/.cache/usequity/bars`, and returns
 unadjusted prices. Yahoo is unofficial, has no delisted history, and keys
-history by today's ticker. Build a lake for survivorship-free research.
+history by today's ticker. Build a lake to include historical tickers and delistings.
 
 ## Use
 

@@ -263,3 +263,47 @@ def test_a_return_after_a_long_run_without_trades_is_empty_and_flagged():
         TYPES,
     )
     assert short.row(-2, named=True)["ret"] == pytest.approx(59.0)
+
+
+def test_terminal_counts_exclude_nonterminal_flags_and_split_estimates():
+    from usequity.steps.returns import coverage
+
+    counts = coverage(
+        pl.DataFrame(
+            {
+                "flags": [
+                    [],
+                    ["stale_prev"],
+                    ["suspected_bad_print"],
+                    ["delisting_return_estimated"],
+                    ["delisting_return_missing", "stale_prev"],
+                    [],
+                ],
+                "delisting_basis": [None, None, None, "last_close", None, "worthless"],
+                "delisting_return": [None, None, None, 0.0, None, -1.0],
+            }
+        )
+    )
+    assert counts["last_bars"] == 3 and counts["with_return"] == 2
+    assert counts["estimated"] == counts["unestimated"] == counts["missing"] == 1
+
+
+def test_v2_to_v3_rebuild_is_once_and_preserves_return_rows(lake, monkeypatch):
+    from dataclasses import replace
+
+    from usequity.steps import derivations
+
+    rule = derivations.DERIVATIONS["returns"]
+    assert rule.version == 3
+    with monkeypatch.context() as old:
+        old.setitem(derivations.DERIVATIONS, "returns", replace(rule, version=2))
+        test_the_step_writes_returns_once_per_change_of_its_inputs(lake)
+    original = lake.snapshot()
+    assert derivations.due(lake, "returns")
+    report = Report()
+    rederive(lake, report)
+    rederive(lake, report)
+    assert not derivations.due(lake, "returns")
+    assert len(report.commits) == 1 and len(report.notes) == 1
+    assert "1 terminal rows, 0 unestimated, 0 estimated, 1 missing" in report.notes[0]
+    assert lake.load("returns").equals(lake.load("returns", snapshot=original))

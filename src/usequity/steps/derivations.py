@@ -85,7 +85,7 @@ DERIVATIONS: dict[str, Derivation] = {
         ),
         _derivation(
             "returns",
-            2,
+            3,
             {
                 "securities",
                 "daily_bars",

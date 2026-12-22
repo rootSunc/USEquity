@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Sync skips marked sessions, months and quarters, including shared SEC
+  packages. Status, check and the console show the recorded reasons.
+- Whole-lake checks report coverage by year and type. Daily return counts
+  separate estimates and missing terminal values from ordinary return flags.
+  Returns rule v3 triggers a one-time rebuild on the next sync.
+- Research examples accept date and snapshot bounds. Formation ranks require
+  a trade, reaction windows follow the calendar and portfolio samples match.
+- Wheels include the reader contract. Version checks cover ordering,
+  derivation and validation rules, read dependencies and SQL macros.
+
 - Read receipts v2 record availability lookups even when selecting the
   latest filing without a cutoff. Dated fundamentals cite the raw facts and
   filings used for reconstruction. Replay checks package, receipt, rule and

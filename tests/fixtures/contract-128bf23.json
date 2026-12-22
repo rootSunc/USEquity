@@ -1,0 +1,298 @@
+{
+  "datasets": {
+    "daily_bars": {
+      "available": null,
+      "columns": {
+        "close": "DOUBLE",
+        "close_basis": "VARCHAR",
+        "flags": "VARCHAR[]",
+        "high": "DOUBLE",
+        "last": "DOUBLE",
+        "low": "DOUBLE",
+        "open": "DOUBLE",
+        "source": "VARCHAR",
+        "symbol": "VARCHAR",
+        "trade_date": "DATE",
+        "trades": "BIGINT",
+        "volume": "BIGINT",
+        "vwap": "DOUBLE"
+      },
+      "contract_fingerprint": "4bfdbb081a2f0c66f3f9fbe9df75fb73de5e334a5300d93e6f6183e57d2b6205",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "trade_date",
+        "symbol"
+      ],
+      "order": [
+        "trade_date",
+        "symbol"
+      ],
+      "partition": "month",
+      "prices": [
+        "open",
+        "high",
+        "low",
+        "close",
+        "last",
+        "vwap"
+      ],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "high_is_highest",
+          "ok": "high >= low AND high >= open AND high >= last"
+        },
+        {
+          "name": "low_is_lowest",
+          "ok": "low <= open AND low <= last"
+        },
+        {
+          "name": "prices_positive",
+          "ok": "open > 0 AND high > 0 AND low > 0 AND close > 0 AND last > 0"
+        },
+        {
+          "name": "close_basis_known",
+          "ok": "close_basis IN ('official_close', 'closing_auction', 'last_sale') AND (close_basis <> 'last_sale' OR close = last)"
+        },
+        {
+          "name": "volume_not_negative",
+          "ok": "volume >= 0"
+        },
+        {
+          "name": "flags_declared",
+          "ok": "list_has_all(['cross_source_divergence', 'spin_off_guessed']::VARCHAR[], flags)"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "symbol",
+        "trade_date"
+      ],
+      "time": "trade_date",
+      "unique": true
+    },
+    "financial_facts": {
+      "available": {
+        "column": "accepted_at",
+        "dataset": "filings",
+        "on": [
+          "cik",
+          "accession"
+        ]
+      },
+      "columns": {
+        "accession": "VARCHAR",
+        "cik": "VARCHAR",
+        "concept": "VARCHAR",
+        "days": "INTEGER",
+        "filed": "DATE",
+        "fiscal_period": "VARCHAR",
+        "fiscal_year": "INTEGER",
+        "form": "VARCHAR",
+        "frame": "VARCHAR",
+        "period_end": "DATE",
+        "period_start": "DATE",
+        "source": "VARCHAR",
+        "taxonomy": "VARCHAR",
+        "unit": "VARCHAR",
+        "value": "DOUBLE"
+      },
+      "contract_fingerprint": "82e1401661ecc8dc61e91262107b737904648b4c504f4522799f7c2e416530b3",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik",
+        "accession",
+        "taxonomy",
+        "concept",
+        "unit",
+        "period_end",
+        "days"
+      ],
+      "order": [
+        "filed",
+        "cik",
+        "accession",
+        "taxonomy",
+        "concept",
+        "unit",
+        "period_end",
+        "days"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "days_not_negative",
+          "ok": "days >= 0"
+        },
+        {
+          "name": "period_fits_its_days",
+          "ok": "(days = 0) = (period_start IS NULL)"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "concept",
+        "period_end",
+        "filed"
+      ],
+      "time": "filed",
+      "unique": true
+    },
+    "fundamentals": {
+      "available": {
+        "column": "accepted_at",
+        "dataset": "filings",
+        "on": [
+          "cik",
+          "accession"
+        ]
+      },
+      "columns": {
+        "accession": "VARCHAR",
+        "cik": "VARCHAR",
+        "concept": "VARCHAR",
+        "days": "INTEGER",
+        "derived": "BOOLEAN",
+        "filed": "DATE",
+        "fiscal_period": "VARCHAR",
+        "fiscal_year": "INTEGER",
+        "form": "VARCHAR",
+        "item": "VARCHAR",
+        "period": "VARCHAR",
+        "period_end": "DATE",
+        "period_start": "DATE",
+        "period_type": "VARCHAR",
+        "unit": "VARCHAR",
+        "value": "DOUBLE"
+      },
+      "contract_fingerprint": "bdc756c62f4691b15ca06fd3f0c9415ddbc474f851cfda9a2609cf062dc87b17",
+      "fact": [
+        "cik",
+        "item",
+        "period",
+        "period_type"
+      ],
+      "interval": null,
+      "key": [
+        "cik",
+        "item",
+        "period",
+        "period_type",
+        "accession"
+      ],
+      "order": [
+        "cik",
+        "item",
+        "period_end",
+        "period_type",
+        "filed",
+        "accession"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "days_not_negative",
+          "ok": "days >= 0"
+        },
+        {
+          "name": "known_period_type",
+          "ok": "period_type IN ('instant', 'quarter', 'year')"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "item",
+        "period_end",
+        "filed"
+      ],
+      "time": "period_end",
+      "unique": true
+    },
+    "returns": {
+      "available": null,
+      "columns": {
+        "delisting_basis": "VARCHAR",
+        "delisting_return": "DOUBLE",
+        "flags": "VARCHAR[]",
+        "prev_date": "DATE",
+        "ret": "DOUBLE",
+        "retx": "DOUBLE",
+        "symbol": "VARCHAR",
+        "trade_date": "DATE"
+      },
+      "contract_fingerprint": "e39195c3844fc41363fbec8ebf4202b01fcc7c1518974f9dd8d4c49b608a51ec",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "trade_date",
+        "symbol"
+      ],
+      "order": [
+        "trade_date",
+        "symbol"
+      ],
+      "partition": "month",
+      "prices": [],
+      "rule_version": 2,
+      "rules": [
+        {
+          "name": "returns_have_a_previous_close",
+          "ok": "(ret IS NULL) = (prev_date IS NULL OR list_has_any(flags, ['stale_prev', 'suspected_bad_print', 'split_inferred']::VARCHAR[]))"
+        },
+        {
+          "name": "previous_close_is_earlier",
+          "ok": "prev_date IS NULL OR prev_date < trade_date"
+        },
+        {
+          "name": "basis_known",
+          "ok": "delisting_basis IS NULL OR delisting_basis IN ('cash_merger', 'stock_merger', 'worthless', 'last_close')"
+        },
+        {
+          "name": "delisting_return_has_a_basis",
+          "ok": "delisting_return IS NULL OR delisting_basis IS NOT NULL"
+        },
+        {
+          "name": "missing_has_no_value",
+          "ok": "NOT list_contains(flags, 'delisting_return_missing') OR delisting_return IS NULL"
+        },
+        {
+          "name": "flags_declared",
+          "ok": "list_has_all(['delisting_return_estimated', 'delisting_return_missing', 'split_inferred', 'stale_prev', 'suspected_bad_print', 'suspected_reverse_merger', 'suspected_unrecorded_split']::VARCHAR[], flags)"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "trade_date",
+        "symbol"
+      ],
+      "time": "trade_date",
+      "unique": true
+    }
+  },
+  "format": "usequity-contract",
+  "format_version": 1,
+  "macro_version": "fb7009b3f9d0fc14cdd13019b9ca42dcc536b1c4253f7c2dd40b275d6e29670a",
+  "package_version": "0.2.0",
+  "reads": {
+    "adjust": [
+      "hfq",
+      "qfq",
+      "total_return"
+    ],
+    "as_of": "available",
+    "universe": [
+      "listed_common",
+      "listed_etf",
+      "liquid",
+      "market_cap"
+    ]
+  }
+}

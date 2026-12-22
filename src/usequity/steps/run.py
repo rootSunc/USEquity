@@ -412,6 +412,7 @@ def _fetch_watchlist(
     watch: WatchlistBars,
     *,
     actions: bool,
+    ledger: Lake | None = None,
     start: date | None = None,
     end: date | None = None,
     progress: Callable[[str], None] = lambda _line: None,
@@ -454,10 +455,11 @@ def _fetch_watchlist(
     if all(begin > final for begin in asks.values()):
         return
     due = {symbol: begin for symbol, begin in asks.items() if begin <= final}
-    if any(
-        min(due.values()) <= date.fromisoformat(d) <= final
-        for d in lost_periods(lake, "daily_bars")
-    ):
+    # An actions-only source switch also downloads bars. Its staging
+    # lake lacks the original ledger, so consult that ledger explicitly.
+    excluded = lost_periods(ledger if ledger is not None else lake, "daily_bars")
+    first = min(due.values())
+    if any(first <= date.fromisoformat(d) <= final for d in excluded):
         report.failures.append(
             "watchlist: cannot split adjusted history across lost daily_bars sessions"
         )
@@ -624,6 +626,7 @@ def replace_sources(
                 watched,
                 watch,
                 actions=watch_actions,
+                ledger=lake,
                 start=start,
                 end=end,
                 progress=progress,

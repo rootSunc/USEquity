@@ -865,6 +865,7 @@ dependencies = [
     { name = "click" },
     { name = "duckdb" },
     { name = "equitylake-core", extra = ["serve"] },
+    { name = "packaging" },
     { name = "polars" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
@@ -884,6 +885,7 @@ requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "duckdb", specifier = ">=2.0" },
     { name = "equitylake-core", extras = ["serve"], specifier = "==0.3.4" },
+    { name = "packaging", specifier = ">=23" },
     { name = "polars", specifier = ">=1.32" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]

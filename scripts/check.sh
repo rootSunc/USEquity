@@ -44,4 +44,21 @@ import polars as pl
 
 assert pl.read_parquet(sys.argv[1])["trade_date"].to_list() == [date(2024, 1, 2)]
 PY
+# Install only our wheel into a separate import root and share the locked
+# dependencies. A fallback to the checkout must not pass this check.
+uv build --offline --wheel --out-dir "$smoke/dist"
+uv pip install --offline --no-deps --target "$smoke/site" "$smoke"/dist/usequity-*.whl
+uv run --no-sync python -I - "$smoke" <<'PYTHON'
+import os
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1]).resolve()
+os.chdir(root)
+sys.path.insert(0, str(root / "site"))
+from usequity import contracts
+
+assert contracts.path_for().resolve().is_relative_to(root / "site")
+assert contracts.committed() == contracts.build()
+PYTHON
 uv run --no-sync pytest

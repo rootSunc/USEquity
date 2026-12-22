@@ -301,6 +301,7 @@ def test_watchlist_replacement_covers_history_and_requested_sessions(lake, end):
 
 
 def test_actions_only_switch_recomputes_returns(lake):
+    from usequity.services.lost import mark_lost
     from usequity.steps import derivations
 
     market = Chart({"BRK-B": chart([(D1, 100.0), (D2, 101.0)], dividends=[(D2, 1.0)])})
@@ -326,6 +327,15 @@ def test_actions_only_switch_recomputes_returns(lake):
     update(lake, now=NOW)
     assert not derivations.due(lake, "returns")
     revision = lake.revisions("daily_bars")[-1]
+    # Even an actions-only switch requests adjusted bars. Its staging
+    # lake must consult the original lake's exclusions.
+    assert mark_lost(lake, "daily_bars", D3, D3, reason="gone", apply=True, now=NOW).applied
+    market.asked.clear()
+    before = lake.snapshot()
+    blocked = replace_sources(lake, market.fetcher(), YAHOO, D1, D3, now=NOW)
+    assert blocked.failures and "lost daily_bars" in blocked.failures[0]
+    assert not market.asked and lake.snapshot() == before
+    # A range that stops before the lost session remains eligible.
     result = replace_sources(lake, market.fetcher(), YAHOO, D1, D2, now=NOW)
     assert not result.failures and not result.missing
     assert lake.revisions("daily_bars")[-1] == revision
