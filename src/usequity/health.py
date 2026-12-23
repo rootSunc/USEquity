@@ -45,7 +45,7 @@ class Report:
 
     commits: list[Commit] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
-    #: Sessions that still owe bars or official closes after the update.
+    #: Sessions still missing bars, closes or short volume after the update.
     missing: list[date] = field(default_factory=list)
     #: Steps that failed, each with its traceback; the other steps still ran.
     failures: list[str] = field(default_factory=list)

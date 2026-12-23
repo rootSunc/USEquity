@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- MCP `query_dataset` preserves exact ticker case for `short_volume`.
+  Historical FINRA facility files can report an explicit zero count when
+  another facility supplied the session's trades.
+
+- Sync records incomplete daily bars, dependent closes and FINRA short
+  volume in the step journal immediately. Partial runs exit with code 2.
+  Unreadable or truncated FINRA files remain due. Newly loaded short volume
+  preserves case-sensitive ticker suffixes so distinct securities keep
+  distinct rows. This does not rewrite previously stored sessions.
+
 - `useq readiness report` separates lake arrival times from independent
   observations and replays a proposed daily clock. Use `readiness plan` and
   the opt-in `readiness probe` for a 28-day survey outside the lake.

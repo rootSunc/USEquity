@@ -61,7 +61,8 @@ _DESCRIPTIONS = {
         "Read any other dataset by window and symbol: returns, corporate_actions, "
         "security_events, filings, cover_pages, shares_outstanding, issuers, securities and "
         "the rest (describe_lake lists them). Without symbols a dated dataset reads at most "
-        "a month; use run_sql to aggregate."
+        "a month. Use run_sql to aggregate. For short_volume, supply exact ticker case "
+        "because TpC and TPC are different securities."
     ),
     "run_sql": (
         "One read-only DuckDB SELECT over every dataset, each a view under its own name. Use "

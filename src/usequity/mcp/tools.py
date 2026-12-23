@@ -96,14 +96,17 @@ def _limit(limit: Any) -> int:
         raise ToolError(f"limit must be an integer, got {limit!r}") from exc
 
 
-def _symbols(value: Any) -> list[str] | None:
+def _symbols(value: Any, *, case_sensitive: bool = False) -> list[str] | None:
     if value in (None, [], ""):
         return None
     if isinstance(value, str):
         value = value.split(",")
     if not isinstance(value, list):
         raise ToolError(f"symbols must be a list of strings, got {type(value).__name__}")
-    return [str(symbol).strip().upper() for symbol in value if str(symbol).strip()] or None
+    names = [str(symbol).strip() for symbol in value if str(symbol).strip()]
+    if not case_sensitive:
+        names = [name.upper() for name in names]
+    return names or None
 
 
 def _day(value: Any, name: str) -> date | None:
@@ -272,7 +275,8 @@ def make(root: Path) -> dict[str, Callable[..., Any]]:
         if dataset not in lake.registry.names():
             raise ToolError(f"no dataset {dataset!r}; describe_lake lists them")
         spec = lake.registry[dataset]
-        first, last, named = _day(start, "start"), _day(end, "end"), _symbols(symbols)
+        first, last = _day(start, "start"), _day(end, "end")
+        named = _symbols(symbols, case_sensitive=dataset == "short_volume")
         if spec.time is not None and dataset not in ("trading_calendar",):
             _narrow(dataset, first, last, named)
         options: dict[str, Any] = {"start": first, "end": last} if spec.time else {}

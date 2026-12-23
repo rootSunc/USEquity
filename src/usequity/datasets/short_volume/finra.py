@@ -2,8 +2,9 @@
 
 One file per day and facility (``FNSQ`` Nasdaq Carteret, ``FNQC`` Nasdaq
 Chicago, ``FNYX`` NYSE, ``FNRA`` the ADF), and from 2018-08-01 ``CNMS``, their
-sum. A facility that reported nothing that day has no file: the CDN answers
-403. Tickers write a class with a slash (``BRK/B``); the lake writes a dot.
+sum. A facility without trades may return 403 or a file with a zero trailer.
+The lake writes a class slash as a dot. Preserve suffix case because
+``TpC`` and ``TPC`` are different securities.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from __future__ import annotations
 from datetime import date
 
 import polars as pl
-from equitylake_core.source import Request
+from equitylake_core.source import FetchError, Request
 
 from usequity.sources.finra import NAME
 
@@ -21,6 +22,7 @@ CONSOLIDATED_FROM = date(2018, 8, 1)
 FACILITIES = ("FNSQ", "FNQC", "FNYX", "FNRA")
 #: Facilities that reported every day; a day without their files is not answered.
 REQUIRED = ("FNSQ", "FNYX")
+_HEADER = b"Date|Symbol|ShortVolume|ShortExemptVolume|TotalVolume|Market"
 
 SCHEMA = {
     "trade_date": pl.Date,
@@ -63,7 +65,7 @@ def parse_short_volume(body: bytes) -> pl.DataFrame:
         rows.append(
             (
                 date(int(day[:4]), int(day[4:6]), int(day[6:])),
-                symbol.strip().upper().replace("/", "."),
+                symbol.strip().replace("/", "."),
                 *numbers,
                 markets.strip() or None,
             )
@@ -104,4 +106,25 @@ class Days:
         return [day_request(day, file) for day in self.days for file in files(day)]
 
     def parse(self, request: Request, body: bytes) -> pl.DataFrame:
-        return parse_short_volume(body).with_columns(file=pl.lit(request.cells[0][1]))
+        period, facility = request.cells[0]
+        # FNYX on 2016-08-17 reports zero trades explicitly. This answers
+        # only that facility. An empty HTTP body is never an answer.
+        if facility in FACILITIES and body.splitlines() == [_HEADER, b"0"]:
+            return pl.DataFrame(schema={**SCHEMA, "file": pl.String})
+        try:
+            rows = parse_short_volume(body)
+        except ValueError as exc:
+            raise FetchError(request, "invalid trade date") from exc
+        # The trailer counts data lines. A partial response can still have
+        # many valid rows and must not complete the entire session.
+        trailer = body.rstrip().rsplit(b"\n", 1)[-1].strip()
+        if (
+            rows.is_empty()
+            or not trailer.isdigit()
+            or int(trailer) != rows.height
+            or set(rows["trade_date"]) != {date.fromisoformat(period)}
+            or rows["symbol"].n_unique() != rows.height
+            or "" in rows["symbol"]
+        ):
+            raise FetchError(request, "incomplete or inconsistent short volume file")
+        return rows.with_columns(file=pl.lit(facility))

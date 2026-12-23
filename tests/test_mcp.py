@@ -124,3 +124,36 @@ def test_bad_calls_come_back_as_errors_the_agent_can_fix(lake):
     assert failed and "do-not-read" not in json.dumps(read)
     # A locked connection does not outlive its call.
     assert not _call(lake, "run_sql", sql="SELECT count(*) FROM daily_bars")[0]
+
+
+def test_short_volume_looks_up_the_exact_ticker_case(lake):
+    with lake.write("short-volume") as write:
+        write.put(
+            "short_volume",
+            pl.DataFrame(
+                {
+                    "trade_date": [D1, D1],
+                    "symbol": ["TpC", "TPC"],
+                    "short_volume": [1.0, 3.0],
+                    "short_exempt_volume": [0.0, 0.0],
+                    "total_volume": [2.0, 4.0],
+                    "markets": ["N", "Q"],
+                    "source": ["finra", "finra"],
+                    "origin": ["consolidated", "consolidated"],
+                }
+            ),
+        )
+        write.commit()
+    for symbol in ("TpC", "TPC"):
+        failed, data = _call(
+            lake,
+            "query_dataset",
+            dataset="short_volume",
+            symbols=[" " + symbol + " "],
+            start=str(D1),
+            end=str(D1),
+        )
+        assert not failed and data["total"] == 1
+        assert data["rows"][0][data["columns"].index("symbol")] == symbol
+    failed, data = _call(lake, "query_dataset", dataset="daily_bars", symbols=["acme"])
+    assert not failed and data["total"] == 2

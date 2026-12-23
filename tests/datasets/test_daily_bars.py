@@ -901,3 +901,65 @@ def test_price_requests_observe_interior_losses_and_withdrawals(tmp_path, exclud
         assert [(q["start"], _last_day(q["end"])) for _, q in market.asked] == [
             (str(d), d) for d in (first, last)
         ]
+
+
+@pytest.mark.parametrize("gap", ["bars", "partial", "trades"])
+def test_session_gap_reaches_the_journal_before_run_finish_and_clears_on_retry(lake, gap):
+    from usequity import cli, health
+
+    market = Market()
+    market.grouped[FRIDAY] = {"AAA": 11.0, "BBB": 10.0}
+    market.bars[FRIDAY] = {"AAA": 11.0} if gap == "partial" else market.grouped[FRIDAY]
+    transport = market.transport
+
+    def missing_batch(url, headers, timeout):
+        if urlparse(url).path.endswith("/" + gap):
+            return Response(403, b"")
+        return transport(url, headers, timeout)
+
+    def sync(recorder=None):
+        return update(
+            lake,
+            now=datetime(2026, 11, 14, 12, tzinfo=UTC),
+            since=FRIDAY,
+            identity=False,
+            actions=False,
+            fetcher=market.fetcher(lake.root),
+            recorder=recorder,
+        )
+
+    market.transport = missing_batch
+    journal = health.journal(lake.root)
+    with journal.run("update") as recorder:
+        report = sync(recorder)
+        assert not report.failures and report.missing == [FRIDAY]
+        steps = {s["step"]: s for s in journal.steps(recorder.run_id)}
+        bars = steps["daily bars"]
+        closes = steps["official closes"]
+        if gap == "trades":
+            assert bars["status"] == "success"
+            assert closes["reason"] == "missing_sessions"
+        else:
+            assert bars["status"] == "degraded" and bars["reason"] == "missing_sessions"
+            assert str(FRIDAY) in bars["detail"]
+            assert closes["reason"] == "incomplete_bars"
+            if gap == "partial":
+                assert bars["rows"] > 0 and bars["snapshots"]
+            else:
+                assert "not fetched" in bars["detail"]
+                assert bars["rows"] == 0
+        assert closes["status"] == "degraded" and str(FRIDAY) in closes["detail"]
+        code = cli._print_report(report)
+        assert code == 2
+        recorder.finish(health.run_status(code), exit=code, missing=[str(FRIDAY)])
+    assert journal.runs(last=1)[0]["status"] == "degraded"
+
+    market.transport = transport
+    market.bars[FRIDAY] = market.grouped[FRIDAY]
+    recovered = sync()
+    assert cli._print_report(recovered) == 0
+    assert recovered.outcomes["official closes"].status == "success"  # No closing prints.
+    current = sync()
+    for name in ("daily bars", "official closes"):
+        assert current.outcomes[name].status == "success"
+        assert current.outcomes[name].rows == 0

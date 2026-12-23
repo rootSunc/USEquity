@@ -99,6 +99,9 @@ def test_short_volume_reads_each_session_once_and_waits_for_a_missing_file(
 
 
 def test_a_refusing_finra_answers_no_session(lake, monkeypatch):
+    from usequity import cli
+    from usequity.steps import run
+
     monkeypatch.setattr(short, "FIRST_DAY", date(2026, 11, 2))
     refuse = Fetcher(
         {"finra": Policy("finra")},
@@ -106,7 +109,11 @@ def test_a_refusing_finra_answers_no_session(lake, monkeypatch):
         sleep=lambda _: None,
     )
     report = Report()
-    short.refresh_volume(lake, refuse, report, datetime(2026, 12, 18, 23, tzinfo=UTC))
+    outcome = run._reported(
+        lambda: short.refresh_volume(lake, refuse, report, datetime(2026, 12, 18, 23, tzinfo=UTC)),
+        report,
+    )()
+    assert outcome.status == "failed" and cli._print_report(report) == 3
     assert report.failures and "answered no file" in report.failures[0]
     assert not short._done(lake, "short_volume")
 
@@ -155,3 +162,89 @@ def test_short_interest_reads_every_page_and_rereads_the_latest(lake, exclude_pe
     short.refresh_interest(lake, fetcher, Report())
     # Both dates are read; only the latest two are asked again.
     assert {day for day, _ in asked} == {"2026-11-13", "2026-11-30"}
+
+
+def test_short_volume_keeps_distinct_case_sensitive_symbols():
+    rows = volume.parse_short_volume(
+        b"20261221|TpC|1|0|5|N\n20261221|TPC|2|0|7|Q\n20261221|BRK/B|3|0|9|B\n"
+    )
+    assert rows["symbol"].to_list() == ["TpC", "TPC", "BRK.B"]
+
+
+@pytest.mark.parametrize(
+    "problem", ["late", "server", "empty", "wrong_day", "truncated", "duplicate"]
+)
+def test_short_volume_partial_batch_stays_due_until_the_file_is_complete(
+    lake, monkeypatch, problem
+):
+    from usequity import cli
+    from usequity.steps import run
+
+    start, end = date(2026, 12, 17), date(2026, 12, 18)
+    monkeypatch.setattr(short, "FIRST_DAY", start)
+    body = (FIXTURES / "CNMSshvol20261217.txt").read_bytes()
+    complete = body.replace(b"20261217", b"20261218")
+    answers = {
+        "late": Response(403, b""),
+        "server": Response(500, b""),
+        "empty": Response(200, b""),
+        "wrong_day": Response(200, body),
+        "truncated": Response(200, complete.rstrip()[:-1]),
+        "duplicate": Response(200, complete.replace(b"ZYXI", b"AAPL")),
+    }
+    asked = []
+
+    def transport(url, headers, timeout):
+        asked.append(url)
+        return Response(200, body) if "20261217" in url else answers[problem]
+
+    fetcher = Fetcher({"finra": Policy("finra")}, transport=transport, sleep=lambda _: None)
+
+    def refresh(report):
+        return run._reported(
+            lambda: short.refresh_volume(
+                lake, fetcher, report, datetime(2026, 12, 18, 23, tzinfo=UTC)
+            ),
+            report,
+        )()
+
+    report = Report(missing=[end])
+    outcome = refresh(report)
+    assert outcome.status == "degraded" and outcome.reason == "missing_sessions"
+    assert str(end) in outcome.detail and report.missing == [end]
+    assert outcome.snapshots and cli._print_report(report) == 2
+    assert short._done(lake, "short_volume") == {str(start)}
+    answers[problem] = Response(200, complete)
+    asked.clear()
+    assert refresh(Report()).status == "success"
+    assert len(asked) == 1 and "20261218" in asked[0]
+    assert short._done(lake, "short_volume") == {str(start), str(end)}
+
+
+@pytest.mark.parametrize("with_rows", [True, False])
+def test_zero_count_answers_one_facility_only(lake, monkeypatch, with_rows):
+    day = date(2016, 8, 17)
+    monkeypatch.setattr(short, "FIRST_DAY", day)
+    monkeypatch.setattr(short, "_sessions", lambda lake: [day])
+    header = b"Date|Symbol|ShortVolume|ShortExemptVolume|TotalVolume|Market\n"
+
+    def transport(url, headers, timeout):
+        name = url.rsplit("/", 1)[1][:4]
+        if name == "FNSQ" and with_rows:
+            return Response(200, header + b"20160817|TpC|1|0|3|Q\n20160817|TPC|2|0|4|Q\n2\n")
+        if name in volume.REQUIRED:
+            return Response(200, header + b"0\n")
+        return Response(403, b"")
+
+    fetcher = Fetcher({"finra": Policy("finra")}, transport=transport, sleep=lambda _: None)
+    report = Report()
+    short.refresh_volume(lake, fetcher, report, datetime(2016, 8, 18, 12, tzinfo=UTC))
+    assert not report.failures
+    if with_rows:
+        assert not report.missing and short._done(lake, "short_volume") == {str(day)}
+        assert lake.load("short_volume").sort("symbol").select("symbol", "short_volume").rows() == [
+            ("TPC", 2.0),
+            ("TpC", 1.0),
+        ]
+    else:
+        assert report.missing == [day] and not short._done(lake, "short_volume")

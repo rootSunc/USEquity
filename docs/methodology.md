@@ -126,6 +126,14 @@ FINRA daily short-sale volume from 2016. This is off-exchange trading only
 of that part. From 2018-08-01 the consolidated file is used; before that the
 facilities' files are summed.
 
+New short volume rows preserve ticker suffix case and convert class slashes
+to dots. For example, `TpC` and `TPC` identify different securities. Older
+imports uppercased tickers and are left unchanged. Files with a missing or
+inconsistent row count, wrong dates or duplicate symbols remain due.
+Use the exact case in MCP `query_dataset` for this dataset. Before consolidation,
+a facility can report zero trades with a header and zero trailer. Another
+facility must provide data for the session to count as answered.
+
 ### `short_interest`
 
 FINRA short interest twice a month from 2017-12-29, exchange-listed and OTC.

@@ -77,6 +77,9 @@ def refresh_volume(
         # A facility's 403 is a day it had no file for; any other failure leaves the day owed.
         absent = {failure.request.cells[0] for failure in gathered.failed if failure.status == 403}
         failed = {failure.request.cells[0] for failure in gathered.failed if failure.status != 403}
+        if failed:
+            first = next(f for f in gathered.failed if f.status != 403)
+            report.notes.append(f"short volume: {len(failed)} failed file(s), first: {first}")
         rows = gathered.rows
         if not rows.height and gathered.failed and not gathered.empty:
             # Every file of the batch refused: FINRA is not answering, not out of files.
@@ -84,38 +87,45 @@ def refresh_volume(
                 f"short volume: FINRA answered no file from {days[0]} on ({gathered.failed[0]})"
             )
             return
+        served = set(rows["trade_date"]) if rows.height else set()
         answered, frames = [], []
         for day in days:
             label = day.isoformat()
             wanted = volume.files(day)
             if any((label, file) in failed for file in wanted):
+                missing.append(label)
                 continue
             required = ("CNMS",) if wanted == ("CNMS",) else volume.REQUIRED
             if any((label, file) in absent for file in required):
                 # A day is taken to have no file only when long past and FINRA served
                 # files of other days in the same batch: a refused batch is not an answer.
-                if last - day <= GIVE_UP or not rows.height:
+                if last - day <= GIVE_UP or not served or day in served:
                     missing.append(label)
                     continue
                 # Long past and still no file: FINRA has none for that session.
                 absent_days.append(label)
+                answered.append(label)
+                continue
+            if day not in served:
+                # A valid zero count in one facility cannot settle a session
+                # with no data from any facility.
+                missing.append(label)
+                continue
+            part = rows.filter(pl.col("trade_date") == day)
             answered.append(label)
-            if rows.height:
-                part = rows.filter(pl.col("trade_date") == day)
-                if part.height:
-                    origin = "consolidated" if wanted == ("CNMS",) else "facilities"
-                    combined = (
-                        part.drop("file").unique(["trade_date", "symbol"], keep="last")
-                        if origin == "consolidated"
-                        else volume.combine([part.drop("file")])
-                    )
-                    frames.append(combined.with_columns(origin=pl.lit(origin), source=pl.lit(NAME)))
+            origin = "consolidated" if wanted == ("CNMS",) else "facilities"
+            combined = (
+                part.drop("file")
+                if origin == "consolidated"
+                else volume.combine([part.drop("file")])
+            )
+            frames.append(combined.with_columns(origin=pl.lit(origin), source=pl.lit(NAME)))
         if not answered:
             continue
         found = pl.concat(frames) if frames else pl.DataFrame()
         with lake_lock(lake.root), lake.write(f"short-volume-{answered[0]}") as write:
-            if found.height:
-                write.put(VOLUME, found)
+            if found.height and write.put(VOLUME, found) != found.height:
+                raise ValueError(f"short volume: rejected rows in {answered[0]}..{answered[-1]}")
             write.complete(VOLUME, answered)
             commit = write.commit(message=f"short volume {answered[0]}..{answered[-1]}")
         if commit is not None:
@@ -130,6 +140,7 @@ def refresh_volume(
             f"from {absent_days[0]}"
         )
     if missing:
+        report.missing.extend(date.fromisoformat(label) for label in missing)
         report.notes.append(
             f"short volume: no file yet for {len(missing)} session(s), from {missing[0]}"
         )

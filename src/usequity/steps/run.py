@@ -175,12 +175,15 @@ def update(
                     moment,
                 )
 
-    def closes_step() -> str | None:
+    def closes_step() -> str | Outcome | None:
         if (
             primary(roles, "daily_bars") != alpaca.NAME
             or primary(roles, "official_closes") != alpaca.NAME
         ):
             return "no_source"
+        # Only the daily bars step has reported missing sessions so far.
+        # Still process the days with bars, including partially filled ones.
+        upstream = report.missing.copy()
         with lake_lock(lake.root):
             if stored_sources(lake, "daily_bars") == {alpaca.NAME}:
                 fetch_official_closes(
@@ -191,6 +194,10 @@ def update(
                     progress=progress,
                     archive=True,
                 )
+        if upstream:
+            dates = ", ".join(day.isoformat() for day in upstream)
+            return Outcome(Status.DEGRADED, "incomplete_bars", f"Daily bars incomplete for {dates}")
+        return None
 
     def actions_step() -> str | None:
         if primary(roles, "corporate_actions") != massive.NAME:
@@ -318,19 +325,28 @@ def update(
 def _reported(body: Callable[[], object], report: Report) -> Callable[[], Outcome]:
     """A step from *body*, which reports into the shared *report*.
 
-    What it adds to ``report.failures`` makes it ``failed``; a string it
-    returns is the reason it skipped; its commits are its snapshots.
+    Keep each step's missing dates and diagnostic notes in the journal even
+    when a later step interrupts the run. Failures take priority over gaps.
     """
 
     def run() -> Outcome:
         commits, failures = len(report.commits), len(report.failures)
+        missing, notes = len(report.missing), len(report.notes)
         skipped = body()
+        unresolved = report.missing[missing:]
+        if unresolved:
+            # Several datasets may still owe the same session.
+            report.missing[:] = list(dict.fromkeys(report.missing))
         made = report.commits[commits:]
         snapshots = tuple(commit.snapshot for commit in made)
         rows = sum(sum(commit.rows.values()) for commit in made)
         added = report.failures[failures:]
         if added:
             return Outcome(Status.FAILED, "reported", "\n".join(added), rows, snapshots)
+        if unresolved:
+            dates = ", ".join(day.isoformat() for day in unresolved)
+            detail = "\n".join([f"Missing sessions: {dates}", *report.notes[notes:]])
+            return Outcome(Status.DEGRADED, "missing_sessions", detail, rows, snapshots)
         if isinstance(skipped, Outcome):
             return Outcome(skipped.status, skipped.reason, skipped.detail, rows, snapshots)
         if isinstance(skipped, str):
