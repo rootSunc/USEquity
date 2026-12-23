@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added an optional [cross-source monitor](docs/cross-source-monitor.md) with
+  local session reports, opening-minute checks and a 15:42 SIP volume comparison.
+
 - MCP `query_dataset` preserves exact ticker case for `short_volume`.
   Historical FINRA facility files can report an explicit zero count when
   another facility supplied the session's trades.

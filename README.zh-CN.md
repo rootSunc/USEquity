@@ -90,6 +90,8 @@ uv run useq status               # 每个数据集有什么、还欠什么
 uv run useq schedule install     # 每天纽约时间 06:30 运行 sync
 ```
 
+可单独启用[跨源监控](docs/cross-source-monitor.md)。纽约时间 07:30 起复核上一交易日的日线差异、开盘前后两分钟和 15:42 成交量，结果写入湖内 `logs/cross-source/`。
+
 配好 SEC 后第一次 `sync` 会下载 SEC 的两个夜间批量包（约 3 GB，用完即删）；之后每天只问当天有申报的发行人。每个来源的原始响应都保存在湖的 `raw/` 下。
 
 写湖的命令（`sync`、`repair`、`clean`、`mark-lost --apply`、`upgrade --apply`、`sec import`）会排队：另一个写入在跑时，新命令等它跑完，并说明在等什么，而不是报错。`--detach` 把 `sync` 或 `repair` 交给后台进程，命令立即返回；定时同步也这样运行，`status` 会列出排队和运行中的任务。

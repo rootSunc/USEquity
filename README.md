@@ -128,6 +128,8 @@ uv run useq status               # what each dataset holds and what it still owe
 uv run useq schedule install     # run sync every day at 06:30 New York time
 ```
 
+The optional [cross-source monitor](docs/cross-source-monitor.md) checks daily price differences, the opening minutes and 15:42 SIP volume after sync.
+
 The first `sync` with SEC configured downloads SEC's two nightly bulk files (about 3 GB,
 deleted afterwards); after that it asks only for the issuers that filed that day. Every
 source's raw answers are kept under the lake's `raw/`.

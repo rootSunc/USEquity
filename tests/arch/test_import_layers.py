@@ -67,6 +67,8 @@ RANKS: dict[str, int] = {
     "usequity.console": 50,
     # `useq mcp`: the lake as read-only tools for an agent; the protocol has no market in it.
     "usequity.mcp": 50,
+    # Independent post-update reader and its optional timer.
+    "usequity.monitor": 50,
     # Current prices from the vendors, asked now and never stored; the lake only enriches.
     "usequity.realtime": 50,
     # Checks an install and its lake for `useq doctor`.
