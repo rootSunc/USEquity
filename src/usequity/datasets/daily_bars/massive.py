@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
+from math import isfinite
+from zoneinfo import ZoneInfo
 
 import polars as pl
-from equitylake_core.source import Request
+from equitylake_core.source import FetchError, Request
 
 from usequity.sources.massive import NAME
+from usequity.symbols import plain
 
+_NEW_YORK = ZoneInfo("America/New_York")
 GROUPED_URL = "https://api.massive.com/v2/aggs/grouped/locale/us/market/stocks/{day}"
 
 GROUPED_SCHEMA = {
@@ -45,7 +49,45 @@ class GroupedDaily:
 
     def parse(self, request: Request, body: bytes) -> pl.DataFrame:
         """The session's bars. ``request`` names the day; the symbols are in the body."""
-        return parse_grouped(body)
+        day = date.fromisoformat(request.key.split("/")[-1])
+        try:
+            data = json.loads(body)
+            rows = data.get("results")
+            if (
+                data.get("status", "OK") not in {"OK", "DELAYED"}
+                or data.get("adjusted", False) is not False
+                or data.get("next_url")
+                or not isinstance(rows, list)
+                or data.get("resultsCount", len(rows)) != len(rows)
+                or not rows
+            ):
+                raise ValueError
+            symbols = set()
+            for row in rows:
+                volume = row["v"]
+                if not isfinite(volume) or volume < 0:
+                    raise ValueError
+                if not volume:
+                    continue
+                symbol = row["T"]
+                if not isinstance(symbol, str) or not symbol or symbol in symbols:
+                    raise ValueError
+                if "t" in row and datetime.fromtimestamp(row["t"] / 1000, _NEW_YORK).date() != day:
+                    raise ValueError
+                symbols.add(symbol)
+            if not any(map(plain, symbols)):
+                raise ValueError
+            return _prices(rows)
+        except (
+            ValueError,
+            TypeError,
+            AttributeError,
+            KeyError,
+            OverflowError,
+            OSError,
+            pl.exceptions.PolarsError,
+        ) as exc:
+            raise FetchError(request, "incomplete or invalid grouped session") from exc
 
 
 def parse_grouped(body: bytes) -> pl.DataFrame:
@@ -56,9 +98,13 @@ def parse_grouped(body: bytes) -> pl.DataFrame:
     test issues and a fund's placeholder price on the day before its first
     trade (IVEA, 2026-11-24), which no tape source has a bar for.
     """
+    return _prices(json.loads(body).get("results") or [])
+
+
+def _prices(results: list[dict]) -> pl.DataFrame:
     rows = [
         (item["T"], item.get("o"), item.get("h"), item.get("l"), item.get("c"))
-        for item in json.loads(body).get("results") or []
+        for item in results
         if item.get("v")
     ]
     return pl.DataFrame(rows, schema=GROUPED_SCHEMA, orient="row")

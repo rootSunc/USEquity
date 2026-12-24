@@ -28,10 +28,11 @@ from equitylake_core.lake import Commit, Lake
 from equitylake_core.lock import lake_lock
 from equitylake_core.raw import RawArchive
 from equitylake_core.repairs import REMOVED, keep_removed
+from equitylake_core.source import FetchError
 
 from usequity import sql
 from usequity.datasets.daily_bars import coverage
-from usequity.datasets.daily_bars.massive import parse_grouped
+from usequity.datasets.daily_bars.massive import GroupedDaily, grouped_request
 from usequity.datasets.daily_bars.source import DIVERGENCE, flags_against
 from usequity.datasets.fundamentals import pit
 from usequity.health import Report
@@ -95,7 +96,11 @@ def _repair(lake: Lake, coverage_only: bool) -> Repair:
         found.flags_before = kept.filter(pl.col("flags").list.contains(DIVERGENCE)).height
     references = []
     for day, entry in answers.items():
-        rows = parse_grouped(archive.body(massive.NAME, entry))
+        try:
+            rows = GroupedDaily().parse(grouped_request(day), archive.body(massive.NAME, entry))
+        except FetchError:
+            # A failed discovery cannot discharge a pending session on replay.
+            continue
         references.append(rows.with_columns(trade_date=pl.lit(day)))
     changes: dict[date, set[str] | None] = {}
     prior = coverage.pending(lake)
@@ -107,14 +112,17 @@ def _repair(lake: Lake, coverage_only: bool) -> Repair:
         expected = coverage.symbols_by_day(
             reference.filter(pl.col("symbol").map_elements(plain, return_dtype=pl.Boolean))
         )
-        days = expected.keys() & stored.keys()
+        # The live fetcher rejects references which omit a stored symbol.
+        # Apply the same rule to the archive before changing flags or clearing debt.
+        days = {d for d in expected.keys() & stored.keys() if stored[d] <= expected[d]}
         found.checked_sessions = len(days)
         for day in sorted(days):
             missing = (expected[day] | {s for s in prior.get(day, ()) if plain(s)}) - stored[day]
             changes[day] = missing or None
             if missing:
                 found.missing[day] = len(missing)
-        if not coverage_only:
+        if not coverage_only and days:
+            replay = (pl.col("source") == alpaca.NAME) & pl.col("trade_date").is_in(sorted(days))
             joined = kept.join(
                 reference,
                 on=["trade_date", "symbol"],
@@ -122,14 +130,14 @@ def _repair(lake: Lake, coverage_only: bool) -> Repair:
                 suffix="_reference",
                 maintain_order="left",
             )
-            recomputed = flags_against()
+            recomputed = flags_against(close="last")
             others = pl.col("flags").list.set_difference(pl.lit([DIVERGENCE]))
             kept = joined.with_columns(
                 flags=pl.when(replay)
                 .then(others.list.concat(recomputed))
                 .otherwise(pl.col("flags"))
             ).select(bars.columns)
-            found.reflagged_sessions = reference["trade_date"].n_unique()
+            found.reflagged_sessions = len(days)
     if not coverage_only:
         found.flags_after = kept.filter(pl.col("flags").list.contains(DIVERGENCE)).height
     run = f"repair-daily-bars-{datetime.now(UTC):%Y%m%dT%H%M%S}"

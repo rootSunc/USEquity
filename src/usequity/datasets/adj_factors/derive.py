@@ -71,6 +71,7 @@ from usequity.datasets.adj_factors.spec import (
     SPLIT_NOT_IN_PRICES,
     SPLIT_REDATED,
 )
+from usequity.datasets.corporate_actions import notices
 from usequity.datasets.corporate_actions.spec import CHECKER, SHARE_ACTIONS
 from usequity.intervals import attach
 
@@ -605,7 +606,19 @@ def _recorded(actions: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFrame) 
         else no_dividends
     )
     spins = _spin_off_values(actions, bars)
-    shares, basis = _place(_share_steps(actions), spins, bars, history)
+    # The simultaneous cash return masks the reverse split in the raw close.
+    # Resolve both legs to the new ticker before calculating the cash basis.
+    confirmed = notices.confirmed(actions, history)
+    share_actions = actions.filter(~notices.leg()) if confirmed else actions
+    shares, basis = _place(_share_steps(share_actions), spins, bars, history)
+    if confirmed:
+        event = {"symbol": notices.NEW, "ex_date": notices.EX_DATE}
+        shares = shares.vstack(
+            pl.DataFrame([{**event, "share_m": notices.RATIO, "flags": []}], schema=shares.schema)
+        )
+        basis = basis.vstack(
+            pl.DataFrame([{**event, "basis_m": notices.RATIO}], schema=basis.schema)
+        )
     if shares.is_empty() and dividends.is_empty() and spins.is_empty():
         return empty
     keys = pl.concat(

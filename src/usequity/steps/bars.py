@@ -12,7 +12,7 @@ from equitylake_core.source import Fetcher, FetchError
 
 from usequity.datasets.daily_bars import closes
 from usequity.datasets.daily_bars import coverage as bar_coverage
-from usequity.datasets.daily_bars.source import fetch_day, fetch_range
+from usequity.datasets.daily_bars.source import fetch_day, fetch_range, recheck
 from usequity.datasets.official_closes.source import fetch_session, listing_on
 from usequity.health import SETTLE, Report, coverage, lost_periods
 from usequity.roles import Assignment, sources_for
@@ -41,13 +41,18 @@ def fetch_sessions(
     moment: datetime,
     *,
     only: set[date] | None = None,
+    resume: bool = False,
 ) -> None:
     """Fetch missing sessions and resume confirmed symbol gaps."""
     verify = massive.NAME in sources_for(roles, "daily_bars")
-    plan = coverage(lake, now=moment, start=start, datasets=("daily_bars",))
+    pending = bar_coverage.pending(lake)
+    # Automatic runs retain explicit debt without opening every historical hole.
+    lower = min([start, *pending]) if resume else start
+    plan = coverage(lake, now=moment, start=lower, datasets=("daily_bars",))
     if plan is None:
         return
     target = [date.fromisoformat(cell.period) for cell in plan.datasets["daily_bars"].gaps()]
+    target = [day for day in target if day >= start or day in pending]
     if only is not None:
         target = [day for day in target if day in only]
     if not target:
@@ -65,7 +70,7 @@ def fetch_sessions(
     )
     for day in target:
         previous = pending.get(day)
-        if previous == set() and not verify:
+        if previous == set() and not verify and stored.get(day):
             report.notes.append(f"{day}: cannot verify the session without Massive")
             report.missing.append(day)
             continue
@@ -81,14 +86,21 @@ def fetch_sessions(
         )
         report.notes.extend(found.notes)
         incoming = set(found.bars["symbol"])
+        revised = None
+        if have and previous is not None and found.reference is not None:
+            revised = recheck(Lake.load(lake, "daily_bars", start=day, end=day), found.reference)
         with lake.write(f"daily-{day:%Y%m%d}") as write:
+            if revised is not None and revised.height:
+                if write.put("daily_bars", revised) != revised.height:
+                    raise ValueError("Rejected provisional bar flag update")
             accepted = closes.put(write, lake, found.bars) if incoming else 0
             if found.expected is not None:
                 verified = have | incoming if accepted == found.bars.height else have
                 missing = (found.expected - verified) or None
             else:
-                missing = set() if verify and (have or accepted) else previous
-            if accepted != found.bars.height:
+                # A session with no rows is already a gap. Mark provisional rows explicitly.
+                missing = set() if have or accepted else previous
+            if found.expected is not None and accepted != found.bars.height:
                 missing = (missing or set()) | (incoming - have)
             bar_coverage.record(write, day, previous, missing)
             if accepted and have and day.isoformat() not in excluded_closes:
@@ -280,6 +292,7 @@ def fetch_official_closes(
     *,
     progress: Callable[[str], None] = lambda _line: None,
     archive: bool = False,
+    resume: bool = False,
 ) -> int:
     """Official closes of every session from *start* that has bars and none yet; one snapshot a month.
 
@@ -287,6 +300,13 @@ def fetch_official_closes(
     in, so a long backfill can stop and be run again. *archive* keeps the trades
     read (the daily sync does, for the replay check; a backfill does not).
     """
+    with lake.catalog() as catalog:
+        attempts = attempted(catalog, "official_closes")
+    partial_days = attempts.filter(pl.col("outcome") == "partial")["period"]
+    partial = {date.fromisoformat(period) for period in partial_days}
+    recent = start
+    if resume:
+        start = min([start, *partial])
     calendar = Lake.load(lake, "trading_calendar", start=start, end=end)
     bars = Lake.load(lake, "daily_bars", start=start, end=end, columns=["trade_date", "symbol"])
     have = set(
@@ -302,9 +322,9 @@ def fetch_official_closes(
     empty_days = attempts.filter(pl.col("outcome").is_in(["empty", "lost"]))["period"]
     partial_days = attempts.filter(pl.col("outcome") == "partial")["period"]
     have |= {date.fromisoformat(period) for period in empty_days}
-    partial = {date.fromisoformat(period) for period in partial_days}
     have -= partial
     owed = sorted(set(bars["trade_date"].unique().to_list()) - have, reverse=True)
+    owed = [day for day in owed if day >= recent or day in partial]
     if not owed:
         return 0
     history = Lake.load(lake, "security_attributes")

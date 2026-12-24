@@ -11,6 +11,7 @@ from equitylake_core.lock import lake_lock
 from equitylake_core.source import Fetcher, FetchError
 
 from usequity.datasets import corporate_actions
+from usequity.datasets.corporate_actions import notices
 from usequity.datasets.official_closes.prices import factors as derive_factors
 from usequity.health import Report, refreshed_label, refreshed_on
 from usequity.roles import Assignment, sources_for
@@ -85,6 +86,9 @@ def refresh(
                 Lake.load(lake, "corporate_actions"), fresh, since, alpaca_since
             )
         history = Lake.load(lake, "security_attributes")
+        # Older lakes can be missing a notice outside the rolling vendor window.
+        if since is not None and since > notices.EX_DATE:
+            actions = notices.supplement(actions, history)
         factors = derive_factors(lake, actions, history)
         with lake.write(f"actions-{date.today():%Y%m%d}") as write:
             write.replace("corporate_actions", actions)

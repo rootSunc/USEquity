@@ -17,8 +17,8 @@ ROLES = (
         ("massive",),
         gives="which tickers traded each day, and a second opinion on every price",
         without=(
-            "each day asks for the tickers of the last stored session (a new listing waits "
-            "until the day is fetched again) and no price is checked against a second source"
+            "each day asks for the tickers of the last stored session and remains incomplete "
+            "until a full reference session verifies symbol coverage"
         ),
         with_primary=("alpaca",),
     ),

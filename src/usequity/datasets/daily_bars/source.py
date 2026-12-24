@@ -29,11 +29,11 @@ def differs(price: str, reference: str) -> pl.Expr:
     return (pl.col(price) - pl.col(reference)).abs() > allowed
 
 
-def flags_against() -> pl.Expr:
+def flags_against(*, close: str = "close") -> pl.Expr:
     """Flags for bars joined to a reference with ``<price>_reference`` columns."""
-    off = pl.any_horizontal(differs(price, f"{price}_reference") for price in _PRICES).fill_null(
-        False
-    )
+    off = pl.any_horizontal(
+        differs(close if price == "close" else price, f"{price}_reference") for price in _PRICES
+    ).fill_null(False)
     return pl.when(off).then(pl.lit([DIVERGENCE])).otherwise(pl.lit([], dtype=pl.List(pl.String)))
 
 
@@ -53,6 +53,7 @@ class SessionBars:
     bars: pl.DataFrame
     expected: set[str] | None
     notes: list[str]
+    reference: pl.DataFrame | None = None
 
 
 def _gaps(period: str, entities: Sequence[str]) -> pl.DataFrame:
@@ -79,16 +80,17 @@ def fetch_day(
     """
     notes: list[str] = []
     reference = None
-    expected = retry
+    expected = None
     request = grouped_request(day)
     if retry:
         if isinstance(fetcher.archive, RawArchive):
             found = fetcher.archive.latest(massive.NAME, request.key)
             if found is not None:
-                reference = GroupedDaily().parse(request, found)
-                # A gap is owed only while the evidence still says the symbol traded.
-                expected = retry & set(reference["symbol"])
-    elif verify:
+                try:
+                    reference = GroupedDaily().parse(request, found)
+                except FetchError:
+                    notes.append(f"{day}: cached reference is incomplete")
+    if reference is None and verify:
         gathered = gather(fetcher, GroupedDaily(), _gaps(day.isoformat(), [""]))
         if gathered.failed:
             notes.append(f"no second source for {day} ({gathered.failed[0]})")
@@ -96,11 +98,17 @@ def fetch_day(
             notes.append(f"no second source for {day} (empty response)")
         else:
             reference = gathered.rows
-            expected = {symbol for symbol in reference["symbol"] if plain(symbol)}
     if reference is not None:
-        reference = reference.unique("symbol", keep="last")
+        expected = {symbol for symbol in reference["symbol"] if plain(symbol)}
+        if stored - expected:
+            notes.append(f"{day}: reference omits {len(stored - expected):,} stored symbols")
+            expected = None
+            reference = None
     if expected is None:
-        symbols = {symbol for symbol in known if plain(symbol)}
+        # A previous session is useful for collecting provisional bars, never
+        # evidence that today's universe is complete.
+        notes.append(f"{day}: symbol coverage unverified, full-session discovery pending")
+        symbols = retry or {symbol for symbol in known if plain(symbol)}
         if symbols - stored:
             notes.append(
                 f"{day}: asked for the {len(symbols - stored):,} symbols of the last stored session"
@@ -117,7 +125,29 @@ def fetch_day(
     except FetchError as exc:
         notes.append(f"{day}: not fetched ({exc})")
         bars = pl.DataFrame(schema=BARS_SCHEMA)
-    return SessionBars(_flag(bars, reference), expected, notes)
+    return SessionBars(_flag(bars, reference), expected, notes, reference)
+
+
+def recheck(stored: pl.DataFrame, reference: pl.DataFrame) -> pl.DataFrame:
+    """Recheck provisional last-sale prices while retaining the official close and other flags."""
+    joined = stored.join(
+        reference,
+        on="symbol",
+        how="inner",
+        suffix="_reference",
+        validate="1:1",
+    )
+    # Compare like with like: the vendor close is the last sale, not the auction.
+    flags = joined.select(flags_against(close="last").alias("checked"))
+    revised = (
+        pl.col("flags").list.set_difference(pl.lit([DIVERGENCE])).list.concat(pl.col("checked"))
+    )
+    return (
+        joined.hstack(flags)
+        .filter(revised != pl.col("flags"))
+        .with_columns(flags=revised)
+        .select(stored.columns)
+    )
 
 
 def fetch_range(fetcher: Fetcher, symbols: Sequence[str], start: date, end: date) -> pl.DataFrame:

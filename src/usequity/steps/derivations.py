@@ -60,7 +60,7 @@ DERIVATIONS: dict[str, Derivation] = {
     for d in (
         _derivation(
             "adj_factors",
-            2,
+            3,
             {
                 "corporate_actions",
                 "daily_bars",
@@ -71,6 +71,7 @@ DERIVATIONS: dict[str, Derivation] = {
             },
             {"corporate_actions"},
             (
+                "usequity.datasets.corporate_actions.notices",
                 "usequity.datasets.adj_factors.derive",
                 "usequity.datasets.adj_factors.infer",
                 "usequity.datasets.official_closes.prices",

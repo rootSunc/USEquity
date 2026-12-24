@@ -173,6 +173,7 @@ def update(
                     roles,
                     since or moment.date() - bar_refresh.LOOKBACK,
                     moment,
+                    resume=since is None,
                 )
 
     def closes_step() -> str | Outcome | None:
@@ -191,6 +192,7 @@ def update(
                     fetcher,
                     report,
                     since or moment.date() - bar_refresh.LOOKBACK,
+                    resume=since is None,
                     progress=progress,
                     archive=True,
                 )
@@ -400,6 +402,13 @@ def stored_sources(lake: Lake, dataset: str) -> set[str]:
     return set(rows["source"].drop_nulls().unique().to_list())
 
 
+def _compatible_sources(dataset: str, chosen: str, stored: set[str]) -> bool:
+    # The primary action feed is augmented by split checks and exchange notices.
+    if dataset == "corporate_actions" and chosen == massive.NAME:
+        return stored <= {massive.NAME, alpaca.NAME, "nasdaq"}
+    return stored == {chosen}
+
+
 def _settled_source(lake: Lake, dataset: str, chosen: str | None, report: Report) -> str | None:
     """*chosen*, unless the stored rows came from another vendor: one table, one source.
 
@@ -409,7 +418,7 @@ def _settled_source(lake: Lake, dataset: str, chosen: str | None, report: Report
     if chosen is None:
         return None
     stored = stored_sources(lake, dataset)
-    if not stored or stored == {chosen}:
+    if not stored or _compatible_sources(dataset, chosen, stored):
         return chosen
     report.notes.append(
         f"{dataset}: its rows come from {', '.join(sorted(stored))} and this lake now takes them "
@@ -588,7 +597,7 @@ def replace_sources(
             for dataset, chosen in (("daily_bars", bars_from), ("corporate_actions", actions_from))
             if chosen is not None
             and (stored := stored_sources(lake, dataset))
-            and stored != {chosen}
+            and not _compatible_sources(dataset, chosen, stored)
         }
     if not changed:
         finish_prices(lake, report)

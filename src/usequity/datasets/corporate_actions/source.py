@@ -29,6 +29,7 @@ from datetime import date, timedelta
 import polars as pl
 from equitylake_core.source import Fetcher, gather
 
+from usequity.datasets.corporate_actions import notices
 from usequity.datasets.corporate_actions.alpaca import Actions, parse_actions
 from usequity.datasets.corporate_actions.massive import (
     Dividends,
@@ -377,7 +378,10 @@ def fetch(
             ),
         ]
     )
-    return number(pl.concat([tickers_on(history, massive_events), *frames], how="diagonal"))
+    actions = number(pl.concat([tickers_on(history, massive_events), *frames], how="diagonal"))
+    if dividend_since <= notices.EX_DATE:
+        return notices.supplement(actions, history)
+    return actions
 
 
 def merge(
