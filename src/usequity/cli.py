@@ -23,6 +23,7 @@ from usequity import (
     __version__,
     access,
     config,
+    daily_network,
     doctor,
     health,
     jobs,
@@ -134,7 +135,8 @@ def _update(args: argparse.Namespace) -> int:
             notes=len(report.notes),
             failed=[failure.split(":", 1)[0] for failure in report.failures],
         )
-        return code
+    daily_network.retry(lake.root / schedule.CLAIMS, code, report)
+    return code
 
 
 def _run_update(lake, args: argparse.Namespace, run=None):
@@ -355,10 +357,12 @@ def _schedule(args: argparse.Namespace) -> int:
     at = time.fromisoformat(args.at)
     if args.action == "tick":
         # The timer's every-minute call: quiet unless today's update is due and unclaimed.
-        if schedule.claim(root, at) is None:
+        day = schedule.claim(root, at)
+        if day is None:
             return 0
         if jobs.direct():
-            return main(["--root", str(root), "sync"])
+            with daily_network.worker(day):
+                return main(["--root", str(root), "sync"])
         # Queued, not run here: it takes its turn after any write already running,
         # and the executor that runs it outlives this tick.
         job = jobs.submit(

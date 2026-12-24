@@ -243,6 +243,11 @@ def test_reported_future_period_is_not_a_historical_fundamental():
     assert reported.select("accession", "value").rows() == [("A-DEC", 105.0)]
 
 
+# The fake issuer serves only A-Q4 on the daily index. Keep the parser's
+# multi-form fixture separate from the end-to-end reconciliation fixture.
+DAILY_INDEX = b"".join(row for row in INDEX.splitlines(keepends=True) if b"A-13G" not in row)
+
+
 class Edgar:
     """A fake EDGAR: index days, submissions, facts and the ticker list."""
 
@@ -259,7 +264,7 @@ class Edgar:
             }
             return Response(200, json.dumps(body).encode())
         if "form.20251103.idx" in url:
-            return Response(200, INDEX)
+            return Response(200, DAILY_INDEX)
         if "form.20251031.idx" in url:
             row = f"{'10-K':17}Apple Inc.    320193    20251031    edgar/data/320193/A-K.txt\n"
             return Response(200, INDEX.split(b"10-Q ")[0] + row.encode())
@@ -461,7 +466,7 @@ def test_a_day_that_cannot_be_finished_is_where_the_next_run_starts(lake):
     _indexed_lake(lake, date(2025, 10, 30))
     edgar = Days(
         {
-            date(2025, 10, 31): INDEX.replace(b"20251103", b"20251031"),
+            date(2025, 10, 31): DAILY_INDEX.replace(b"20251103", b"20251031"),
             date(2025, 11, 3): Response(503, b""),
         }
     )

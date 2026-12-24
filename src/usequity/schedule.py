@@ -5,8 +5,8 @@ agent on macOS, a Task Scheduler task on Windows, a crontab line on Linux. It
 ticks every minute; a tick at or after the set New York time (06:30 by default:
 the last session's bars are final and EDGAR has published the previous day's
 index) claims the New York day and queues ``sync`` in the lake's job queue
-(:mod:`usequity.jobs`), starting the executor that runs it, so each day runs
-once, a day the machine slept through runs when it wakes, the time does not
+(:mod:`usequity.jobs`), starting the executor that runs it, so each day has one initial run and bounded network retries,
+a day the machine slept through runs when it wakes, the time does not
 drift with summer time, and an update never collides with a write already
 running. Output goes to ``logs/update.log`` in the lake; each run also lands in
 the run table, ``logs/runs.sqlite`` (see ``useq status``).
@@ -28,7 +28,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from equitylake_core.app.install import InstallError, Pinned, installed_from, pin
-from equitylake_core.app.schedule import ScheduleError, Timer, claim_once, timer_name
+from equitylake_core.app.schedule import ScheduleError, Timer, timer_name
+
+from usequity import daily_network
 
 __all__ = [
     "DEFAULT_AT",
@@ -103,8 +105,9 @@ def due(at: time, now: datetime | None = None) -> date | None:
 
 def claim(root: Path, at: time, now: datetime | None = None) -> date | None:
     """Claim today's update when it is due and not yet claimed; the day, or None."""
+    now = now or datetime.now(EASTERN)
     day = due(at, now)
-    if day is None or not claim_once(root / CLAIMS, JOB, day.isoformat()):
+    if day is None or not daily_network.claim(root, root / CLAIMS, day, now):
         return None
     return day
 

@@ -36,6 +36,7 @@ import secrets
 import sys
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 
 from equitylake_core.app.executor import (
@@ -298,14 +299,17 @@ def detach(root: Path, argv: Sequence[str], *, priority: int) -> int:
 
 
 def _worker(root: Path, job_id: str) -> int:
-    from usequity import cli
+    from usequity import cli, daily_network
+    from usequity.calendar import EASTERN
 
     table = jobs(root)
     job = table.get(job_id)
     if job is None:
         logger.error("no job %s in %s", job_id, root)
         return 1
-    with job_session(table, lock_dir(root), job_id):
+    scheduled = job.requested_by == "schedule" and job.payload.get("argv") == ["sync"]
+    day = datetime.fromisoformat(job.created_at).astimezone(EASTERN).date() if scheduled else None
+    with job_session(table, lock_dir(root), job_id), daily_network.worker(day):
         code = cli.main(["--root", str(root), *job.payload.get("argv", [])])
         table.report(job_id, {"exit_code": code})
     return code

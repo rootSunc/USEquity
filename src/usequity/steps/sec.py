@@ -10,8 +10,8 @@ is derived from the facts of the issuers that changed.
 * **Daily.** For each day from the last stored filing to yesterday, the form
   index says which followed issuers filed. Each of them is asked for its
   submissions; those that filed a periodic report are asked for their facts
-  too. Only rows filed on or after the day are written, so a day touches the
-  current year's partition and not the issuer's whole history.
+  too. Also recover earlier filings newly disseminated in this index,
+  without replacing previously stored historical submissions.
 
 Which issuers are followed: every CIK a known security points to, and every
 company on SEC's list of listed tickers, so a lake with no other source
@@ -490,6 +490,46 @@ def _write_by_partition(lake, dataset: str, staging: Path, pattern: str, report,
         progress(f"sec: {dataset} {year}: {part.height:,} rows")
 
 
+def _indexed_filings(
+    lake: Lake,
+    fetcher: Fetcher,
+    lines: list[tuple[str, str, str]],
+    day: date,
+    filed: pl.DataFrame,
+    older: list[str],
+) -> tuple[pl.DataFrame, str | None]:
+    """Reconcile the dissemination index, which can publish earlier filings today."""
+    key = ["cik", "accession"]
+    expected = pl.DataFrame(
+        [(cik, acc) for _, cik, acc in lines], schema=key, orient="row"
+    ).unique()
+    current = filed.filter(pl.col("filed") >= day)
+    owed = expected.join(current.select(key), on=key, how="anti")
+    if owed.is_empty():
+        return current, None
+    held = Lake.load(
+        lake, "filings", columns=key, where=pl.col("accession").is_in(owed["accession"].implode())
+    )
+    if held.height:
+        owed = owed.join(held.select(key), on=key, how="anti")
+    late = filed.join(owed, on=key, how="semi")
+    missing = owed.join(late.select(key), on=key, how="anti")
+    if missing.height:
+        issuers = set(missing["cik"])
+        names = sorted({name for name in older if name[3:13] in issuers})
+        if names:
+            pages, failed = _gathered(fetcher, filings_sec.OlderFilings(names))
+            if failed:
+                return current, f"older submissions unavailable ({failed[0]})"
+            if pages.height:
+                extra = pages.join(missing, on=key, how="semi").unique()
+                late = pl.concat([late, extra])
+                missing = missing.join(extra.select(key), on=key, how="anti")
+    if missing.height:
+        return current, f"{missing.height} indexed filing(s) missing from submissions"
+    return pl.concat([current, late]), None
+
+
 def refresh(
     lake: Lake,
     fetcher: Fetcher,
@@ -554,10 +594,15 @@ def refresh(
                 )
                 report.notes.append(report.blocked)
                 break
-            issuers, filed, _older = filings_sec.split_submissions(documents)
+            issuers, filed, older = filings_sec.split_submissions(documents)
+            selected, missing = _indexed_filings(lake, fetcher, lines, day, filed, older)
+            if missing:
+                report.blocked = f"sec {day}: {missing}; the date remains open"
+                report.notes.append(report.blocked)
+                break
             issuer_rows.extend(issuers)
-            if not filed.is_empty():
-                filing_frames.append(filed.filter(pl.col("filed") >= day))
+            if not selected.is_empty():
+                filing_frames.append(selected)
             if "row_kind" in documents.columns:
                 facts = documents.filter(pl.col("row_kind") == "fact")
                 if not facts.is_empty():
