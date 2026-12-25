@@ -32,4 +32,25 @@ uv run useq serve --open
 ```
 
 空目录只需初始化一次。同步会访问启用的来源并写入快照。首次全量加载 SEC 可能下载约 3 GB。
-安装定时器前先阅读[日常更新](../operations/runbook.md)。
+如果希望免供应商密钥并跳过首次 3 GB 批量下载，可在首次同步前从本地目录或 HTTPS 链接
+校验并导入五表 SEC 预构建副本：
+
+```sh
+uv run useq sec verify <目录或链接>
+uv run useq sec import <目录或链接>
+uv run useq sync
+```
+
+副本的索引日期须在最近 30 天内。安装定时器前先阅读[日常更新](../operations/runbook.md)。
+
+## 补齐历史行情
+
+日常同步会检查近期交易日，重试之前未补齐的请求。要获取更早的行情，先在 `status` 输出中确认 `security_attributes` 已有数据，再按日期回补 Alpaca 日线和官方收盘价。下面以交易代码从 FB 改为 META 的那个月为例。
+
+```sh
+uv run useq sync --start 2022-06-01 --end 2022-06-30
+uv run useq sync --official-closes --start 2022-06-01 --end 2022-06-30
+uv run useq check
+```
+
+要从 2016 年开始逐月回补日线，运行 `uv run useq sync --start 2016-01-01`。加上 `--detach` 可转到后台执行，用 `uv run useq status` 查看进度。

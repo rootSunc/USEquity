@@ -30,6 +30,7 @@ nav:
       - 字段字典: datasets/schema.md
       - 研究口径: methodology.md
       - Python 与 SQL: query/guide.md
+      - 行情与外部接入: query/integrations.md
   - 运维:
       - 日常更新: operations/runbook.md
       - 故障排查: operations/troubleshooting.md

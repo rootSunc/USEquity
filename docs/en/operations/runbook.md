@@ -76,3 +76,24 @@ Installation registers a system timer for this lake, by default at 06:30 New Yor
 A checkout installs a pinned copy of its current commit. Reinstall after an upgrade to
 switch the timer to the new code. `useq schedule remove` removes the timer and keeps the lake.
 Use `useq sync` to update manually. A write waits for other writers and can expire old snapshots.
+
+## Where to look
+
+| What to check | Where to look |
+| --- | --- |
+| A sync finished with gaps (exit 2) or a step failed (exit 3) | `uv run useq status`, **Runs** and `logs/update.log` |
+| Missing identities, estimated payouts or source replay coverage | `quality` and `replay` in the lake's `logs/verify.json` |
+| A daily run is waiting or retrying | `uv run useq schedule status` and `logs/schedule.json` |
+| When bars, closes and short volume first arrived | `uv run useq readiness report` |
+
+## Maintenance commands
+
+Prefix these commands with `uv run` in a checkout.
+
+| Task | Commands |
+| --- | --- |
+| Start from an SEC copy | `useq sec export DIR` creates a five-table copy. Use `useq sec verify DIR` to check files against a trusted manifest, then `useq sec import DIR` in a new lake before syncing. The index must be no more than 30 days old. |
+| Switch price sources | Review `useq sources` first. `useq sync --start 2016-01-01 --replace` covers every stored session and replaces affected tables in one snapshot. |
+| Stop requesting permanently unavailable data | Preview with `useq mark-lost DATASET --start DATE --end DATE --reason "..."`. Add `--apply` to record the loss or `--withdraw --apply` to reopen the period. |
+| Sample data availability | `useq readiness plan --start DATE` lists a 28-day survey. Run `useq readiness probe --start DATE --journal FILE` every five minutes with a fixed start date. Use `useq readiness report --journal FILE --trial 05:30` to evaluate an earlier schedule. |
+| Review storage changes | `useq clean --dry-run` previews cleanup. `useq upgrade` lists pending migrations. `useq upgrade --apply` backs up the catalog and applies them. |

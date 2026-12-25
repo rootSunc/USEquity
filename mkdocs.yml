@@ -61,6 +61,7 @@ nav:
       - Field dictionary: datasets/schema.md
       - Methodology: methodology.md
       - Python and SQL: query/guide.md
+      - Quotes and integrations: query/integrations.md
   - Operations:
       - Daily updates: operations/runbook.md
       - Troubleshooting: operations/troubleshooting.md

@@ -33,5 +33,32 @@ uv run useq serve --open
 ```
 
 Run `init` once for an empty directory. Sync contacts enabled sources and writes snapshots.
-The first full SEC load can download about 3 GB. Read [Daily updates](../operations/runbook.md)
+The first full SEC load can download about 3 GB. To skip that initial download without
+vendor keys, verify and import a prebuilt five-table SEC copy from a local folder or
+HTTPS URL before the first sync:
+
+```sh
+uv run useq sec verify <path-or-url>
+uv run useq sec import <path-or-url>
+uv run useq sync
+```
+
+The copy must be indexed within the past 30 days. Read [Daily updates](../operations/runbook.md)
 before installing a timer.
+
+## Add price history
+
+A regular sync checks recent sessions and retries known gaps. For historical
+prices, first confirm that `status` shows rows in `security_attributes`. Then
+backfill Alpaca bars followed by official closes. This window covers the change
+from FB to META.
+
+```sh
+uv run useq sync --start 2022-06-01 --end 2022-06-30
+uv run useq sync --official-closes --start 2022-06-01 --end 2022-06-30
+uv run useq check
+```
+
+For the full price history, use `uv run useq sync --start 2016-01-01`. It works a
+month at a time. Add `--detach` to run in the background and follow it with
+`uv run useq status`.

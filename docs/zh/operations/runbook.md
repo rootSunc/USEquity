@@ -65,3 +65,24 @@ useq status
 安装命令会注册当前湖的系统定时器，默认纽约时间每天 06:30 执行。开发仓库会安装当前提交对应的固定版本。
 升级后重新安装定时任务使新版本生效。`useq schedule remove` 移除定时器，保留数据。
 手动运行 `useq sync` 会等待其他写入完成，并可能清理过期快照。
+
+## 到哪里查看
+
+| 要排查的问题 | 查看位置 |
+| --- | --- |
+| 同步后仍有缺口（退出码 2）或某一步失败（退出码 3） | `uv run useq status`、「运行」页和 `logs/update.log` |
+| 证券身份缺失、退市对价估算、原始数据回放覆盖率 | 湖内 `logs/verify.json` 的 `quality` 和 `replay` |
+| 日更任务仍在等待或重试 | `uv run useq schedule status` 和 `logs/schedule.json` |
+| 日线、官方收盘价和卖空量何时首次入库 | `uv run useq readiness report` |
+
+## 数据维护命令
+
+在仓库中运行下列命令时，记得在开头加上 `uv run`。
+
+| 任务 | 命令 |
+| --- | --- |
+| 导入 SEC 副本 | `useq sec export DIR` 导出五张表。用 `useq sec verify DIR` 对照可信清单核验文件，再在新湖首次同步前执行 `useq sec import DIR`。索引截止日期距今不能超过 30 天。 |
+| 切换行情源 | 先用 `useq sources` 确认来源。`useq sync --start 2016-01-01 --replace` 会覆盖所有已存交易日，在一个快照中替换受影响的表。 |
+| 停止请求永久缺失的数据 | 用 `useq mark-lost DATASET --start DATE --end DATE --reason "..."` 预览影响范围。加 `--apply` 后跳过这些请求，用 `--withdraw --apply` 恢复请求。 |
+| 抽样测量数据可用时间 | `useq readiness plan --start DATE` 列出 28 天的探测计划。固定起始日期，每五分钟运行一次 `useq readiness probe --start DATE --journal FILE`。用 `useq readiness report --journal FILE --trial 05:30` 评估提前同步的效果。 |
+| 清理与升级 | `useq clean --dry-run` 预览清理范围。`useq upgrade` 列出待执行的迁移，`useq upgrade --apply` 先备份目录库再执行迁移。 |

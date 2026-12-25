@@ -808,22 +808,22 @@ def test_alpaca_replacement_preserves_every_previous_key(lake, end):
 
 
 def test_repricing_recovers_after_interruption_and_matches_clean_run(tmp_path, monkeypatch, capsys):
-    import shutil
-
-    from usequity import cli, open_lake
+    from usequity import cli
     from usequity.health import Report
     from usequity.sample import build
     from usequity.steps import derivations
     from usequity.steps.run import finish_prices
     from usequity.verify import verify
 
-    source = build(tmp_path / "source")
-    with source.write("source") as write:
-        bars = Lake.load(source, "daily_bars").with_columns(source=pl.lit("alpaca"))
-        write.replace("daily_bars", bars)
-        write.commit()
-    finish_prices(source, Report())
-    assert not derivations.pending(source)
+    def prepare(root):
+        lake = build(root)
+        with lake.write("source") as write:
+            bars = Lake.load(lake, "daily_bars").with_columns(source=pl.lit("alpaca"))
+            write.replace("daily_bars", bars)
+            write.commit()
+        finish_prices(lake, Report())
+        assert not derivations.pending(lake)
+        return lake
 
     def backfill_official(lake):
         market = Market()
@@ -842,7 +842,9 @@ def test_repricing_recovers_after_interruption_and_matches_clean_run(tmp_path, m
         checked = verify(lake, snapshot=lake.snapshot())
         return {t.dataset: (t.rows, t.digest) for t in checked.tables}
 
-    lake = open_lake(shutil.copytree(source.root, tmp_path / "retry"))
+    # Two lakes built alike, not one copied: on Windows a copied lake reads the original's files.
+    clean, lake = prepare(tmp_path / "clean"), prepare(tmp_path / "retry")
+    assert digests(clean) == digests(lake)
     with monkeypatch.context() as broken:
         broken.setattr(cli, "finish_prices", stop_after_prices)
         with pytest.raises(RuntimeError, match="interrupted after prices"):
@@ -863,8 +865,8 @@ def test_repricing_recovers_after_interruption_and_matches_clean_run(tmp_path, m
     before = lake.snapshot()
     assert backfill_official(lake) == 0 and lake.snapshot() == before
     assert "returns inputs" in verify(lake, snapshot=interrupted).failed
-    assert backfill_official(source) == 0
-    assert digests(source) == digests(lake)
+    assert backfill_official(clean) == 0
+    assert digests(clean) == digests(lake)
 
 
 def test_price_requests_observe_interior_losses_and_withdrawals(tmp_path, exclude_period):

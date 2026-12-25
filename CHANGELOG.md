@@ -1,7 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
+- Known issue on Windows: a lake directory must not be moved, renamed or copied,
+  because the catalog records absolute file paths there. Cleaning up a copy
+  could delete the original's files. Linux and macOS are
+  not affected.
+- Piping or redirecting `useq` output on Windows no longer fails on table borders.
+- Added PyPI package metadata across `usequity`, `usequity-yahoo` and
+  `openbb-usequity`, an offline release verification gate
+  (`scripts/check_release.py`), a tag-driven release workflow with Trusted
+  Publishing, and a scheduled five-table SEC snapshot build workflow.
 - Added a bilingual documentation site with a contract-based field dictionary.
   The read-only Operations tab in `useq serve` shows scheduling, retries, queued
   jobs, session and SEC coverage, and snapshot freshness. Troubleshooting works
