@@ -1293,8 +1293,19 @@ def sec_import_command(ctx: click.Context, **options: object) -> int:
     return _queued("_sec_import", ctx, "upkeep", **options)
 
 
+def _write_utf8() -> None:
+    """Let a piped or redirected table through where the default encoding cannot hold it.
+
+    Windows gives a pipe the legacy code page, which has no box-drawing characters.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if not stream.isatty() and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run `useq` on *argv* (default: the process's arguments); the exit code."""
+    _write_utf8()
     token = _ARGV.set(tuple(sys.argv[1:] if argv is None else argv))
     extra = {}
     if argv is None:

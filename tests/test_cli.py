@@ -57,6 +57,14 @@ def test_init_update_status_load(root, capsys, tmp_path):
     )
 
 
+def test_a_redirected_table_survives_a_legacy_code_page(root, tmp_path, monkeypatch):
+    out = tmp_path / "out.txt"
+    with open(out, "w", encoding="cp1252") as stream:
+        monkeypatch.setattr("sys.stdout", stream)
+        assert main(["--root", str(root), "query", "SELECT 1 AS one"]) == 0
+    assert "one" in out.read_text(encoding="utf-8")
+
+
 def test_a_problem_is_one_line_and_a_failing_exit(root, capsys, tmp_path):
     assert main(["--root", str(tmp_path / "nowhere"), "status"]) == 1
     assert "no lake at" in capsys.readouterr().err
