@@ -130,7 +130,7 @@ def test_detach_hands_the_command_to_the_executor(lake, queued, capsys):
 
 
 def test_the_timer_queues_the_day_and_the_executor_runs_it(lake, queued, monkeypatch):
-    from usequity import schedule
+    from usequity import health, schedule, verify
 
     monkeypatch.setattr(schedule, "claim", lambda root, at: object())
     assert main(["--root", str(lake), "schedule", "tick", "--at", "06:30"]) == 0
@@ -142,6 +142,10 @@ def test_the_timer_queues_the_day_and_the_executor_runs_it(lake, queued, monkeyp
     _wait(lambda: jobs.jobs(lake).get(job.job_id).state is not JobState.RUNNING, 120)
     assert jobs.jobs(lake).get(job.job_id).state is JobState.DONE
     assert "useq sync" in (lake / schedule.LOG).read_text()
+    update, check = health.journal(lake).runs()
+    assert check["job"] == "check"
+    assert check["metadata"]["origin_run"] == update["run_id"]
+    assert check["metadata"]["snapshot"] == verify.saved(lake)["snapshot"]
 
 
 def test_status_lists_the_queue(lake, capsys):

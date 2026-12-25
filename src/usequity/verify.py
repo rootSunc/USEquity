@@ -15,17 +15,17 @@ It is DuckDB's hash, so compare digests made by the same DuckDB version.
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
 from equitylake_core.catalog import quote_identifier
+from equitylake_core.files import write_json_atomic
 from equitylake_core.findings import checked_findings, finding
 from equitylake_core.lake import Lake
 
-from usequity import access, health, quality, replay
+from usequity import access, health, quality, replay, sync_window
 from usequity.datasets.security_events.spec import DELISTING
 from usequity.sql import Views, views
 from usequity.steps import derivations
@@ -44,6 +44,7 @@ class Check:
     #: ``ok``, ``warn``, ``fail`` or ``info``.
     state: str
     detail: str
+    pending_sync: dict[str, str] = field(default_factory=dict, hash=False)
 
 
 #: Display state to the core finding severity. A passing check is ``info`` with ``passed``.
@@ -54,6 +55,8 @@ _STATE = {"error": "fail", "warning": "warn", "info": "info"}
 def as_finding(check: Check, *, dataset: str = "lake") -> dict:
     """One check as a core finding."""
     extra = {"passed": True} if check.state == "ok" else {}
+    if check.pending_sync:
+        extra["pending_sync"] = check.pending_sync
     return finding(
         dataset=dataset,
         check=check.name,
@@ -66,7 +69,7 @@ def as_finding(check: Check, *, dataset: str = "lake") -> dict:
 def as_check(item: dict) -> Check:
     """The console and CLI line for one finding."""
     state = "ok" if item.get("passed") else _STATE[item["severity"]]
-    return Check(item["check"], state, item["message"])
+    return Check(item["check"], state, item["message"], item.get("pending_sync", {}))
 
 
 @dataclass(frozen=True)
@@ -408,7 +411,8 @@ def _figures(found: Views) -> list[Check]:
 
 
 def _coverage(lake: Lake, now: datetime | None) -> list[Check]:
-    found = health.coverage(lake, now=now)
+    moment = now or datetime.now(UTC)
+    found = health.coverage(lake, now=moment)
     if found is None:
         return [Check("coverage", "info", "no final session yet")]
     unsourced = access.unsourced(lake.root)
@@ -420,10 +424,19 @@ def _coverage(lake: Lake, now: datetime | None) -> list[Check]:
     idle = f"; no source for {', '.join(sorted(unsourced))}" if unsourced else ""
     if not gaps:
         return [Check("coverage", "ok", f"no owed cell is missing{idle}")]
-    detail = ", ".join(f"{dataset} {n:,}" for dataset, n in sorted(gaps.items())) + idle
-    # Today's session is owed from its settle time until the next scheduled
-    # update, so a gap is a warning: `useq sync` is what fills it.
-    return [Check("coverage", "warn", f"cells still owed: {detail}")]
+    pending = sync_window.pending_periods(lake, found, gaps, moment)
+    for dataset in pending:
+        gaps[dataset] -= 1
+        if not gaps[dataset]:
+            del gaps[dataset]
+    notes = []
+    if gaps:
+        detail = ", ".join(f"{dataset} {n:,}" for dataset, n in sorted(gaps.items()))
+        notes.append(f"cells still owed: {detail}")
+    if pending:
+        detail = ", ".join(f"{name} {day}" for name, day in sorted(pending.items()))
+        notes.append(f"awaiting sync (待同步): {detail}")
+    return [Check("coverage", "warn" if gaps else "info", "; ".join(notes) + idle, pending)]
 
 
 def verify(
@@ -493,7 +506,6 @@ def freshness(checked: int | None, current: int | None) -> dict:
 def save(found: Verification, root: Path) -> Path:
     """Keep *found* as the lake's latest whole-lake check (``logs/verify.json``)."""
     path = Path(root) / REPORT
-    path.parent.mkdir(parents=True, exist_ok=True)
     body = {
         "format": 2,
         "at": found.at.isoformat(),
@@ -504,10 +516,7 @@ def save(found: Verification, root: Path) -> Path:
         **freshness(found.snapshot, found.current_snapshot),
         "tables": [asdict(table) for table in found.tables],
     }
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(body, indent=1), encoding="utf-8")
-    os.replace(temp, path)
-    return path
+    return write_json_atomic(path, body, indent=1)
 
 
 def saved(root: Path) -> dict | None:

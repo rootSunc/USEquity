@@ -44,6 +44,7 @@ RANKS: dict[str, int] = {
     # Kept answers of the last sessions, parsed again and compared with the published rows.
     "usequity.probes": 40,
     "usequity.readiness": 42,
+    "usequity.sync_window": 42,
     "usequity.replay": 42,
     "usequity.quality": 42,
     "usequity.verify": 45,
@@ -66,6 +67,7 @@ RANKS: dict[str, int] = {
     "usequity.jobs": 50,
     # `useq serve`: the core's read-only console with this market's groups and reports.
     "usequity.console": 50,
+    "usequity.operations": 50,
     # `useq mcp`: the lake as read-only tools for an agent; the protocol has no market in it.
     "usequity.mcp": 50,
     # Independent post-update reader and its optional timer.

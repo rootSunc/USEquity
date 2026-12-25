@@ -167,19 +167,27 @@ def worker(day: date | None) -> Iterator[None]:
                 process.wait()
 
 
-def retry(path: Path, code: int, report, *, now: datetime | None = None) -> None:
-    """Only reschedule an unsuccessful scheduled run with network failure evidence."""
+def scheduled_day() -> date | None:
+    """The claimed day in either a direct tick or its queued worker."""
+    return _SCHEDULED.get()
+
+
+def retry(path: Path, code: int, report, *, now: datetime | None = None) -> bool:
+    """Return whether another attempt is pending for this scheduled run."""
     day = _SCHEDULED.get()
     if day is None or code == 0:
-        return
+        return False
     if not any(_RESOLVER.search(msg) for msg in (*report.failures, *report.notes)):
-        return
+        return False
     with _lock(path):
         state = _read(path)
         attempt = state.get("attempt", 1)
-        if state.get("update") != day.isoformat() or attempt > len(BACKOFF) or "retry_at" in state:
-            return
+        if state.get("update") != day.isoformat() or attempt > len(BACKOFF):
+            return False
+        if "retry_at" in state:
+            return True
         after = (now or datetime.now(UTC)).astimezone(UTC) + BACKOFF[attempt - 1]
         state["retry_at"] = after.isoformat()
         write_json_atomic(path, state)
         log.warning("Daily update failed on network access, next eligible tick %s", after)
+        return True

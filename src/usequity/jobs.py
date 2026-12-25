@@ -56,7 +56,8 @@ from equitylake_core.app.jobs import (
 )
 from equitylake_core.lock import LockLevel, LockUnavailable, file_lock, lake_lock_path
 
-from usequity import versions
+from usequity import health, versions
+from usequity.sync_window import lock_dir
 
 __all__ = [
     "DIRECT_ENV",
@@ -90,7 +91,7 @@ WRITE = "write"
 #: a window a person asked for comes next; backfills, repairs and upkeep last.
 PRIORITY = {"daily": 30, "tail": 20, "window": 10, "upkeep": 0}
 
-JOBS = Path("logs") / "runs.sqlite"
+JOBS = health.RUNS
 EXECUTOR_LOG = Path("logs") / "executor.log"
 
 
@@ -110,10 +111,6 @@ def active(root: Path) -> list[Job]:
         if state in ACTIVE:
             found.append(replace(job, state=state))
     return found
-
-
-def lock_dir(root: Path) -> Path:
-    return Path(root) / "locks"
 
 
 def conflicts_between(a: str, b: str) -> bool:
