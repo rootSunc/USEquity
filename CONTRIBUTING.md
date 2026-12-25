@@ -19,6 +19,26 @@ The pin may name only an `equitylake-core` version that is already on PyPI.
 No vendor key is needed. Parsers are tested against saved bodies with the
 vendors' field shapes and invented numbers.
 
+## What runs on GitHub
+
+| When | What must pass |
+| --- | --- |
+| Pull request, push to `main` | Lint and a smoke test on Linux, macOS and Windows. The full suite on Linux. Package and documentation builds |
+| Every Monday | The full suite on macOS and Windows, and on Linux with Python 3.13 and the newest dependencies |
+| Release tag | All of the full suites, then a maintainer's approval |
+
+Merging needs only the `gate` check. `sh scripts/check.sh --no-tests` runs the smoke
+test, and `TEST_SHARD=1/4 uv run --no-sync pytest` one part of the suite.
+
+## Release
+
+1. Set the version in `pyproject.toml` and the plugins, and add its section to
+   `CHANGELOG.md`. A plugin that changed needs a new version too.
+2. Run `uv run --no-sync python scripts/check_release.py`.
+3. After CI passes on `main`, push the tag, such as `v0.2.0`.
+4. Approve the `pypi` environment once the suites are green. The files that were
+   checked are the ones published, and the changelog section becomes the release notes.
+
 ## Layout
 
 - `src/usequity/datasets/<name>/spec.py` declares one dataset.

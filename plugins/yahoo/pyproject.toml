@@ -10,11 +10,29 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+keywords = ["usequity", "yahoo-finance", "us-equity", "market-data"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
 dependencies = [
     "equitylake-core==0.3.4",
     "polars>=1.32",
     "usequity==0.2.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/rootSunc/USEquity"
+Repository = "https://github.com/rootSunc/USEquity"
+Issues = "https://github.com/rootSunc/USEquity/issues"
 
 [project.entry-points."usequity.plugins"]
 yahoo = "usequity_yahoo:PLUGIN"

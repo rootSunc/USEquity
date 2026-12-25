@@ -1,11 +1,32 @@
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime, time, timedelta
 
 import pytest
 
 from usequity import config
 from usequity.config import CREDENTIALS_ENV
+
+
+def pytest_collection_modifyitems(config, items):
+    """``TEST_SHARD=2/4`` runs the second of four equal parts, so CI can split the suite."""
+    shard = os.environ.get("TEST_SHARD")
+    if not shard:
+        return
+    part, parts = (int(number) for number in shard.split("/"))
+    if not 1 <= part <= parts:
+        raise pytest.UsageError(f"TEST_SHARD={shard} is not a part of {parts}")
+    others = [item for n, item in enumerate(items) if n % parts != part - 1]
+    items[:] = items[part - 1 :: parts]
+    config.hook.pytest_deselected(items=others)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """In CI a skipped test fails the run: nothing here may be quietly left out."""
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if os.environ.get("CI") and exitstatus == 0 and reporter and reporter.stats.get("skipped"):
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 @pytest.fixture

@@ -10,6 +10,28 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+keywords = [
+    "us-equity",
+    "quant",
+    "backtesting",
+    "duckdb",
+    "ducklake",
+    "sec-edgar",
+    "point-in-time",
+    "financial-data",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial :: Investment",
+]
 dependencies = [
     "click>=8.1",
     "duckdb>=2.0",
@@ -23,6 +45,12 @@ dependencies = [
     # zoneinfo has no time zone database of its own on Windows.
     "tzdata; sys_platform == 'win32'",
 ]
+
+[project.urls]
+Homepage = "https://github.com/rootSunc/USEquity"
+Repository = "https://github.com/rootSunc/USEquity"
+Issues = "https://github.com/rootSunc/USEquity/issues"
+Changelog = "https://github.com/rootSunc/USEquity/blob/main/CHANGELOG.md"
 
 [project.scripts]
 useq = "usequity.cli:main"
@@ -64,8 +92,8 @@ include = [
     "/docs/assets/*.css", "/docs/overrides/**/*.html",
     "/examples/*.py", "/examples/README.md", "/scripts/*.py", "/scripts/*.sh",
     "/tests/**/*.py", "/tests/fixtures", "/tests/**/*.txt",
-    "/mkdocs*.yml", "/CHANGELOG.md", "/CONTRIBUTING.md", "/README.zh-CN.md",
-    "/uv.lock", "/.gitattributes", "/.gitignore", "/.github/workflows/check.yml",
+    "/mkdocs*.yml", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/README.zh-CN.md",
+    "/uv.lock", "/.gitattributes", "/.gitignore", "/.github/**/*.yml",
 ]
 
 [tool.hatch.build.targets.wheel]

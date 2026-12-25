@@ -1,0 +1,156 @@
+name: SEC Snapshot
+
+on:
+  schedule:
+    # Twice a month at 10:00 UTC (after SEC's ~03:02 UTC daily index): an import
+    # refuses a copy more than 30 days old, so a monthly one would lapse.
+    - cron: "0 10 1,15 * *"
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload the verified SEC copy to Hugging Face"
+        type: boolean
+        default: false
+      seed_url:
+        description: "Optional previous SEC copy URL (within 30 days) for incremental catch-up"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sec-snapshot
+  cancel-in-progress: false
+
+jobs:
+  build-sec-copy:
+    # Off until the repository variable is set, so an unconfigured copy never fails on schedule.
+    if: github.event_name == 'workflow_dispatch' || vars.SEC_SNAPSHOT_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate configuration
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT || vars.SEC_USER_AGENT }}
+        run: |
+          if [ -z "$SEC_USER_AGENT" ]; then
+            echo "Set SEC_USER_AGENT in repository secrets or variables before running." >&2
+            exit 1
+          fi
+      - uses: ./.github/actions/setup
+      - name: Initialize SEC-only lake
+        env:
+          LAKE_ROOT: ${{ runner.temp }}/sec-lake
+          USEQUITY_CREDENTIALS: ${{ runner.temp }}/no-credentials.toml
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT || vars.SEC_USER_AGENT }}
+        run: |
+          rm -rf "$LAKE_ROOT"
+          uv run --no-sync useq --root "$LAKE_ROOT" init
+          cat >> "$LAKE_ROOT/lake.toml" <<'TOML'
+
+          [sec]
+          scope = "all"
+
+          [sources.alpaca]
+          enabled = false
+
+          [sources.massive]
+          enabled = false
+
+          [sources.openfigi]
+          enabled = false
+
+          [sources.finra]
+          enabled = false
+
+          [sources.treasury]
+          enabled = false
+
+          [datasets.insider_transactions]
+          primary = false
+
+          [datasets.institutional_holdings]
+          primary = false
+
+          [datasets.fails_to_deliver]
+          primary = false
+          TOML
+      - name: Seed from previous copy if available, then sync SEC datasets
+        env:
+          LAKE_ROOT: ${{ runner.temp }}/sec-lake
+          USEQUITY_CREDENTIALS: ${{ runner.temp }}/no-credentials.toml
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT || vars.SEC_USER_AGENT }}
+          SEED_URL: ${{ inputs.seed_url || vars.SEC_SNAPSHOT_SEED_URL }}
+        run: |
+          if [ -n "$SEED_URL" ]; then
+            echo "Attempting incremental seed from $SEED_URL"
+            if ! uv run --no-sync useq --root "$LAKE_ROOT" sec import "$SEED_URL"; then
+              echo "Seed copy unavailable or expired; falling back to full SEC sync."
+            fi
+          fi
+          uv run --no-sync useq --root "$LAKE_ROOT" sync
+      - name: Export and verify five-table SEC copy
+        env:
+          LAKE_ROOT: ${{ runner.temp }}/sec-lake
+          EXPORT_DIR: ${{ runner.temp }}/sec-copy
+          USEQUITY_CREDENTIALS: ${{ runner.temp }}/no-credentials.toml
+        run: |
+          rm -rf "$EXPORT_DIR"
+          uv run --no-sync useq --root "$LAKE_ROOT" sec export "$EXPORT_DIR"
+          uv run --no-sync useq sec verify "$EXPORT_DIR"
+          uv run --no-sync python - "$EXPORT_DIR/manifest.json" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              print("## SEC Snapshot Summary", file=out)
+              print(f"- Package: `usequity {manifest['usequity']}`", file=out)
+              print(f"- Indexed through: `{manifest['indexed_through']}`", file=out)
+              print(f"- Cover packages: `{len(manifest['cover_packages'])}`", file=out)
+              print("", file=out)
+              print("| Dataset | Files | Rows |", file=out)
+              print("| --- | ---: | ---: |", file=out)
+              for name, entry in manifest["datasets"].items():
+                  print(f"| `{name}` | {len(entry['files'])} | {entry['rows']:,} |", file=out)
+          PY
+      - name: Upload verified SEC copy to Hugging Face
+        if: >-
+          (github.event_name == 'schedule' || inputs.upload) &&
+          vars.HF_DATASET_REPO != ''
+        env:
+          EXPORT_DIR: ${{ runner.temp }}/sec-copy
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET_REPO: ${{ vars.HF_DATASET_REPO }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "HF_TOKEN secret is not set; skipping upload." >&2
+            exit 1
+          fi
+          uv run --no-project --python 3.11 --with "huggingface_hub>=0.27,<1" python - "$EXPORT_DIR" "$HF_DATASET_REPO" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+          from huggingface_hub import HfApi
+
+          export_dir = Path(sys.argv[1])
+          repo_id = sys.argv[2]
+          manifest = json.loads((export_dir / "manifest.json").read_text(encoding="utf-8"))
+          indexed = manifest["indexed_through"]
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          api.upload_folder(
+              folder_path=str(export_dir),
+              repo_id=repo_id,
+              repo_type="dataset",
+              commit_message=f"Update SEC snapshot through {indexed} (usequity {manifest['usequity']})",
+              delete_patterns=["*/*.parquet"],
+          )
+          PY

@@ -1,11 +1,19 @@
 #!/bin/sh
+# Usage: sh scripts/check.sh [--no-tests]
 set -eu
+
+tests=yes
+case "${1:-}" in
+    "") ;;
+    --no-tests) tests=no ;;
+    *) printf 'usage: sh scripts/check.sh [--no-tests]\n' >&2; exit 2 ;;
+esac
 
 cd "$(dirname "$0")/.."
 
 uv sync --locked --offline
-uv run --no-sync ruff check src tests plugins docs/site.py scripts/check_docs.py
-uv run --no-sync ruff format --check src tests plugins docs/site.py scripts/check_docs.py
+uv run --no-sync ruff check src tests plugins docs/site.py scripts/check_docs.py scripts/check_release.py
+uv run --no-sync ruff format --check src tests plugins docs/site.py scripts/check_docs.py scripts/check_release.py
 
 if ! uv run --no-sync python - <<'PY'
 import duckdb
@@ -70,4 +78,6 @@ assert contracts.committed() == contracts.build()
 assert console.ASSETS.resolve().is_relative_to(root / "site")
 assert all((console.ASSETS / name).is_file() for name in ("ops.js", "ops.css", "guides.json"))
 PYTHON
-uv run --no-sync pytest
+if [ "$tests" = yes ]; then
+    uv run --no-sync pytest
+fi

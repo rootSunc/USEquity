@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tomllib
@@ -56,6 +57,19 @@ def check_links(site: Path, site_url: str) -> list[str]:
     return broken
 
 
+def check_readmes(root: Path) -> list[str]:
+    """Links from the two READMEs to files in this repository, relative or on GitHub."""
+    ours = "https://github.com/rootSunc/USEquity/blob/main/"
+    broken = []
+    for name in ("README.md", "README.zh-CN.md"):
+        text = (root / name).read_text(encoding="utf-8")
+        for url in re.findall(r"\]\(([^)\s]+)\)", text):
+            path = url.removeprefix(ours).partition("#")[0]
+            if path and "://" not in path and not (root / unquote(path)).exists():
+                broken.append(f"{name}: {url}")
+    return broken
+
+
 def check_search(site: Path) -> None:
     """Keep both search indexes usable for direct dataset and troubleshooting lookups."""
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -72,6 +86,8 @@ def check_search(site: Path) -> None:
 
 
 if __name__ == "__main__":
+    if broken := check_readmes(ROOT):
+        raise SystemExit("Broken README links\n" + "\n".join(broken))
     for config in ("mkdocs.yml", "mkdocs.zh.yml"):
         subprocess.run(
             [sys.executable, "-m", "mkdocs", "build", "--strict", "-f", config],
