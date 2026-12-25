@@ -67,6 +67,7 @@ useq sec import <source>
 useq sec verify
 useq sec verify <source>
 useq serve
+useq serve --docs-dir
 useq serve --host
 useq serve --open
 useq serve --port

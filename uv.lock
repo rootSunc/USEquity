@@ -865,9 +865,11 @@ dependencies = [
     { name = "click" },
     { name = "duckdb" },
     { name = "equitylake-core", extra = ["serve"] },
+    { name = "fastapi" },
     { name = "packaging" },
     { name = "polars" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -885,9 +887,11 @@ requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "duckdb", specifier = ">=2.0" },
     { name = "equitylake-core", extras = ["serve"], specifier = "==0.3.4" },
+    { name = "fastapi", specifier = ">=0.110" },
     { name = "packaging", specifier = ">=23" },
     { name = "polars", specifier = ">=1.32" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
+    { name = "uvicorn", specifier = ">=0.27" },
 ]
 
 [package.metadata.requires-dev]

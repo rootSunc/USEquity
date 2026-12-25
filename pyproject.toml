@@ -14,10 +14,12 @@ dependencies = [
     "click>=8.1",
     "duckdb>=2.0",
     # Pinned exactly while both are 0.x: an engine release may change its API.
-    # `serve` brings FastAPI and uvicorn for `useq serve`.
     "equitylake-core[serve]==0.3.4",
+    # The market adds routes to the Core console and starts its ASGI server.
+    "fastapi>=0.110",
     "packaging>=23",
     "polars>=1.32",
+    "uvicorn>=0.27",
     # zoneinfo has no time zone database of its own on Windows.
     "tzdata; sys_platform == 'win32'",
 ]

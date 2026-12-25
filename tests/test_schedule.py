@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from usequity import schedule
+from usequity import daily_network, health, schedule, verify
 from usequity.cli import main
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -47,6 +47,59 @@ def test_a_tick_runs_update_only_when_it_claims_the_day(tmp_path, monkeypatch):
     assert ran == []
     assert main(["--root", str(tmp_path), "schedule", "tick", "--at", "06:30"]) == 0
     assert ran == [str(tmp_path)]
+
+
+def test_daily_check_runs_only_after_the_final_attempt(tmp_path, monkeypatch):
+    argv = ["--root", str(tmp_path)]
+    assert main([*argv, "init"]) == 0
+    report = health.Report()
+    monkeypatch.setattr("usequity.cli._run_update", lambda *_: report)
+    assert main([*argv, "sync"]) == 0
+    assert verify.saved(tmp_path) is None
+
+    moment = datetime(2026, 12, 8, 7, tzinfo=NEW_YORK)
+    monkeypatch.setattr(daily_network, "_asleep", lambda: False)
+    monkeypatch.setattr(daily_network, "_unresolved", lambda hosts: set())
+    assert schedule.claim(tmp_path, time(6, 30), moment) == moment.date()
+    report.failures.append("sec: getaddrinfo failed")
+    with daily_network.worker(moment.date()):
+        assert main([*argv, "sync"]) == 3
+    assert verify.saved(tmp_path) is None
+
+    journal = health.journal(tmp_path)
+    report.failures.clear()
+
+    def failing_check(lake):
+        assert journal.runs(job="update")[-1]["status"] == "success"
+        bad = verify.as_finding(verify.Check("keys", "fail", "duplicate"))
+        return verify.Verification(lake.snapshot(), [], [bad])
+
+    monkeypatch.setattr(verify, "verify", failing_check)
+    monkeypatch.setattr(schedule, "claim", lambda root, at: moment.date())
+    assert main([*argv, "schedule", "tick"]) == 0
+    [check] = journal.runs(job="check")
+    assert check["status"] == "failed"
+    assert check["metadata"]["origin_run"] == journal.runs(job="update")[-1]["run_id"]
+    assert verify.saved(tmp_path)["findings"][0]["check"] == "keys"
+
+
+def test_daily_check_exception_keeps_prior_report_and_sync_exit(tmp_path, monkeypatch):
+    argv = ["--root", str(tmp_path)]
+    assert main([*argv, "init"]) == 0
+    verify.save(verify.Verification(17, [], []), tmp_path)
+    bad = health.Report(failures=["source: HTTP 403"])
+    monkeypatch.setattr("usequity.cli._run_update", lambda *_: bad)
+    monkeypatch.setattr(schedule, "claim", lambda root, at: datetime.now(NEW_YORK).date())
+
+    def interrupted(lake):
+        raise OSError("check interrupted")
+
+    monkeypatch.setattr(verify, "verify", interrupted)
+    assert main([*argv, "schedule", "tick"]) == 3
+    sync, check = health.journal(tmp_path).runs()
+    assert sync["metadata"]["exit"] == 3
+    assert check["job"] == "check" and check["status"] == "interrupted"
+    assert verify.saved(tmp_path)["snapshot"] == 17
 
 
 def test_the_timer_ticks_the_lake_every_minute_from_the_lake(tmp_path, monkeypatch):

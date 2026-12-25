@@ -135,8 +135,39 @@ def _update(args: argparse.Namespace) -> int:
             notes=len(report.notes),
             failed=[failure.split(":", 1)[0] for failure in report.failures],
         )
-    daily_network.retry(lake.root / schedule.CLAIMS, code, report)
+    retrying = daily_network.retry(lake.root / schedule.CLAIMS, code, report)
+    if daily_network.scheduled_day() is not None and not retrying:
+        _daily_check(lake, run.run_id, code_versions)
     return code
+
+
+def _daily_check(lake, origin_run: str, code_versions: dict) -> None:
+    """Check the final snapshot while the daily job still holds its queue slot."""
+    print(f"useq check after sync {origin_run}", flush=True)
+    try:
+        with health.journal(lake.root).run(
+            "check", code=code_versions, metadata={"origin_run": origin_run}
+        ) as check:
+            found = verify.verify(lake)
+            verify.save(found, lake.root)
+            failures = found.failed
+            warnings = sum(item.state == "warn" for item in found.checks)
+            code = int(bool(failures))
+            check.finish(
+                health.run_status(code),
+                "findings" if failures else None,
+                exit=code,
+                snapshot=found.snapshot,
+                failed=failures,
+                warnings=warnings,
+            )
+            print(
+                f"checked snapshot {found.snapshot}: {len(failures)} failed, {warnings} warnings",
+                flush=True,
+            )
+    except Exception:
+        # A check error must not overwrite the sync exit code or cause a network retry.
+        logging.exception("Scheduled whole-lake check could not finish")
 
 
 def _run_update(lake, args: argparse.Namespace, run=None):
@@ -428,6 +459,8 @@ def _doctor(args: argparse.Namespace) -> int:
 
 
 def _outcome(run: dict) -> str:
+    if run.get("job") == "check":
+        return f"whole-lake check {run['status']}"
     if run["status"] == "interrupted":
         why = run.get("error") or "no end recorded"
         return f"INTERRUPTED ({why}; see logs/update.log)"
@@ -594,7 +627,9 @@ def _verify(args: argparse.Namespace) -> int:
 def _serve(args: argparse.Namespace) -> int:
     from usequity import console
 
-    console.serve(args.root, host=args.host, port=args.port, open_browser=args.open)
+    console.serve(
+        args.root, host=args.host, port=args.port, open_browser=args.open, docs_dir=args.docs_dir
+    )
     return 0
 
 
@@ -1108,6 +1143,11 @@ def query_command(ctx: click.Context, **options: object) -> int:
 
 
 @cli.command("serve", help="a read-only web console for the lake, on this machine")
+@click.option(
+    "--docs-dir",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    help="also serve the built bilingual documentation directory under /docs/",
+)
 @click.option("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
 @click.option("--port", type=int, default=8765, help="port to listen on (default: 8765)")
 @click.option("--open", "open", is_flag=True, help="open the console in a browser")

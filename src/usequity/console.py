@@ -7,13 +7,18 @@ The datasets are grouped as the update builds them; coverage is the same plan
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
+from html import escape
+from importlib.resources import files
 from pathlib import Path
 
+from equitylake_core.app import serve as core
 from equitylake_core.app.serve import Check, Console, Report
-from equitylake_core.app.serve import serve as serve_console
 
-from usequity import health, open_lake, verify
+from usequity import health, open_lake, operations, verify
+
+ASSETS = Path(__file__).with_name("console_assets")
 
 GROUPS = {
     "calendar and identity": (
@@ -105,10 +110,93 @@ def build(root: str | Path | None = None) -> Console:
         groups=GROUPS,
         coverage=lambda: health.coverage(lake),
         report=lambda: report(where, lake=lake),
-        journal=health.journal(where),
+        journal=operations.ConsoleJournal(where / health.RUNS, lock_root=where),
         example="AAPL, META",
         since=SINCE,
     )
+
+
+def _shell() -> str:
+    """Keep the pinned Core's navigation, styling and unmodified application bundle."""
+    shell = files(core).joinpath("static/index.html").read_text(encoding="utf-8")
+    link = '<a href="/ops" data-tab="ops" data-zh="运维" data-en="Operations">Operations</a>'
+    return shell.replace("</nav>", link + "</nav>").replace(
+        "</head>", '<link rel="stylesheet" href="/ops-assets/ops.css"></head>'
+    )
+
+
+def _guide(language: str) -> str:
+    """Offline fallback when the optional MkDocs build is not mounted."""
+    guides = json.loads((ASSETS / "guides.json").read_text(encoding="utf-8"))
+    title = "故障排查" if language == "zh" else "Troubleshooting"
+    back = "返回运维" if language == "zh" else "Back to Operations"
+    sections = []
+    for topic, guide in guides.items():
+        name, instructions = guide[language]
+        sections.append(
+            f'<section id="{escape(topic)}"><h2>{escape(name)}</h2>'
+            f'<p>{escape(instructions)}</p><pre class="card">{escape(guide["command"])}</pre></section>'
+        )
+    return (
+        f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<title>{title} · USEquity</title><link rel="stylesheet" href="/static/styles.css">'
+        '<link rel="stylesheet" href="/ops-assets/ops.css"></head><body><div class="viz-root">'
+        f'<header class="bar"><a href="/ops">← {back}</a></header>'
+        f'<main class="guide"><h1>{title}</h1>{"".join(sections)}</main></div></body></html>'
+    )
+
+
+def create_app(console: Console, *, allow_remote: bool = False, docs_dir: Path | None = None):
+    """Add local GET routes inside Core's host and read-only middleware."""
+    from fastapi.responses import HTMLResponse
+    from fastapi.routing import APIRoute
+    from fastapi.staticfiles import StaticFiles
+
+    app = core.create_app(console, allow_remote=allow_remote)
+    shell = _shell()
+    ops = shell.replace('href="#/', 'href="/#/').replace("/static/app.js", "/ops-assets/ops.js")
+
+    async def index():
+        return HTMLResponse(shell)
+
+    # Core 0.3.4 has no navigation hook. Only the landing page needs a different shell.
+    landing = next(i for i, route in enumerate(app.routes) if route.path == "/")
+    app.routes[landing] = APIRoute("/", index, methods=["GET"], include_in_schema=False)
+    app.mount("/ops-assets", StaticFiles(directory=ASSETS), name="ops-assets")
+
+    @app.get("/ops", response_class=HTMLResponse)
+    def dashboard():
+        return ops
+
+    @app.get("/api/ops/status")
+    def status():
+        return operations.status(console.lake, console.journal)
+
+    @app.get("/api/ops/cross-source")
+    def cross_source():
+        return operations.monitor_details(console.lake.root)
+
+    if docs_dir is not None:
+        for prefix in ("", "zh"):
+            if not (docs_dir / prefix / "operations/troubleshooting/index.html").is_file():
+                raise ValueError("expected a bilingual site built by scripts/check_docs.py")
+        ops = ops.replace(
+            '<span class="meta" id="meta"></span>',
+            '<a class="meta" id="docs" href="/docs/" data-zh="文档" data-en="Docs">Docs</a>',
+        )
+        app.mount("/docs", StaticFiles(directory=docs_dir, html=True), name="docs")
+    else:
+
+        @app.get("/docs/operations/troubleshooting/", response_class=HTMLResponse)
+        def english():
+            return _guide("en")
+
+        @app.get("/docs/zh/operations/troubleshooting/", response_class=HTMLResponse)
+        def chinese():
+            return _guide("zh")
+
+    return app
 
 
 def serve(
@@ -117,5 +205,18 @@ def serve(
     host: str = "127.0.0.1",
     port: int = 8765,
     open_browser: bool = False,
+    docs_dir: Path | None = None,
 ) -> None:
-    serve_console(build(root), host=host, port=port, open_browser=open_browser)
+    import uvicorn
+
+    console = build(root)
+    app = create_app(console, allow_remote=host not in core.LOOPBACK_HOSTS, docs_dir=docs_dir)
+    shown = "127.0.0.1" if host in ("0.0.0.0", "::") else host
+    url = f"http://{f'[{shown}]' if ':' in shown else shown}:{port}/"
+    if open_browser:
+        import threading
+        import webbrowser
+
+        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+    print(f"console for {console.lake.root} at {url} (Ctrl+C to stop)", flush=True)
+    uvicorn.run(app, host=host, port=port, log_level="warning")
