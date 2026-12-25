@@ -58,7 +58,6 @@ def fetch_sessions(
     if not target:
         return
     excluded_closes = lost_periods(lake, "official_closes")
-    pending = bar_coverage.pending(lake)
     stored = bar_coverage.symbols_by_day(
         Lake.load(
             lake,
@@ -103,7 +102,7 @@ def fetch_sessions(
             if found.expected is not None and accepted != found.bars.height:
                 missing = (missing or set()) | (incoming - have)
             bar_coverage.record(write, day, previous, missing)
-            if accepted and have and day.isoformat() not in excluded_closes:
+            if accepted and (have or day < start) and day.isoformat() not in excluded_closes:
                 write.partial("official_closes", [day.isoformat()])
             commit = write.commit(message=f"daily_bars {day}")
         if commit is not None:
@@ -317,10 +316,7 @@ def fetch_official_closes(
         .to_list()
     )
     # A late bar can reopen a session previously answered with rows or no prints.
-    with lake.catalog() as catalog:
-        attempts = attempted(catalog, "official_closes")
     empty_days = attempts.filter(pl.col("outcome").is_in(["empty", "lost"]))["period"]
-    partial_days = attempts.filter(pl.col("outcome") == "partial")["period"]
     have |= {date.fromisoformat(period) for period in empty_days}
     have -= partial
     owed = sorted(set(bars["trade_date"].unique().to_list()) - have, reverse=True)

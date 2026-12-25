@@ -42,6 +42,10 @@ CASES: dict[tuple[str, str], tuple[str, str]] = {
         "massive/tickers_active.json",
         "records",
     ),
+    ("usequity.datasets.securities.vendors.massive", "parse_listing"): (
+        "massive/listing.json",
+        "listing",
+    ),
     ("usequity.datasets.securities.vendors.alpaca", "parse_name_changes"): (
         "alpaca/name_changes_page.json",
         "records",
@@ -110,6 +114,11 @@ def _call(module: str, name: str, kind: str, body: bytes):
         assert function(body).height >= 1
     elif kind == "records":
         assert function(body)
+    elif kind == "listing":
+        assert function(body, "AAA") == "XNYS"
+        assert function(body, "BBB") is None
+        paged = (FIXTURES / "massive/tickers_active.json").read_bytes()
+        assert function(paged, "HOG") is None
     elif kind == "mapping":
         found = function(["ENT", "NEWS"], body)
         assert found["ENT"] and found["NEWS"] == []

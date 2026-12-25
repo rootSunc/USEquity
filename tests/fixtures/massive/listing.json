@@ -1,0 +1,15 @@
+{
+  "status": "OK",
+  "count": 1,
+  "results": [
+    {
+      "ticker": "AAA",
+      "name": "Example Holdings",
+      "type": "CS",
+      "market": "stocks",
+      "locale": "us",
+      "active": true,
+      "primary_exchange": "XNYS"
+    }
+  ]
+}

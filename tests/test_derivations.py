@@ -33,6 +33,11 @@ def _tree(module: str) -> str:
             and isinstance(body[0].value.value, str)
         ):
             node.body = body[1:] or [ast.Pass()]
+        # Python 3.13+ omits empty list fields in ast.dump. Match that
+        # representation on older interpreters without changing the snapshots.
+        for field, value in ast.iter_fields(node):
+            if isinstance(value, list) and not value:
+                delattr(node, field)
     return ast.dump(tree, include_attributes=False)
 
 

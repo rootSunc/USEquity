@@ -824,7 +824,9 @@ def test_ingestion_stores_the_same_quarter_before_a_same_day_amendment(lake, rou
 
     def transport(url, headers, timeout):
         if "/daily-index/" in url:
-            return Response(200, INDEX.replace(b"20251103", b"20250502").replace(b"A-Q4", b"A-Q2"))
+            return Response(
+                200, DAILY_INDEX.replace(b"20251103", b"20250502").replace(b"A-Q4", b"A-Q2")
+            )
         return Response(200, filed if "submissions" in url else facts)
 
     def download(policy, url, target):
@@ -960,3 +962,46 @@ def test_migration_guide_runs_on_an_isolated_lake(lake, tmp_path, monkeypatch):
     for command in ordered:
         assert cli.main(shlex.split(command)[1:]) == 0, command
     assert lake.load("fundamentals").height > 0
+
+
+def test_daily_index_reconciles_earlier_filings_and_blocks_until_older_page_arrives(lake):
+    from usequity.steps import sec as daily
+
+    day = date(2026, 12, 22)
+    _indexed_lake(lake, date(2026, 12, 21))
+    page = f"CIK{CIK}-submissions-001.json"
+    body = submissions(
+        accessions=(("TODAY", "4", "2026-12-22"), ("LATE", "EFFECT", "2026-12-21")), older=(page,)
+    )
+    old = json.loads(
+        submissions(
+            accessions=(("PRIOR", "CORRESP", "2022-10-26"), ("UNRELATED", "4", "2022-08-03"))
+        )
+    )["filings"]["recent"]
+    index = [
+        dict(cik=CIK, formType=form, fileName=f"edgar/data/{CIK}/{acc}.txt")
+        for acc, form in [("TODAY", "4"), ("LATE", "EFFECT"), ("PRIOR", "CORRESP")]
+    ]
+    available = False
+
+    def transport(url, headers, timeout):
+        if "/daily-index/" in url:
+            return Response(200, json.dumps(index).encode())
+        if url.endswith(page):
+            return Response(200, json.dumps(old).encode()) if available else Response(503, b"")
+        return Response(200, body)
+
+    client = Fetcher({"sec": Policy("sec", attempts=1)}, transport=transport)
+    failed = daily.refresh(lake, client, {CIK}, [day], include_facts=False)
+    assert failed.blocked and not failed.commits
+    assert daily.last_indexed(lake) == date(2026, 12, 21)
+    available = True
+    index.append(dict(cik=CIK, formType="4", fileName="edgar/data/320193/MISSING.txt"))
+    incomplete = daily.refresh(lake, client, {CIK}, [day], include_facts=False)
+    assert "missing from submissions" in incomplete.blocked
+    assert daily.last_indexed(lake) == date(2026, 12, 21)
+    index.pop()
+    result = daily.refresh(lake, client, {CIK}, [day], include_facts=False)
+    assert not result.blocked
+    assert daily.last_indexed(lake) == day
+    assert sorted(lake.load("filings")["accession"]) == ["LATE", "PRIOR", "TODAY"]

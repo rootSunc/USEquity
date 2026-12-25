@@ -39,6 +39,7 @@ FLAGS = {
 
 SPEC = DatasetSpec(
     name="adj_factors",
+    schema_version=2,
     description=(
         "One row per ex-date on which a corporate action changes the scale of earlier prices, "
         "under the ticker of that day, like CRSP's cfacpr and cfacshr but per day. "

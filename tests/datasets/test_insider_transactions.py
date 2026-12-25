@@ -438,6 +438,8 @@ def test_scheduled_history_retries_never_mask_current_errors(lake, monkeypatch):
     roles = [r for r in roles_for(fetcher) if r.dataset == "insider_transactions"]
     monkeypatch.setattr(cli, "fetcher_for", lambda lake: fetcher)
     monkeypatch.setattr(cli.access, "assignments", lambda root: roles)
+    monkeypatch.setattr("usequity.daily_network._asleep", lambda: False)
+    monkeypatch.setattr("usequity.daily_network._unresolved", lambda hosts: set())
     real_claim = schedule.claim
     real_update = cli.update
     moment = datetime(2026, 12, 19, 11, 30, tzinfo=UTC)
@@ -452,9 +454,11 @@ def test_scheduled_history_retries_never_mask_current_errors(lake, monkeypatch):
         assert cli.main(tick) == 0
         elapsed = monotonic() - started
         assert cli.main(tick) == 0  # same day is claimed only once
-        runs = health.runs(lake)
-        assert len(runs) == i + 1
+        runs = journal.runs(job="update")
+        checks = journal.runs(job="check")
+        assert len(runs) == len(checks) == i + 1
         run = runs[-1]
+        assert checks[-1]["metadata"]["origin_run"] == run["run_id"]
         assert run["code"] == versions.running()
         steps = {r["step"]: r for r in journal.steps(run["run_id"])}
         assert steps["retention"]["status"] == "success"
@@ -506,6 +510,7 @@ def test_scheduled_history_retries_never_mask_current_errors(lake, monkeypatch):
     _seed_xml(lake, {ACCESSION: date(2026, 12, 18)})
     statuses[ACCESSION] = 502
     assert cli.main(tick) == 3
-    run = health.runs(lake)[-1]
+    run = journal.runs(job="update")[-1]
+    assert journal.runs(job="check")[-1]["metadata"]["origin_run"] == run["run_id"]
     assert run["status"] == "failed" and run["metadata"]["insider_xml"]["current"]["failed"] == 1
     assert {s["step"]: s["status"] for s in journal.steps(run["run_id"])}["retention"] == "blocked"

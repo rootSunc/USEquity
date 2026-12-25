@@ -963,3 +963,144 @@ def test_session_gap_reaches_the_journal_before_run_finish_and_clears_on_retry(l
     for name in ("daily bars", "official closes"):
         assert current.outcomes[name].status == "success"
         assert current.outcomes[name].rows == 0
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"invalid",
+        b'{"results":[]}',
+        b'{"results":[{"T":"AAA","v":1}],"resultsCount":2}',
+        b'{"results":[{"T":"AAA","v":1}],"next_url":"more"}',
+        b'{"results":[{"T":"AAA","v":1,"t":0}]}',
+        b'{"results":[{"T":"AAA","v":1},{"T":"AAA","v":1}]}',
+        b'{"results":[{"T":"AAA","v":0}]}',
+        b'{"results":[{"T":"AAA","v":1}],"status":"NOT_AUTHORIZED"}',
+        b'{"results":[{"T":"AAA","v":1}],"adjusted":true}',
+    ],
+)
+def test_incomplete_grouped_session_cannot_prove_coverage(body):
+    from equitylake_core.source import FetchError
+
+    from usequity.datasets.daily_bars.massive import GroupedDaily
+
+    with pytest.raises(FetchError):
+        GroupedDaily().parse(grouped_request(FRIDAY), body)
+
+
+def test_no_credentials_provisional_bars_recover_after_lookback(lake):
+    from usequity.datasets.daily_bars.coverage import pending
+    from usequity.health import Report
+    from usequity.steps import bars
+
+    market = Market()
+    market.grouped[FRIDAY] = market.bars[FRIDAY] = {"AAA": 11.0}
+    market.bars[MONDAY] = {"AAA": 11.25, "NEW": 12.0}
+    market.trades["AAA"] = [{"x": "Q", "p": 11.0, "s": 10, "t": "2026-11-16T21:00:01Z", "c": ["6"]}]
+    now = datetime(2026, 11, 17, 12, tzinfo=UTC)
+    opts = dict(identity=False, actions=False)
+    update(
+        lake,
+        now=datetime(2026, 11, 14, 12, tzinfo=UTC),
+        since=FRIDAY,
+        fetcher=market.fetcher(lake.root),
+        **opts,
+    )
+    result = update(
+        lake, now=now, since=MONDAY, fetcher=market.fetcher(lake.root, with_massive=False), **opts
+    )
+    assert pending(lake) == {MONDAY: set()}
+    assert result.missing == [MONDAY]
+    assert str(result.outcomes["daily bars"].status) == "degraded"
+    assert str(result.outcomes["official closes"].status) == "degraded"
+    # An apparently successful but incomplete snapshot cannot close this debt.
+    market.grouped[MONDAY] = {"NEW": 12.0}
+    later = datetime(2026, 12, 4, 12, tzinfo=UTC)
+    start = date(2026, 11, 24)
+
+    def resume():
+        report = Report()
+        client = market.fetcher(lake.root)
+        bars.fetch_sessions(
+            lake, client, report, roles_for(client), start, later, only={MONDAY}, resume=True
+        )
+        return report
+
+    assert resume().missing == [MONDAY] and pending(lake) == {MONDAY: set()}
+    market.grouped[MONDAY] = {"AAA": 11.0, "NEW": 12.0}
+    market.asked.clear()
+    assert not resume().missing and not pending(lake)
+    assert [query["symbols"] for _, query in market.asked if "timeframe" in query] == ["NEW"]
+    assert lake.load("daily_bars", start=MONDAY).sort("symbol").select(
+        "symbol", "last", "close", "flags"
+    ).rows() == [("AAA", 11.25, 11.0, [DIVERGENCE]), ("NEW", 12.0, 12.0, [])]
+    assert (
+        bars.fetch_official_closes(lake, market.fetcher(lake.root), Report(), start, resume=True)
+        == 1
+    )
+    market.asked.clear()
+    assert not resume().commits and not market.asked
+
+
+def test_grouped_date_is_the_new_york_session_even_at_utc_midnight():
+    from equitylake_core.source import FetchError
+
+    from usequity.datasets.daily_bars.massive import GroupedDaily
+
+    stamp = datetime(2026, 12, 10, 1, tzinfo=UTC)
+    row = {"T": "AAA", "v": 20, "t": int(stamp.timestamp() * 1000)}
+    body = json.dumps({"resultsCount": 1, "results": [row]}).encode()
+    source = GroupedDaily()
+    assert source.parse(grouped_request(date(2026, 12, 9)), body)["symbol"].to_list() == ["AAA"]
+    with pytest.raises(FetchError):
+        source.parse(grouped_request(stamp.date()), body)
+
+
+def test_repair_preserves_unverified_session_and_compares_last_sale(lake):
+    from usequity import repair
+    from usequity.datasets.daily_bars.coverage import pending
+
+    rows = pl.DataFrame(
+        [
+            dict(
+                trade_date=FRIDAY,
+                symbol=s,
+                open=10.0,
+                high=12.0,
+                low=9.0,
+                close=11.0,
+                last=11.25,
+                close_basis="official_close",
+                volume=100,
+                vwap=10.5,
+                trades=7,
+                source="alpaca",
+                flags=[DIVERGENCE],
+            )
+            for s in ("AAA", "BBB")
+        ]
+    )
+    with lake.write("provisional") as write:
+        assert write.put("daily_bars", rows) == 2
+        write.partial("daily_bars", [str(FRIDAY)])
+        write.commit()
+    request = grouped_request(FRIDAY)
+    archive = RawArchive(lake.root)
+
+    def store(symbols):
+        data = [{"T": s, "v": 100, "o": 10, "h": 12, "l": 9, "c": 11.25} for s in symbols]
+        body = json.dumps({"resultsCount": len(data), "results": data}).encode()
+        archive.put("massive", request.key, request.url, dict(request.params), 200, body)
+
+    store(["AAA"])
+    for only in (True, False):
+        result = repair.daily_bars(lake, coverage_only=only)
+        assert result.checked_sessions == 0
+        assert pending(lake) == {FRIDAY: set()}
+        assert lake.load("daily_bars")["flags"].to_list() == [[DIVERGENCE]] * 2
+    store(["AAA", "BBB"])
+    assert repair.daily_bars(lake).checked_sessions == 1
+    assert not pending(lake)
+    assert (
+        lake.load("daily_bars").select("close", "last", "flags").rows() == [(11.0, 11.25, [])] * 2
+    )

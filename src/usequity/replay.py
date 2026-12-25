@@ -18,14 +18,18 @@ from equitylake_core.lake import Lake
 from equitylake_core.raw import RawArchive
 from equitylake_core.raw_store import RawArchiveError
 from equitylake_core.replay import compare
+from equitylake_core.source import FetchError
 
 from usequity.datasets.corporate_actions.alpaca import PAGE, parse_actions
 from usequity.datasets.daily_bars.alpaca import parse_bars
-from usequity.datasets.official_closes import listing_on, select
+from usequity.datasets.daily_bars.massive import GroupedDaily, grouped_request
+from usequity.datasets.official_closes import select
 from usequity.datasets.official_closes.alpaca import parse_closing_prints
-from usequity.sources import alpaca
+from usequity.sources import alpaca, massive
 from usequity.sql import Views, views
+from usequity.steps import close_reviews
 from usequity.steps.bars import omitted_trades
+from usequity.steps.listings import replay_listing as _replay_listing
 from usequity.symbols import plain
 
 __all__ = ["SESSIONS", "inspect", "replay"]
@@ -50,6 +54,7 @@ class _Answers:
     gaps: set[str] = field(default_factory=set)
     corrupt: bool = False
     incomplete_pages: int = 0
+    prints: dict[str, list[dict]] = field(default_factory=dict)
 
 
 def _request_key(entry: dict) -> str:
@@ -58,9 +63,14 @@ def _request_key(entry: dict) -> str:
 
 
 def _answers(
-    archive: RawArchive, windows: dict[str, list[date]]
+    archive: RawArchive,
+    windows: dict[str, list[date]],
+    *,
+    watch: dict[date, set[str]] | None = None,
+    older: frozenset[date] = frozenset(),
 ) -> dict[tuple[str, date], _Answers]:
     """Group pages by request, including symbols: a retry can reuse a chunk number."""
+    watch = watch or {}
     groups = defaultdict(list)
     # Actions refresh a whole window. A later successful answer can withdraw
     # a previously announced event. Keep retries separate even for equal keys.
@@ -83,18 +93,36 @@ def _answers(
             if kind == "actions" and not page:
                 capture[base] += 1
             symbols = entry["request_params"].get("symbols", "")
+            if kind == "trades" and older:
+                days = tuple(
+                    d for d in days if d not in older or watch[d].intersection(symbols.split(","))
+                )
+                if not days:
+                    continue
             groups[kind, base, capture[base], symbols, days].append(entry)
 
     answers = defaultdict(_Answers)
     for (kind, _, _, symbols, days), entries in groups.items():
         frames = []
         requested, following = set(), set()
+        prints = defaultdict(list)
         gaps = set()
         corrupt = False
         for entry in entries:
             try:
                 body = archive.body(alpaca.NAME, entry)
-                token = json.loads(body).get("next_page_token")
+                page = json.loads(body)
+                token = page.get("next_page_token")
+                # Selection discards the size and sub-microsecond time of an M print.
+                # Preserve the reviewed symbols' actual closing and correction messages.
+                if kind == "trades":
+                    for day in days:
+                        for symbol in watch.get(day, ()):
+                            for trade in (page.get("trades") or {}).get(symbol, []):
+                                if {"M", "6", "9"}.intersection(trade.get("c") or ()):
+                                    prints[day, symbol].append(
+                                        {k: trade.get(k) for k in ("t", "x", "s", "p", "c")}
+                                    )
                 frames.append(_PARSE[kind](body))
                 requested.add(entry["request_params"].get("page_token"))
                 following.add(token or None)
@@ -121,6 +149,9 @@ def _answers(
                 if kind == "actions":
                     result.frames.clear()
                 result.frames.extend(frames)
+                if kind == "trades":
+                    for symbol in watch.get(day, ()):
+                        result.prints.setdefault(symbol, []).extend(prints[day, symbol])
                 result.symbols.update(symbols.split(",") if symbols else ())
     return answers
 
@@ -137,7 +168,29 @@ def _recent(found: Views, kind: str, count: int) -> pl.DataFrame:
     ).pl()
 
 
-def _said(kind: str, day: date, answers: _Answers, listing) -> pl.DataFrame:
+def _bar_answers(
+    archive: RawArchive, day: date, stored: pl.DataFrame, said: pl.DataFrame
+) -> pl.DataFrame:
+    """Exclude unpublished placeholders only when the session's discovery agrees."""
+    zero = ((pl.col("volume") == 0) & (pl.col("trades") == 0)).fill_null(False)
+    if not said.select(zero.any()).item():
+        return said
+    request = grouped_request(day)
+    try:
+        body = archive.latest(massive.NAME, request.key)
+        if body is None:
+            return said
+        traded = set(GroupedDaily().parse(request, body)["symbol"])
+    except (OSError, RawArchiveError, FetchError):
+        return said
+    # Apply the same completeness guard as fetch_day. Never remove the evidence
+    # for a published zero-volume bar, or for a symbol the other source saw trade.
+    if not set(stored["symbol"]) <= traded:
+        return said
+    return said.filter(~zero | pl.col("symbol").is_in(traded))
+
+
+def _said(kind: str, day: date, answers: _Answers, listing: dict) -> pl.DataFrame:
     rows = pl.concat(answers.frames)
     if kind == "bars":
         rows = (
@@ -146,7 +199,7 @@ def _said(kind: str, day: date, answers: _Answers, listing) -> pl.DataFrame:
             .filter(pl.col("symbol").map_elements(plain, return_dtype=pl.Boolean))
         )
     elif kind == "trades":
-        rows = select(rows.unique(), listing_on(*listing, day), day)
+        rows = select(rows.unique(), listing, day)
     else:
         rows = rows.filter(pl.col("ex_date") == day)
     return rows.select(_COLUMNS[kind]).unique()
@@ -159,11 +212,42 @@ def _day(
     answers: _Answers,
     expected: set[str],
     omitted: set[str],
-    listing: tuple[pl.DataFrame, pl.DataFrame] | None,
+    listing: dict,
+    archive: RawArchive,
+    *,
+    reviews: dict[str, close_reviews.Review] | None = None,
+    daily: pl.DataFrame | None = None,
+    published: set[str] | None = None,
+    review_only: bool = False,
 ) -> dict:
     name = _TABLE[kind]
     key = ("ex_date", "symbol", "action_type") if kind == "actions" else ("trade_date", "symbol")
     compared = 0
+    said = (
+        _said(kind, day, answers, listing).cast(stored.schema) if answers.frames else stored.clear()
+    )
+    if review_only:
+        said = said.filter(pl.col("symbol").is_in(sorted(expected)))
+    results = []
+    accepted = []
+    if reviews:
+        assert daily is not None and published is not None
+        references = close_reviews.references(archive, day)
+        for symbol, review in sorted(reviews.items()):
+            match = pl.col("symbol") == symbol
+            current = close_reviews.observe(
+                daily.filter(match),
+                said.filter(match),
+                symbol in published,
+                listing.get(symbol),
+                references.get(symbol),
+                answers.prints.get(symbol, []),
+            )
+            result = review.result(current)
+            results.append(result)
+            if result["state"] == "verified":
+                accepted.append(symbol)
+
     if not answers.frames:
         if not answers.gaps and kind == "trades" and str(day) in omitted:
             status, state, detail = "not_required", "info", "backfill did not retain trades"
@@ -173,7 +257,9 @@ def _day(
             detail = ", ".join(sorted(answers.gaps)) or f"no kept {kind} pages"
         detail = f"{day}: skipped ({detail})"
     else:
-        said = _said(kind, day, answers, listing).cast(stored.schema)
+        eligible = _bar_answers(archive, day, stored, said) if kind == "bars" else said
+        if accepted:
+            eligible = eligible.filter(~pl.col("symbol").is_in(accepted))
         scope = stored
         if kind != "actions":
             uncovered = (expected | set(stored["symbol"])) - answers.symbols
@@ -181,12 +267,20 @@ def _day(
                 answers.gaps.add(f"{len(uncovered)} symbols without a complete request")
                 scope = stored.filter(pl.col("symbol").is_in(answers.symbols))
         compared = scope.height
-        state, detail = _compare(scope, said, key, day)
+        state, detail = _compare(scope, eligible, key, day)
+        if kind == "bars" and (skipped := said.height - eligible.height):
+            detail += f"; {skipped:,} zero-trade placeholders excluded"
         status = "replayed"
         if answers.gaps:
             status = "partial"
             state = "fail" if answers.corrupt or state == "fail" else "warn"
             detail += f"; partial, skipped: {', '.join(sorted(answers.gaps))}"
+    if accepted:
+        detail += f"; verified, retained last sale: {', '.join(accepted)}"
+    changed = [item["symbol"] for item in results if item["state"] == "changed"]
+    if changed:
+        state = "fail" if state == "fail" else "warn"
+        detail += f"; last-sale review changed: {', '.join(changed)}"
     return dict(
         dataset=name,
         source=alpaca.NAME,
@@ -198,6 +292,7 @@ def _day(
         stored=stored.height,
         compared=compared,
         detail=detail,
+        **({"reviews": results} if results else {}),
     )
 
 
@@ -217,9 +312,34 @@ def inspect(lake: Lake, found: Views, *, sessions: int = SESSIONS) -> list[dict]
     stored["actions"] = actions.filter(pl.col("ex_date").is_in(windows["actions"]))
     # A session can have a complete answer with no closing prints.
     windows["trades"] = sorted(set(windows["bars"]) | set(windows["trades"]))[-sessions:]
+    # Reviewed exceptions remain under surveillance after the normal window rolls on.
+    rows = []
+    try:
+        reviews = close_reviews.load(lake.root)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        reviews = {}
+        rows.append(
+            dict(
+                dataset="official_closes",
+                source=alpaca.NAME,
+                date=None,
+                status="invalid",
+                state="warn",
+                detail="invalid last-sale review file",
+                pages=0,
+                incomplete_pages=0,
+                stored=0,
+                compared=0,
+            )
+        )
+    older = frozenset(reviews).difference(windows["trades"])
+    windows["trades"] = sorted(set(windows["trades"]) | older)
     if not any(windows.values()):
-        return []
-    answers = _answers(RawArchive(lake.root), windows)
+        return rows
+    archive = RawArchive(lake.root)
+    answers = _answers(
+        archive, windows, watch={d: set(items) for d, items in reviews.items()}, older=older
+    )
     omitted = omitted_trades(lake, found.snapshot)
     listing = None
     if any(answers["trades", day].frames for day in windows["trades"]):
@@ -227,16 +347,46 @@ def inspect(lake: Lake, found: Views, *, sessions: int = SESSIONS) -> list[dict]
             found.frame("SELECT * FROM security_attributes"),
             found.frame("SELECT * FROM securities"),
         )
-    rows = []
     for kind, days in windows.items():
         for day in days:
             frame = stored[kind].filter(pl.col(_COLUMNS[kind][0]) == day)
             if kind == "actions" and frame.is_empty() and (kind, day) not in answers:
                 continue
             expected = set()
+            venues = {}
+            daily = published = None
+            decisions = reviews.get(day) if kind == "trades" else None
             if kind == "trades":
+                if listing is not None and answers[kind, day].frames:
+                    venues = _replay_listing(archive, *listing, day)
                 expected = set(stored["bars"].filter(pl.col("trade_date") == day)["symbol"])
-            rows.append(_day(kind, day, frame, answers[kind, day], expected, omitted, listing))
+                if decisions:
+                    params = [day, list(decisions)]
+                    where = " WHERE trade_date = ? AND symbol IN (SELECT unnest(?))"
+                    daily = found.con.sql("SELECT * FROM daily_bars" + where, params=params).pl()
+                    held = found.con.sql(
+                        "SELECT * FROM official_closes" + where, params=params
+                    ).pl()
+                    published = set(held["symbol"])
+                    if day in older:
+                        expected = set(decisions)
+                        frame = held.filter(pl.col("source") == alpaca.NAME).select(_CLOSE_COLUMNS)
+            rows.append(
+                _day(
+                    kind,
+                    day,
+                    frame,
+                    answers[kind, day],
+                    expected,
+                    omitted,
+                    venues,
+                    archive,
+                    reviews=decisions,
+                    daily=daily,
+                    published=published,
+                    review_only=day in older and kind == "trades",
+                )
+            )
     return rows
 
 
