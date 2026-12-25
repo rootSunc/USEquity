@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Added a bilingual documentation site with a contract-based field dictionary.
+  The read-only Operations tab in `useq serve` shows scheduling, retries, queued
+  jobs, session and SEC coverage, and snapshot freshness. Troubleshooting works
+  offline. Use `--docs-dir site` to serve the complete local documentation.
+  Operations links repairs to the original sync and shows which steps and
+  dates recovered while preserving the original exit code.
+
+- Daily syncs now retry unverified fallback sessions beyond ten days and
+  check reference completeness in New York trading time.
+- The AVZO ex-date factors now include both the reverse split and the
+  special cash distribution under the verified RLYB ticker history.
+
 - Added an optional [cross-source monitor](docs/cross-source-monitor.md) with
   local session reports, opening-minute checks and a 15:42 SIP volume comparison.
 

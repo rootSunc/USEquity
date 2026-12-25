@@ -68,6 +68,13 @@ right or unit. Some bars have no resolved identity. Filter by interval and asset
 when defining the population. Reference types can be current or last known values.
 OTC is not covered.
 
+For Alpaca daily syncs, a missing or unusable reference universe leaves
+fallback bars provisional. They remain readable. The session stays incomplete
+even when verification is disabled. A normal sync retries explicit gaps beyond
+the ten-day window. When the reference recovers, it checks stored last sales,
+fetches missing tickers and reopens official closes for new bars. An explicit
+date range still limits the request.
+
 ### `official_closes`
 
 The official-close print, else the closing auction, from the consolidated
@@ -81,6 +88,13 @@ Splits, dividends, spin-offs, mergers, rights and worthless removals.
 session is dated to that session (`split_redated`). A reverse split no source
 records can be inferred from a tenfold jump, volume and an 8-K item 5.03
 (`split_inferred`); without the 8-K the session is only marked.
+
+On November 23, 2026, the two-for-one consolidation of RLYB into AVZO
+coincided with a special cash payment. The [Nasdaq notice](https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-839)
+specifies 13.90 USD per old share, equivalent to 27.80 USD per new share.
+When the two tickers identify the same security, the verified terms take
+precedence over the raw price jump. The return includes the cash once and
+assigns no price to the contingent value right.
 
 ### `returns`
 

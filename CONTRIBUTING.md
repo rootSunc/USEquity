@@ -28,10 +28,28 @@ vendors' field shapes and invented numbers.
   Changing a column, a key, or read semantics raises `schema_version`
   (see `contracts/migrations/README.md`).
 
+## Documentation
+
+Run the same two-language build and internal link check as CI from the checkout.
+
+```sh
+uv run --no-project --python 3.12 --with-requirements docs/requirements.txt python scripts/check_docs.py
+```
+
+Edit the paired pages in `docs/en` and `docs/zh`. Dataset names in the level-three
+headings of the two methodology files feed the catalog. The current version's
+contract supplies the dictionary, including key order and availability lookups.
+Add meanings in `docs/fields.txt` as `field|English|中文`. Use `dataset.field`
+when the meaning or units differ. Edit `src/usequity/console_assets/guides.json`
+for troubleshooting topics shared with the offline console. Keep their IDs stable.
+
 ## Secrets
 
 Credentials live in the environment or `~/.config/usequity/credentials.toml`.
-Do not commit keys, `.env` files, or a lake. Keep local experiments out of commits.
+Keep keys, `.env` files, downloaded datasets, logs and local experiments out of commits.
+Use synthetic fixtures and example contact addresses such as
+`you@example.com`. Before opening a pull request, review staged files for
+credentials, personal email addresses and absolute paths.
 
 ## Names
 

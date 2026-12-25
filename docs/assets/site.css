@@ -1,0 +1,31 @@
+/* Shared visual conventions with CNEquity's documentation. */
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #1a7f37;
+  --md-typeset-a-color: #0969da;
+  --md-accent-fg-color: #0969da;
+}
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #3fb950;
+  --md-typeset-a-color: #72baff;
+  --md-accent-fg-color: #72baff;
+  --md-default-bg-color: #0d1117;
+  --md-code-bg-color: #161b22;
+}
+.md-header {
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  border-bottom: 1px solid var(--md-default-fg-color--lightest);
+  box-shadow: none;
+}
+.md-header .md-logo { color: var(--md-primary-fg-color); }
+.md-header .language { font-size: .73rem; white-space: nowrap; }
+.md-search__form { background: var(--md-code-bg-color); }
+.md-search__input::placeholder, .md-search__icon { color: var(--md-default-fg-color--light) !important; }
+.md-typeset h1 { font-weight: 650; color: var(--md-default-fg-color); }
+.md-typeset h2 { font-weight: 550; }
+.md-typeset td:first-child code { white-space: nowrap; }
+.md-typeset .md-button--primary { background: var(--md-primary-fg-color); border-color: var(--md-primary-fg-color); }
+.md-typeset .md-button--primary:hover { background: var(--md-typeset-a-color); border-color: var(--md-typeset-a-color); }
+
+.md-header .doc-version { font-size: .67rem; white-space: nowrap; }
+@media (max-width: 35em) { .md-header .doc-version { display: none; } }

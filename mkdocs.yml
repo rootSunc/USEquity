@@ -1,0 +1,76 @@
+site_name: USEquity
+site_description: Build, query and maintain a local US equity research lake
+docs_dir: docs/en
+site_dir: site
+theme:
+  name: material
+  custom_dir: docs/overrides
+  language: en
+  font: false
+  icon:
+    logo: material/database-outline
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+plugins:
+  - search
+hooks:
+  - docs/site.py
+extra_css:
+  - assets/site.css
+validation:
+  nav:
+    omitted_files: warn
+  links:
+    not_found: warn
+    anchors: warn
+    unrecognized_links: warn
+markdown_extensions:
+  - admonition
+  - attr_list
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - tables
+  - toc:
+      permalink: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify {kwds: {case: lower}}
+nav:
+  - Start:
+      - Home: index.md
+      - Quickstart: getting-started/quickstart.md
+      - Sources and keys: getting-started/configuration.md
+  - Data and queries:
+      - Dataset catalog: datasets/catalog.md
+      - Field dictionary: datasets/schema.md
+      - Methodology: methodology.md
+      - Python and SQL: query/guide.md
+  - Operations:
+      - Daily updates: operations/runbook.md
+      - Troubleshooting: operations/troubleshooting.md
+      - Cross-source monitor: operations/cross-source-monitor.md
+extra:
+  generator: false
+  alternate:
+    - name: English
+      link: .
+      lang: en
+    - name: 中文
+      link: zh/
+      lang: zh

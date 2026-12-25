@@ -1,0 +1,193 @@
+accepted_at|EDGAR acceptance time|EDGAR 受理时刻
+accession|SEC accession number|SEC 申报编号
+acquired_disposed|A acquired, D disposed|A 取得，D 处置
+action_type|Corporate action type|公司行动类型
+active|Active listing flag|是否仍上市
+aff10b5one|Rule 10b5-1 plan checkbox|是否勾选 10b5-1 计划
+agreement|Fraction of resolved days matching this security|已解析日中指向该证券的比例
+alias|Previous security identifier|旧证券编号
+amendment_number|Amendment number|修订序号
+amendment_type|Restatement or additional holdings|重述或补充持仓
+amount_type|Shares or principal|股数或本金
+announced_at|EDGAR acceptance time of the earnings filing|业绩申报受理时刻
+as_of_date|Date the share count describes|股数对应日期
+asset_type|Security type|证券类型
+at|Time of the closing print|收盘印记时刻
+average_daily_volume|Average daily volume in shares|日均成交股数
+basis|Evidence for the assignment|判定依据
+official_closes.basis|Official print or closing auction|官方收盘印记或收盘集合竞价
+cash|Cash amount per share|每股现金金额
+category|SEC filer category|申报人类别
+cik|SEC Central Index Key|SEC 主体编号
+cik_check|Issuer identifier check|发行人编号核对结果
+close|Official close when present, otherwise last sale|优先取官方收盘价，缺失时取最后成交价
+close_at|Session close time|收盘时刻
+close_basis|Source of the close price|收盘价依据
+code|SEC transaction code|SEC 交易代码
+concept|XBRL concept|XBRL 科目
+confidential_omitted|Confidential positions omitted|是否隐去保密持仓
+conversion_price|Conversion or exercise price|转换价或行权价
+cross_check|Agreement with the other source|与另一来源的比对结果
+currency|Currency code|币种
+cusip|CUSIP identifier|CUSIP 证券代码
+days|Duration in days|期间天数
+security_cusips.days|Resolved days matching this security|匹配该证券的天数
+days_to_cover|Days to cover as reported by FINRA|FINRA 报告的回补天数
+deemed_execution_date|Deemed execution date|视同执行日
+delist_date|Delisting date|退市日期
+delisting_basis|Evidence for the terminal value|退市终值依据
+delisting_return|Terminal return as a fraction|退市收益率（小数）
+derivative|Derivative instrument flag|是否为衍生证券
+derived|Computed from other facts|是否从其他事实推导
+description|Security description|证券说明
+director|Director flag|是否为董事
+discretion|Investment discretion|投资决策权限
+dividend_factor|Cash dividend adjustment multiplier|现金分红调整因子
+early_close|Short session flag|是否提前收盘
+ein|Employer identification number|雇主识别号
+end_date|Last day of the interval|区间末日
+entity_type|SEC entity type|SEC 主体类型
+entry|Transaction or holding|交易或持仓
+entry_total|Reported number of positions|申报持仓行数
+equity_swap|Equity swap flag|是否涉及权益互换
+event_date|Event date|事件日期
+event_type|Event classification|事件类别
+ex_date|Ex-date|除权除息日
+exchange|Listing venue|上市交易所
+exchanges|Reported exchanges|申报的交易所
+exercise_date|Exercise date|行权日
+expiration_date|Expiration date|到期日
+figi|Financial Instrument Global Identifier|金融工具全球标识符
+figi_source|Origin of the identifier|FIGI 来源
+file_number|SEC file number|SEC 档案号
+filed|Filing date|申报日
+first_seen|First observed date|首次观测日期
+fiscal_period|Fiscal period code|财务期间代码
+fiscal_year|Fiscal year|财年
+fiscal_year_end|Fiscal year end|财年截止日
+flags|Data quality and adjustment flags|质量与调整标记
+footnote_id|Footnote identifier|脚注编号
+form|Filed form type|申报表单类型
+form_type|Form applicable to this line|该行适用的表单
+former_names|Former issuer names|发行人曾用名
+frame|SEC calendar frame|SEC 日历期间
+high|Unadjusted session high|未复权最高价
+is_inline_xbrl|Inline XBRL flag|是否为内联 XBRL
+is_xbrl|XBRL flag|是否包含 XBRL
+issue_name|Name of issue|证券名称
+issuer_name|Issuer name|发行人名称
+item|Standardized financial item|标准财务科目
+filing_events.item|8-K item number|8-K 条目编号
+items|Reported items|申报条目
+kind|Action subtype|行动子类
+last|Last sale price|最后成交价
+last_seen|Last observed date|最后观测日期
+last_trade|Last trading date with a bar|最后一根日线的日期
+line|Line number in the filing table|申报表内行号
+security_attributes.line|Trading line classification|交易代码类别
+low|Unadjusted session low|未复权最低价
+manager_name|Investment manager|投资管理人名称
+market|FINRA market class|FINRA 市场类别
+markets|Reporting markets|报告市场
+months|Maturity in months|期限（月）
+name|Reference name|参考名称
+new_shares|Shares received per old share|每股旧股换得的新股数
+new_symbol|Successor ticker|新代码
+officer|Officer flag|是否为高管
+officer_title|Officer title|高管职务
+open|Unadjusted session open|未复权开盘价
+open_at|Session open time|开盘时刻
+origin|Consolidated or combined facility files|合并文件或分设施汇总
+other|Other reporting relationship|是否有其他申报关系
+other_managers|Other managers on the position|持仓的其他管理人
+other_managers_count|Count of other managers|其他管理人数量
+other_text|Other relationship description|其他关系说明
+owner_cik|Reporting owner's SEC identifier|申报持有人 CIK
+owner_name|Reporting owner|申报持有人名称
+ownership|D direct, I indirect|D 直接持有，I 间接持有
+ownership_nature|Nature of ownership|持有性质
+package|Source archive|来源数据包
+period|Reporting period|报告期
+period_end|End of reporting period|报告期末日
+period_start|Start of reporting period|报告期首日
+period_type|Period classification|报告期类别
+prev_date|Previous bar date for this security|同一证券上一根日线的日期
+previous_short_interest|Previous short interest in shares|上期空头持仓股数
+price|Price per share|每股价格
+official_closes.price|Official or auction close|官方或集合竞价收盘价
+fails_to_deliver.price|Prior close reported by the SEC|SEC 文件中的前收盘价
+price_factor|Multiplier for earlier prices|此前价格调整因子
+primary_document|Primary filing document|申报主文件
+published|Conservative availability date|保守估计的可知日
+put_call|Put or call designation|看跌或看涨期权
+quantity|Outstanding failed shares|交收失败余额（股）
+rate|Annualized yield in percent|年化收益率（百分数）
+rate_date|Yield curve date|收益率曲线日期
+reaction_date|First session closing after the announcement|受理后首次收盘的交易日
+reason|Reason for the change|变动原因
+report_date|Report date|报告日期
+report_type|Type of 13F report|13F 报告类型
+ret|Total return as a fraction, before terminal return|总收益率（小数，退市收益另计）
+retx|Price return as a fraction|价格收益率（小数）
+revised|Revision indicator|修订标记
+security_id|Stable security identifier|证券标识符
+security_title|Security title|证券名称
+seq|Sequence of same-day actions|同日行动序号
+settlement_date|Settlement date|结算日期
+share_class|Share class|股类
+share_class_figi|Share-class FIGI|股类 FIGI
+share_factor|Split multiplier for earlier per-share amounts|拆股对历史每股金额的调整因子
+shares|Share count|股数
+institutional_holdings.shares|Shares or principal per amount_type|按 amount_type 表示股数或本金
+shares_after|Shares held after the transaction|交易后持股数
+short_exempt_volume|Exempt short sale shares|豁免卖空股数
+short_interest|Shares held short|空头持仓股数
+short_volume|Reported off-exchange short sale shares|报告的场外卖空股数
+sic|Standard Industrial Classification code|标准行业分类代码
+sic_description|Industry description|行业说明
+since|Date the alias was created|别名创建日
+size|Filing size in bytes|申报文件字节数
+official_closes.size|Shares crossed in the closing auction|收盘集合竞价成交股数
+source|Data provider|数据来源
+split|Split indicator|拆股标记
+split_from|Old shares in the split ratio|拆股比例中的旧股数
+split_to|New shares in the split ratio|拆股比例中的新股数
+start_basis|Evidence for interval start|区间起点依据
+start_date|First day of the interval|区间首日
+state_of_incorporation|State of incorporation|注册地
+status|Listing status|上市状态
+successor|Successor security|后继证券
+symbol|Ticker as recorded for this dataset|本数据集记录的交易代码
+symbols|Reported tickers|申报的交易代码
+taxonomy|XBRL taxonomy|XBRL 分类标准
+ten_percent_owner|Ten percent owner flag|是否为持股达一成的股东
+tenor|Maturity label|期限名称
+text|Footnote text|脚注正文
+tickers|Issuer tickers|发行人交易代码
+timeliness|Early or late filing code|提前或迟报代码
+timing|Announcement relative to the session|公告相对交易时段的位置
+title_of_class|Reported class name|申报的股类名称
+titles|Reported security titles|申报的证券名称
+total_volume|Reported off-exchange volume in shares|报告的场外总成交股数
+trade_date|Trading session date|交易日
+trades|Number of trades|成交笔数
+transaction_date|Transaction date|交易日期
+type_basis|Evidence for the asset classification|证券分类依据
+underlying_shares|Underlying share count|标的股数
+underlying_title|Underlying security|标的证券名称
+underlying_value|Value of the underlying|标的价值
+unit|Reported unit|申报单位
+value|Amount in the stated unit|按所列单位计的数值
+insider_transactions.value|Reported transaction value|申报交易金额
+institutional_holdings.value|Holding value in US dollars|持仓价值（美元）
+value_after|Reported value after the transaction|交易后申报价值
+value_total|Reported total normalized to US dollars|报告总额（美元）
+value_unit|Unit inferred for the original filing|原申报金额单位
+value_unit_basis|Evidence for the reported unit|金额单位判定依据
+vendor_cik|Vendor's issuer identifier|供应商提供的 CIK
+venue|Exchange code for the closing print|收盘印记交易所代码
+volume|Volume in shares|成交量（股）
+voting_none|Shares with no voting authority|无投票权的股数
+voting_shared|Shares with shared voting authority|共享投票权的股数
+voting_sole|Shares with sole voting authority|独立投票权的股数
+vwap|Volume-weighted average price|成交量加权均价

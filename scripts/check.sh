@@ -4,8 +4,8 @@ set -eu
 cd "$(dirname "$0")/.."
 
 uv sync --locked --offline
-uv run --no-sync ruff check src tests plugins
-uv run --no-sync ruff format --check src tests plugins
+uv run --no-sync ruff check src tests plugins docs/site.py scripts/check_docs.py
+uv run --no-sync ruff format --check src tests plugins docs/site.py scripts/check_docs.py
 
 if ! uv run --no-sync python - <<'PY'
 import duckdb
@@ -59,7 +59,7 @@ root = Path(sys.argv[1]).resolve()
 os.chdir(root)
 sys.path.insert(0, str(root / "site"))
 from importlib.metadata import distributions
-from usequity import contracts
+from usequity import console, contracts
 
 dist, = distributions(path=[str(root / "site")], name="usequity")
 commands = {e.name: e for e in dist.entry_points if e.group == "console_scripts"}
@@ -67,5 +67,7 @@ assert commands["useq"].load() is commands["usequity"].load()
 
 assert contracts.path_for().resolve().is_relative_to(root / "site")
 assert contracts.committed() == contracts.build()
+assert console.ASSETS.resolve().is_relative_to(root / "site")
+assert all((console.ASSETS / name).is_file() for name in ("ops.js", "ops.css", "guides.json"))
 PYTHON
 uv run --no-sync pytest

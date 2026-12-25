@@ -50,6 +50,24 @@ members = ["plugins/yahoo", "plugins/openbb"]
 usequity-yahoo = { workspace = true }
 openbb-usequity = { workspace = true }
 
+# Ship the public workspace, including both plugins, without local lake or credential files.
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/usequity/**/*.py",
+    "/src/usequity/console_assets/*.css", "/src/usequity/console_assets/*.js",
+    "/src/usequity/console_assets/guides.json",
+    "/contracts/v*.json", "/contracts/migrations/**/*.md",
+    "/configs/credentials.example.toml",
+    "/plugins/*/src/**/*.py", "/plugins/*/tests/**/*.py", "/plugins/*/tests/fixtures/*.json",
+    "/plugins/*/pyproject.toml", "/plugins/*/README.md", "/plugins/*/LICENSE",
+    "/docs/**/*.md", "/docs/*.txt", "/docs/site.py",
+    "/docs/assets/*.css", "/docs/overrides/**/*.html",
+    "/examples/*.py", "/examples/README.md", "/scripts/*.py", "/scripts/*.sh",
+    "/tests/**/*.py", "/tests/fixtures", "/tests/**/*.txt",
+    "/mkdocs*.yml", "/CHANGELOG.md", "/CONTRIBUTING.md", "/README.zh-CN.md",
+    "/uv.lock", "/.gitattributes", "/.gitignore", "/.github/workflows/check.yml",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/usequity"]
 

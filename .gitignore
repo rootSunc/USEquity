@@ -18,3 +18,37 @@ data/
 
 # Internal design notes, experiments and journals
 private/
+
+# Local documentation builds and the quickstart lake
+/site/
+/sample-lake/
+
+# Local secrets and identities
+credentials.toml
+secrets.toml
+*.pem
+*.p12
+*.pfx
+*.key
+.venv-*/
+.direnv/
+
+# Local lake files and run output outside the default directories
+*.duckdb
+*.duckdb.wal
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.parquet
+*.parq
+*.log
+/logs/
+/lake/
+/evidence/
+/check.xml
+.coverage
+htmlcov/
+build/
+*.bundle

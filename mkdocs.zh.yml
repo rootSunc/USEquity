@@ -1,0 +1,36 @@
+INHERIT: mkdocs.yml
+site_description: 在本地搭建、查询和维护美股研究数据湖
+docs_dir: docs/zh
+site_dir: site/zh
+theme:
+  language: zh
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      toggle:
+        icon: material/brightness-7
+        name: 切换深色模式
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      toggle:
+        icon: material/brightness-4
+        name: 切换浅色模式
+plugins:
+  - search:
+      jieba_dict_user: docs/search-terms.txt
+nav:
+  - 开始使用:
+      - 首页: index.md
+      - 快速开始: getting-started/quickstart.md
+      - 数据源与密钥: getting-started/configuration.md
+  - 数据与查询:
+      - 数据集目录: datasets/catalog.md
+      - 字段字典: datasets/schema.md
+      - 研究口径: methodology.md
+      - Python 与 SQL: query/guide.md
+  - 运维:
+      - 日常更新: operations/runbook.md
+      - 故障排查: operations/troubleshooting.md
+      - 跨源监控: operations/cross-source-monitor.md

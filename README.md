@@ -8,7 +8,7 @@ date every day, and serves it to Python, SQL and the command line. It retains de
 securities and ticker changes where the sources identify them. Unresolved identities and
 incomplete terminal values can still bias a study.
 
-[中文说明](README.zh-CN.md)
+[中文说明](README.zh-CN.md) · [Quickstart](docs/en/getting-started/quickstart.md) · [Operations](docs/en/operations/runbook.md) · [Build the documentation](#local-documentation)
 
 - **Whole US market, daily, from 2016:** common stocks, ADRs, ETFs and closed-end funds listed
   on NMS exchanges.
@@ -125,8 +125,25 @@ uv run useq sync                 # bring every dataset up to date
 uv run useq sync --start 2016-01-01       # daily bars since 2016, a month at a time
 uv run useq sync --official-closes --start 2016-01-04
 uv run useq status               # what each dataset holds and what it still owes
+uv run useq serve --open         # local read-only console, including Operations
 uv run useq schedule install     # run sync every day at 06:30 New York time
 ```
+
+Before queuing the daily update, the timer checks DNS for the configured market data,
+SEC, FINRA and Treasury hosts. It waits during a total outage or when macOS reports
+a closed lid that requires sleep. After five minutes of partial availability it lets
+healthy sources proceed. The macOS worker prevents idle sleep while running. Closing
+the lid can still interrupt the network. A failed scheduled run with a resolver or
+network-unreachable error can retry twice that New York day, after 10 and 30 minutes.
+Each attempt keeps its own result. See `logs/schedule.json` for pending work and
+`logs/update.log` for the cause.
+
+After the final scheduled attempt, the worker runs one whole-lake check and saves
+`logs/verify.json`. The check has its own run record and leaves the sync exit code
+unchanged. After manual writes, use `useq check` to refresh the report.
+
+Daily SEC checks include filings disseminated after their filing date. An unresolved
+issuer and accession pair leaves the index day open.
 
 The optional [cross-source monitor](docs/cross-source-monitor.md) checks daily price differences, the opening minutes and 15:42 SIP volume after sync.
 
@@ -333,9 +350,25 @@ is not survivorship-bias free.
 
 ## Data terms
 
-USEquity is a tool for building your own database. Alpaca and Massive do not allow their data
-to be redistributed: keep a lake built with their keys to yourself. SEC data is public.
-FIGIs are public domain.
+The [Apache 2.0 license](LICENSE) covers the code. Each provider sets its own
+terms for market data. Keep API keys, raw responses, logs and populated lakes
+out of version control. Check your data agreements before sharing a dataset
+or using it in a commercial service. Use synthetic values in test fixtures.
+
+## Local documentation
+
+Build both languages and check links from the checkout. The English site is at
+`/docs/` and Chinese at `/docs/zh/` when served alongside the console.
+
+```sh
+uv run --no-project --python 3.12 --with-requirements docs/requirements.txt python scripts/check_docs.py
+uv run useq serve --docs-dir site --open
+```
+
+In the console, open **Operations** to check the New York schedule, queued writes,
+session coverage and last checked snapshot. Troubleshooting works offline even
+without `--docs-dir`. To read the site without a lake, run
+`python -m http.server 8000 --bind 127.0.0.1 --directory site` after building.
 
 ## Development
 

@@ -4,7 +4,7 @@
 
 USEquity 把日线、公司行动、证券身份和 SEC 申报抓进本地数据湖（[DuckLake](https://ducklake.select/) 目录加 Parquet 文件），每天更新，供 Python、SQL 和命令行读取。湖保留能识别的退市证券和代码变更。身份未解析、退市收益不完整仍会影响研究样本。
 
-[English](README.md)
+[English](README.md) · [快速开始](docs/zh/getting-started/quickstart.md) · [日常运维](docs/zh/operations/runbook.md) · [构建文档站](#本地文档站)
 
 - **全市场、日频、2016 年起**：NMS 交易所上市的普通股、ADR、ETF 和封闭式基金。
 - **按证券，不按代码**：能解析到有效证券的行带有 `security_id`，它跟着证券走，不随改名和代码复用而变。有股类 FIGI 的证券就用 FIGI，所以不同的人各自建的湖编号一致。
@@ -87,8 +87,15 @@ uv run useq sync                 # 把所有数据集更新到今天
 uv run useq sync --start 2016-01-01       # 回补 2016 年起的日线，一次一个月
 uv run useq sync --official-closes --start 2016-01-04
 uv run useq status               # 每个数据集有什么、还欠什么
+uv run useq serve --open         # 本地只读控制台，含运维页
 uv run useq schedule install     # 每天纽约时间 06:30 运行 sync
 ```
+
+日更入队前检查已配置的行情源、SEC、FINRA 和美国财政部域名。所有受检域名都无法解析，或 macOS 报告合盖会导致睡眠时，调度器延后领取。仅部分域名失败时最多等待五分钟，再让可用来源继续更新。macOS 日更进程运行时临时阻止空闲睡眠，合盖仍可能中断网络。若定时任务失败并记录了解析错误或网络不可达，当天按纽约时间最多补试两次，依次等待 10 分钟和 30 分钟。每次结果单独保留。待执行状态见 `logs/schedule.json`，原因见 `logs/update.log`。
+
+最后一次定时同步尝试结束后，系统自动执行一次全湖检查并保存 `logs/verify.json`。检查单独记录，保留同步原有的退出码。手动写入后可用 `useq check` 更新报告。
+
+SEC 日索引核对也包括申报日期早于披露日的文件。按发行人和申报编号查不到对应记录时，保留该日待补状态。
 
 可单独启用[跨源监控](docs/cross-source-monitor.md)。纽约时间 07:30 起复核上一交易日的日线差异、开盘前后两分钟和 15:42 成交量，结果写入湖内 `logs/cross-source/`。
 
@@ -198,7 +205,20 @@ useq readiness report --journal ~/survey/probes.sqlite --trial 05:30
 
 ## 数据条款
 
-USEquity 是搭建自己数据库的工具。Alpaca 和 Massive 不允许再分发它们的数据：用它们的密钥建的湖只供自己使用。SEC 数据是公开的，FIGI 属于公有领域。
+[Apache 2.0 许可证](LICENSE)适用于项目代码。行情数据的使用和再分发须遵守各数据源的授权条款。请将密钥、原始响应、日志和本地数据湖保留在版本库之外。共享数据集或用于商业服务前，请先核对数据协议。测试样本使用模拟数据。
+
+## 本地文档站
+
+在仓库中构建两种语言并检查链接。与控制台一起启动后，中文入口为 `/docs/zh/`，英文入口为 `/docs/`。
+
+```sh
+uv run --no-project --python 3.12 --with-requirements docs/requirements.txt python scripts/check_docs.py
+uv run useq serve --docs-dir site --open
+```
+
+在控制台选择「运维」查看纽约时间的调度、写入队列、交易日覆盖和上次检查快照。
+省略 `--docs-dir` 也能离线查阅排障指南。没有湖时，构建后可用
+`python -m http.server 8000 --bind 127.0.0.1 --directory site` 单独预览文档站。
 
 ## 开发
 

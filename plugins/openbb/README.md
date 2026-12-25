@@ -3,8 +3,12 @@
 An OpenBB provider that reads a local USEquity lake. It asks no vendor and
 writes nothing.
 
+From the USEquity repository root, activate a fresh Python 3.11 or later
+virtual environment. Install the local market package and provider together
+with OpenBB, then rebuild the OpenBB extensions in the same environment.
+
 ```sh
-pip install openbb openbb-usequity
+python -m pip install . ./plugins/openbb openbb
 openbb-build
 ```
 

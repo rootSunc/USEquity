@@ -1,0 +1,23 @@
+{# As on CNEquity, keep the page path when switching languages. #}
+<span class="md-header__button doc-version">v{{ config.extra.doc_version }}</span>
+{% set zh = config.theme.language == "zh" %}
+{% set path = page.url if page else "" %}
+<a class="md-header__button language" hreflang="{{ 'en' if zh else 'zh' }}"
+   href="{{ base_url }}/{{ '../' if zh else 'zh/' }}{{ path }}">
+  {{ "English" if zh else "中文" }}
+</a>
+{% if path in ["datasets/schema/", "methodology/", "operations/troubleshooting/"] %}
+<script>
+(() => {
+  // Keep the shared dataset, research note and troubleshooting anchors.
+  const alternate = document.currentScript.previousElementSibling;
+  const keepSection = () => {
+    const section = document.getElementById(location.hash.slice(1));
+    const shared = section?.matches("{{ 'h2[id]' if path == 'operations/troubleshooting/' else 'h3[id^=notes-]' if path == 'methodology/' else 'h3[id]' }}");
+    alternate.hash = shared ? section.id : "";
+  };
+  addEventListener("DOMContentLoaded", keepSection);
+  addEventListener("hashchange", keepSection);
+})();
+</script>
+{% endif %}

@@ -24,6 +24,10 @@ Read `logs/cross-source/latest.json` for the latest attempt and `YYYY-MM-DD.json
 
 ## Interpreting a report
 
+In **Operations**, select **Alert** on the latest cross-source check to expand the details. Search by ticker, switch between daily prices and 15:42 trades, or filter by price field. The tabs count matching symbols. A symbol can have several price discrepancies.
+
+Daily deltas are Alpaca minus Massive. First match is the first regular-session minute when the same Massive field matched its daily value, in New York time. Trade deltas are eligible Alpaca SIP totals minus the minute bar. Other issues list the symbol and type. Refresh Operations if the report changed while you were reading it.
+
 - `prices` compares the entire daily universe, using the existing daily tick and relative tolerances. The close comparison uses the last trade, separate from the official close. Missing or stale flags are recorded. For the differing fields, the monitor fetches Massive minutes per symbol, identifies the first matching regular-session minute and inspects 09:28–09:29 and 09:30–09:31 New York separately. These windows cover symbols with a daily difference only. A null minute has no comparison. First occurrence does not establish which print the vendor used.
 - `volume` inspects 15:42 for all daily symbols, even when daily prices agree. Deltas are counted SIP trades minus Alpaca minute values. Bars without price-eligible trades and unpaired observations are reported separately. An absent bar is never assumed to represent zero trades. One-share venue D odd lots are a diagnostic count only. They are included under the [Alpaca conditions](https://docs.alpaca.markets/us/docs/market-data-faq). See also [Massive's aggregation notes](https://massive.com/knowledge-base/article/how-does-massive-create-aggregate-bars).
 - `overlap` identifies symbols in both groups. The volume details include Massive’s 15:42 counts and volume when available. Do not equate fractional volume across sources without verifying their precision.

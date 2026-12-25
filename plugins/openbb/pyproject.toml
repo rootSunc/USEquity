@@ -9,6 +9,7 @@ description = "OpenBB provider that reads a local USEquity lake"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = [
     "usequity==0.2.0",
 ]
@@ -21,6 +22,9 @@ usequity = "openbb_usequity.router:router"
 
 [tool.uv.sources]
 usequity = { workspace = true }
+
+[tool.hatch.build.targets.sdist]
+include = ["/src/openbb_usequity/**/*.py", "/tests/**/*.py"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/openbb_usequity"]
