@@ -1,0 +1,19 @@
+{
+  "corporate_actions": {
+    "cash_dividends": [
+      {
+        "cusip": "000000000",
+        "ex_date": "2018-05-16",
+        "foreign": false,
+        "id": "d1",
+        "payable_date": "2018-06-15",
+        "process_date": "2018-06-15",
+        "rate": 0.8,
+        "record_date": "2018-05-17",
+        "special": false,
+        "symbol": "EX"
+      }
+    ]
+  },
+  "next_page_token": null
+}

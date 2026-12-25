@@ -9,6 +9,9 @@
   Operations links repairs to the original sync and shows which steps and
   dates recovered while preserving the original exit code.
 
+- A dividend filed under a reused ticker is no longer given to the ticker's
+  later holder (L3's LLL dividends to KBSF). Bars and Alpaca settle whose it is.
+
 - Daily syncs now retry unverified fallback sessions beyond ten days and
   check reference completeness in New York trading time.
 - The AVZO ex-date factors now include both the reverse split and the

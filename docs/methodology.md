@@ -89,6 +89,11 @@ session is dated to that session (`split_redated`). A reverse split no source
 records can be inferred from a tenfold jump, volume and an 8-K item 5.03
 (`split_inferred`); without the 8-K the session is only marked.
 
+Massive files dividends under a ticker, which may have had two holders. A
+dividend moves to the ticker its payer used on the ex-date unless the filed
+ticker was itself trading then. If both were, Alpaca's record of the same day
+and amount decides, and one it cannot settle stays as filed.
+
 On November 23, 2026, the two-for-one consolidation of RLYB into AVZO
 coincided with a special cash payment. The [Nasdaq notice](https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-839)
 specifies 13.90 USD per old share, equivalent to 27.80 USD per new share.

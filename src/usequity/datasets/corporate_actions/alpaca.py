@@ -17,6 +17,7 @@ from datetime import date
 import polars as pl
 from equitylake_core.source import Request
 
+from usequity.datasets.corporate_actions.filing import WITNESS
 from usequity.sources.alpaca import NAME, next_page
 
 ACTIONS_URL = "https://data.alpaca.markets/v1/corporate-actions"
@@ -32,6 +33,9 @@ TYPES = (
     "rights_distribution",
     "worthless_removal",
 )
+
+#: Tickers per request for dividends.
+DIVIDEND_SYMBOLS = 200
 
 PAGE = {
     "symbol": pl.String,
@@ -82,6 +86,57 @@ class Actions:
 
     def parse(self, request: Request, body: bytes) -> pl.DataFrame:
         return parse_actions(body)
+
+
+class Dividends:
+    """Alpaca cash dividends of *symbols* with an ex-date from *start* to *end*.
+
+    They settle whose a Massive dividend is (``filing``); the lake does not
+    store them.
+    """
+
+    def __init__(self, symbols: list[str], start: date, end: date):
+        self.symbols, self.start, self.end = sorted(set(symbols)), start, end
+
+    def plan(self, gaps: pl.DataFrame) -> list[Request]:
+        del gaps
+        batches = (
+            self.symbols[at : at + DIVIDEND_SYMBOLS]
+            for at in range(0, len(self.symbols), DIVIDEND_SYMBOLS)
+        )
+        return [
+            Request(
+                NAME,
+                f"dividends/{self.start}/{self.end}/{batch[0]}",
+                ACTIONS_URL,
+                (
+                    ("types", "cash_dividend"),
+                    ("symbols", ",".join(batch)),
+                    ("start", self.start.isoformat()),
+                    ("end", self.end.isoformat()),
+                    ("limit", "1000"),
+                ),
+                cells=(("write", ""),),
+            )
+            for batch in batches
+        ]
+
+    def following(self, request: Request, body: bytes, earlier: list[bytes]) -> Request | None:
+        return next_page(request, body)
+
+    def parse(self, request: Request, body: bytes) -> pl.DataFrame:
+        return parse_dividends(body)
+
+
+def parse_dividends(body: bytes) -> pl.DataFrame:
+    """One page of cash dividends: the ticker of the day, the ex-date and the cash."""
+    found = (json.loads(body).get("corporate_actions") or {}).get("cash_dividends") or []
+    rows = [
+        {"symbol": r["symbol"], "ex_date": _day(r, "ex_date"), "cash": float(r["rate"])}
+        for r in found
+        if r.get("symbol") and r.get("ex_date") and r.get("rate")
+    ]
+    return pl.DataFrame(rows, schema=WITNESS)
 
 
 def _day(record: dict, *fields: str) -> date | None:

@@ -4,7 +4,8 @@ Massive reports an event under the ticker it associates with the security now
 (Anthem's 2005 split comes back as ELV, a ticker that did not exist then).
 The bars are stored under the ticker of the day, so each event is rewritten
 to the ticker its security used on the ex-date. A ticker the history does not
-know is kept as the vendor spelled it. Alpaca reports spin-offs under the
+know is kept as the vendor spelled it. A dividend of a reused ticker may be its
+former holder's; the bars and Alpaca settle whose (``filing``). Alpaca reports spin-offs under the
 tickers of the ex-date already.
 
 Massive has no spin-offs; it restates one as a split whose ratio is the drop
@@ -29,8 +30,9 @@ from datetime import date, timedelta
 import polars as pl
 from equitylake_core.source import Fetcher, gather
 
-from usequity.datasets.corporate_actions import notices
+from usequity.datasets.corporate_actions import filing, notices
 from usequity.datasets.corporate_actions.alpaca import Actions, parse_actions
+from usequity.datasets.corporate_actions.alpaca import Dividends as Witness
 from usequity.datasets.corporate_actions.massive import (
     Dividends,
     Splits,
@@ -108,6 +110,35 @@ def tickers_on(history: pl.DataFrame, events: pl.DataFrame) -> pl.DataFrame:
         .with_columns(pl.coalesce("at_time", "vendor_symbol").alias("symbol"))
         .drop("_row", "at_time")
     )
+
+
+def dividends_on(
+    fetcher: Fetcher,
+    history: pl.DataFrame,
+    events: pl.DataFrame,
+    bars: Callable[[list[str]], pl.DataFrame] | None,
+    alpaca_actions: bool,
+) -> pl.DataFrame:
+    """:func:`tickers_on` for dividends, less the moves onto a ticker's later holder.
+
+    *bars* gives the ``symbol`` and ``trade_date`` of some tickers' bars with volume;
+    without it every move stands. Alpaca is asked only about dividends whose
+    two tickers both traded, usually none in a daily window.
+    """
+    events = tickers_on(history, events)
+    moving = pl.col("symbol") != pl.col("vendor_symbol")
+    moved = events.filter(moving)
+    if bars is None or moved.is_empty():
+        return events
+    held = bars(sorted({*moved["vendor_symbol"], *moved["symbol"]}))
+    open_ = filing.contested(moved, held)
+    witness = pl.DataFrame(schema=filing.WITNESS)
+    if alpaca_actions and open_.height:
+        names = [*open_["vendor_symbol"], *open_["symbol"]]
+        asked = Witness(names, open_["ex_date"].min(), open_["ex_date"].max())  # type: ignore[arg-type]
+        found = _gathered(fetcher, asked)
+        witness = witness if found.is_empty() else found
+    return pl.concat([events.filter(~moving), filing.settle(moved, held, witness)])
 
 
 def refile(actions: pl.DataFrame, history: pl.DataFrame) -> tuple[pl.DataFrame, int, int]:
@@ -343,6 +374,7 @@ def fetch(
     since: date | None = None,
     alpaca_since: date | None = None,
     alpaca_actions: bool | None = None,
+    bars: Callable[[list[str]], pl.DataFrame] | None = None,
     progress: Callable[[str], None] = lambda _line: None,
 ) -> pl.DataFrame:
     """Every split, and every cash dividend and Alpaca action from *since* (2016 when not given).
@@ -354,7 +386,8 @@ def fetch(
     actions can be filled in once without asking Massive for everything
     again. Without Alpaca there are no spin-offs, mergers, rights or checks,
     and Massive's restated splits stay. *alpaca_actions* says whether to ask;
-    left out, Alpaca is asked when the fetcher may ask it.
+    left out, Alpaca is asked when the fetcher may ask it. *bars* settles whose
+    a reused ticker's dividends are (:func:`dividends_on`).
     """
     if alpaca_actions is None:
         alpaca_actions = alpaca.NAME in fetcher.policies
@@ -370,15 +403,15 @@ def fetch(
             f"Alpaca actions from {start}: "
             + (", ".join(f"{count} {action}" for action, count in counts) or "none")
         )
-    massive_events = pl.concat(
-        [
-            _splits(_or_empty(_gathered(fetcher, Splits(since, progress)), parse_splits)),
-            _dividends(
-                _or_empty(_gathered(fetcher, Dividends(dividend_since, progress)), parse_dividends)
-            ),
-        ]
+    splits = _splits(_or_empty(_gathered(fetcher, Splits(since, progress)), parse_splits))
+    dividends = _dividends(
+        _or_empty(_gathered(fetcher, Dividends(dividend_since, progress)), parse_dividends)
     )
-    actions = number(pl.concat([tickers_on(history, massive_events), *frames], how="diagonal"))
+    massive_events = [
+        tickers_on(history, splits),
+        dividends_on(fetcher, history, dividends, bars, alpaca_actions),
+    ]
+    actions = number(pl.concat([*massive_events, *frames], how="diagonal"))
     if dividend_since <= notices.EX_DATE:
         return notices.supplement(actions, history)
     return actions

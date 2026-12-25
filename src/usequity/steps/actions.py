@@ -73,6 +73,7 @@ def refresh(
             since=since,
             alpaca_since=alpaca_since,
             alpaca_actions=asks_alpaca,
+            bars=lambda symbols: _days_traded(lake, symbols),
             progress=progress,
         )
     except FetchError as exc:
@@ -104,6 +105,19 @@ def refresh(
         progress(
             "split checks: " + ", ".join(f"{name} {count:,}" for name, count in checked.items())
         )
+
+
+def _days_traded(lake: Lake, symbols: list[str]) -> pl.DataFrame:
+    """``symbol`` and ``trade_date`` of the stored bars of *symbols* with volume.
+
+    A retired ticker can keep a frozen bar without volume for years (WTW's from
+    2019 until Willis took the ticker in 2022), which is not trading.
+    """
+    with lake.catalog() as catalog:
+        if not catalog.has_table("daily_bars"):
+            return pl.DataFrame(schema={"symbol": pl.String, "trade_date": pl.Date})
+    held = pl.col("symbol").is_in(symbols) & (pl.col("volume") > 0)
+    return Lake.load(lake, "daily_bars", columns=["symbol", "trade_date"], where=held)
 
 
 def _has_alpaca_actions(stored: pl.DataFrame) -> bool:

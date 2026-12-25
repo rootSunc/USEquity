@@ -38,6 +38,10 @@ CASES: dict[tuple[str, str], tuple[str, str]] = {
         "alpaca/actions_page.json",
         "frame",
     ),
+    ("usequity.datasets.corporate_actions.alpaca", "parse_dividends"): (
+        "alpaca/dividends_page.json",
+        "frame",
+    ),
     ("usequity.datasets.securities.vendors.massive", "parse_tickers"): (
         "massive/tickers_active.json",
         "records",
