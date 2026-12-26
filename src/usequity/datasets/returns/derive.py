@@ -340,7 +340,12 @@ def delisting_returns(
     flags = (
         pl.when(pl.col("delisting_return").is_null())
         .then(pl.lit([DELISTING_RETURN_MISSING]))
-        .when(pl.col("delisting_basis").is_in(["last_close", "redemption_estimate"]))
+        .when(
+            pl.col("delisting_basis").is_in(
+                ["last_close", "redemption_estimate", "otc_property_estimate"]
+            )
+            | pl.col("_pro_rata")
+        )
         .then(pl.lit([DELISTING_RETURN_ESTIMATED]))
         .otherwise(pl.lit([], dtype=pl.List(pl.String)))
     )
@@ -353,7 +358,12 @@ def _terms(
     last: pl.DataFrame, actions: pl.DataFrame, rows: pl.DataFrame, otc: pl.DataFrame | None = None
 ) -> pl.DataFrame:
     """Match the outgoing class before looking up any consideration."""
-    schema = {"security_id": pl.String, "_basis": pl.String, "_value": pl.Float64}
+    schema = {
+        "security_id": pl.String,
+        "_basis": pl.String,
+        "_value": pl.Float64,
+        "_pro_rata": pl.Boolean,
+    }
     by_symbol = defaultdict(list)
     for row in actions.filter(pl.col("action_type").is_in(TERMINAL)).iter_rows(named=True):
         by_symbol[row["symbol"]].append(row)
@@ -368,6 +378,7 @@ def _terms(
     # Match the final exchange bar, never the ticker owner on the later OTC
     # payment date. A zero-volume carry can run past the OTC opening.
     reviewed = {}
+    pro_rata = []
     if otc is not None and not otc.is_empty():
         matched = last.select("security_id", "symbol", "trade_date", "_traded").join(
             otc.rename({"last_trade": "trade_date"}),
@@ -391,6 +402,9 @@ def _terms(
                 )
         for item in matched.iter_rows(named=True):
             reviewed[item["security_id"]] = item
+            # A stock bridge values both ratios before holder-level rounding.
+            if any(part.startswith("Pro rata estimate ") for part in item["evidence"].split(" | ")):
+                pro_rata.append(item["security_id"])
     selected = []
     for sid, ticker, final, day, removed in last.select(
         "security_id", "symbol", "_last_symbol", "trade_date", "_delisted"
@@ -526,6 +540,7 @@ def _terms(
                     "otc_cash_merger",
                     "otc_liquidation",
                     "otc_no_recovery",
+                    "otc_property_estimate",
                 ]
             )
         )
@@ -536,7 +551,10 @@ def _terms(
         .then(pl.col("new_shares") * pl.col("close") + pl.col("cash").fill_null(0.0))
     )
     return priced.select(
-        "security_id", pl.col("action_type").alias("_basis"), value.alias("_value")
+        "security_id",
+        pl.col("action_type").alias("_basis"),
+        value.alias("_value"),
+        pl.col("security_id").is_in(pro_rata).alias("_pro_rata"),
     ).cast(schema)  # type: ignore[arg-type]
 
 

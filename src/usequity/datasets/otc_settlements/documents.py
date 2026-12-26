@@ -15,10 +15,15 @@ from equitylake_core.source import Fetcher, Policy, Request, gather
 # PacerMonitor link embeds a temporary PDF location in the viewer.
 _PATHS = {
     "casedocs.omniagentsolutions.com": r"/cmsvol\d+/pub_\d+/[a-fA-F0-9_-]+\.pdf",
+    "www.govinfo.gov": r"/content/pkg/FR-\d{4}-\d{2}-\d{2}/pdf/\d{4}-\d{4,6}\.pdf",
+    "www.otcmarkets.com": r"/file/company/financial-report/[1-9]\d*/content",
     "infomemo.theocc.com": r"/infomemos",
     "gwgholdingstrust.com": r"/wp-content/uploads/\d{4}/\d{2}/[\w.-]+\.pdf",
     "silvergate.com": r"/wp-content/uploads/\d{4}/\d{2}/[\w.-]+\.pdf",
     "unitcorp.com": r"/wp-content/uploads/\d{4}/\d{2}/[\w.-]+\.pdf",
+    "phihelico.com": r"/wp-content/uploads/\d{4}/\d{2}/[\w.-]+\.pdf",
+    "s25.q4cdn.com": r"/\d+/files/doc_downloads/irw/irs-form-8937-[\w-]+\.pdf",
+    "www.dbs.com.tw": r"/iwov-resources/pdf/foreign-stocks/\d{8}EQ_[A-Z0-9]+\.pdf",
     "www.pacermonitor.com": r"/view/[A-Za-z0-9]+/[\w.-]+\.pdf",
     "www.pwc.com": r"/ca/en/car/[\w-]+/assets/[\w.-]+\.pdf",
     "www.morganstanley.com": r"/content/dam/msdotcom/en/assets/pdfs/[\w.-]+\.pdf",

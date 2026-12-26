@@ -20,7 +20,7 @@ FLAGS = {
         "across more than 30 days make the prior close stale"
     ),
     DELISTING_RETURN_ESTIMATED: (
-        "the delisting value is an issuer redemption estimate or the last close (a merger that looks like "
+        "the delisting value is a noncash property estimate, an issuer redemption estimate or the last close (a merger that looks like "
         "cash, a SPAC returning its trust, or a fund closing); only the last-close estimate forces a zero return"
     ),
     DELISTING_RETURN_MISSING: (
@@ -57,11 +57,12 @@ BASES = (
     "otc_cash_merger",
     "otc_liquidation",
     "otc_no_recovery",
+    "otc_property_estimate",
 )
 
 SPEC = DatasetSpec(
     name="returns",
-    schema_version=6,
+    schema_version=7,
     description=(
         "One row per row of `daily_bars`, like CRSP's daily RET and RETX, derived from the "
         "bars, `adj_factors`, `corporate_actions`, `security_events` and `filings` and "
@@ -84,7 +85,9 @@ SPEC = DatasetSpec(
         "approximate per-share amount for full liquidation uses `redemption_estimate` and "
         "carries `delisting_return_estimated`. Reviewed `otc_settlements` supply total "
         "cash per original share for `otc_cash_merger` and `otc_liquidation`, or zero "
-        "for `otc_no_recovery`. `otc_stock_merger` includes the delivered shares at "
+        "for `otc_no_recovery`. `otc_property_estimate` uses the issuer fair value of the "
+        "original class’s entire noncash distribution at emergence and carries "
+        "`delisting_return_estimated`. `otc_stock_merger` includes the delivered shares at "
         "the first traded close of the confirmed class within ten days of the OTC event. "
         "A settled non-traded trust unit or contingent right received directly at an "
         "exchange exit uses `cash_distribution`, including initial merger cash once. "

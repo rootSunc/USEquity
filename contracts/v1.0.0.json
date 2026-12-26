@@ -1040,6 +1040,116 @@
       "time": null,
       "unique": true
     },
+    "macro_indicators": {
+      "available": null,
+      "columns": {
+        "obs_date": "DATE",
+        "series_id": "VARCHAR",
+        "source": "VARCHAR",
+        "unit": "VARCHAR",
+        "value": "DOUBLE"
+      },
+      "contract_fingerprint": "f488be99c904192c6a796463dc8186ef100b8d55717fba32ca17a433c81ddd26",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "obs_date",
+        "series_id"
+      ],
+      "order": [
+        "obs_date",
+        "series_id"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "series_id_nonempty",
+          "ok": "length(trim(series_id)) > 0"
+        },
+        {
+          "name": "value_finite",
+          "ok": "value IS NOT NULL AND NOT isnan(value) AND NOT isinf(value)"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "series_id",
+        "obs_date"
+      ],
+      "time": "obs_date",
+      "unique": true
+    },
+    "market_breadth": {
+      "available": null,
+      "columns": {
+        "above_sma200_count": "INTEGER",
+        "above_sma200_share": "DOUBLE",
+        "above_sma200_total": "INTEGER",
+        "above_sma50_count": "INTEGER",
+        "above_sma50_share": "DOUBLE",
+        "above_sma50_total": "INTEGER",
+        "advance_count": "INTEGER",
+        "advance_ratio": "DOUBLE",
+        "decline_count": "INTEGER",
+        "new_52w_total": "INTEGER",
+        "new_high_52w_count": "INTEGER",
+        "new_high_52w_share": "DOUBLE",
+        "new_low_52w_count": "INTEGER",
+        "new_low_52w_share": "DOUBLE",
+        "total_count": "INTEGER",
+        "trade_date": "DATE"
+      },
+      "contract_fingerprint": "6395e5b3b3f4a692b3c7d1e86c06d592e39afd82c4252605aff623a22ba7430e",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "trade_date"
+      ],
+      "order": [
+        "trade_date"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": 1,
+      "rules": [
+        {
+          "name": "total_count_nonneg",
+          "ok": "total_count >= 0"
+        },
+        {
+          "name": "advance_count_nonneg",
+          "ok": "advance_count >= 0 AND decline_count >= 0"
+        },
+        {
+          "name": "advance_ratio_unit",
+          "ok": "advance_ratio IS NULL OR advance_ratio BETWEEN 0 AND 1"
+        },
+        {
+          "name": "above_sma50_share_unit",
+          "ok": "above_sma50_share IS NULL OR above_sma50_share BETWEEN 0 AND 1"
+        },
+        {
+          "name": "above_sma200_share_unit",
+          "ok": "above_sma200_share IS NULL OR above_sma200_share BETWEEN 0 AND 1"
+        },
+        {
+          "name": "new_high_52w_share_unit",
+          "ok": "new_high_52w_share IS NULL OR new_high_52w_share BETWEEN 0 AND 1"
+        },
+        {
+          "name": "new_low_52w_share_unit",
+          "ok": "new_low_52w_share IS NULL OR new_low_52w_share BETWEEN 0 AND 1"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "trade_date"
+      ],
+      "time": "trade_date",
+      "unique": true
+    },
     "official_closes": {
       "available": null,
       "columns": {
@@ -1104,7 +1214,7 @@
         "source": "VARCHAR",
         "symbol": "VARCHAR"
       },
-      "contract_fingerprint": "d049677fbd232b94ea9131500c70b6efb47775a9181ff66aab9ea130bdc634a0",
+      "contract_fingerprint": "533d933abfb28b91d341a770f95a157f08f67b58495374f01daa72d21020430f",
       "fact": [],
       "interval": null,
       "key": [
@@ -1121,7 +1231,7 @@
       "rules": [
         {
           "name": "otc_dates",
-          "ok": "(first_otc IS NOT NULL AND notice_date >= greatest(first_otc, last_trade) AND notice_date > last_trade AND published >= notice_date) IS TRUE"
+          "ok": "(first_otc IS NOT NULL AND notice_date >= greatest(first_otc, last_trade) AND (notice_date > last_trade OR (outcome = 'property_estimate' AND first_otc < last_trade)) AND published >= notice_date) IS TRUE"
         },
         {
           "name": "otc_evidence",
@@ -1129,14 +1239,18 @@
         },
         {
           "name": "otc_proceeds",
-          "ok": "(isfinite(proceeds) AND ((outcome IN ('cash_merger', 'liquidation') AND proceeds > 0) OR (outcome = 'no_recovery' AND proceeds = 0) OR (outcome = 'stock_merger' AND proceeds >= 0))) IS TRUE"
+          "ok": "(isfinite(proceeds) AND ((outcome IN ('cash_merger', 'liquidation', 'property_estimate') AND proceeds > 0) OR (outcome = 'no_recovery' AND proceeds = 0) OR (outcome = 'stock_merger' AND proceeds >= 0))) IS TRUE"
+        },
+        {
+          "name": "otc_property",
+          "ok": "outcome != 'property_estimate' OR regexp_matches(evidence, ' [|] Property estimate [0-9a-f]{64}$') IS TRUE"
         },
         {
           "name": "otc_recipient",
           "ok": "CASE WHEN outcome = 'stock_merger' THEN (new_shares > 0 AND isfinite(new_shares) AND length(trim(new_symbol)) > 0 AND length(trim(recipient_id)) > 0 AND recipient_id != security_id) IS TRUE ELSE new_shares IS NULL AND new_symbol IS NULL AND recipient_id IS NULL END"
         }
       ],
-      "schema_version": 1,
+      "schema_version": 2,
       "sort": [
         "last_trade",
         "security_id"
@@ -1156,7 +1270,7 @@
         "symbol": "VARCHAR",
         "trade_date": "DATE"
       },
-      "contract_fingerprint": "3a810ec42d2e58cc468c44b4f762dcfbfc7a63cc9a12f9e7d985262a4e766ddd",
+      "contract_fingerprint": "8404ac11a47c9b84844ee57e6eaa235bc69b1fbc10df228e79723e149de893de",
       "fact": [],
       "interval": null,
       "key": [
@@ -1169,7 +1283,7 @@
       ],
       "partition": "month",
       "prices": [],
-      "rule_version": 8,
+      "rule_version": 10,
       "rules": [
         {
           "name": "returns_have_a_previous_close",
@@ -1181,7 +1295,7 @@
         },
         {
           "name": "basis_known",
-          "ok": "delisting_basis IS NULL OR delisting_basis IN ('cash_merger', 'stock_merger', 'worthless', 'last_close', 'continuation', 'redemption_estimate', 'cash_distribution', 'otc_stock_merger', 'otc_cash_merger', 'otc_liquidation', 'otc_no_recovery')"
+          "ok": "delisting_basis IS NULL OR delisting_basis IN ('cash_merger', 'stock_merger', 'worthless', 'last_close', 'continuation', 'redemption_estimate', 'cash_distribution', 'otc_stock_merger', 'otc_cash_merger', 'otc_liquidation', 'otc_no_recovery', 'otc_property_estimate')"
         },
         {
           "name": "delisting_return_has_a_basis",
@@ -1196,7 +1310,7 @@
           "ok": "list_has_all(['delisting_return_estimated', 'delisting_return_missing', 'split_inferred', 'stale_prev', 'suspected_bad_print', 'suspected_reverse_merger', 'suspected_unrecorded_split']::VARCHAR[], flags)"
         }
       ],
-      "schema_version": 6,
+      "schema_version": 7,
       "sort": [
         "trade_date",
         "symbol"
@@ -1691,6 +1805,68 @@
         "rate_date"
       ],
       "time": "rate_date",
+      "unique": true
+    },
+    "valuation_metrics": {
+      "available": null,
+      "columns": {
+        "close": "DOUBLE",
+        "equity_pit": "DOUBLE",
+        "fundamentals_filed": "DATE",
+        "issuer_market_cap": "DOUBLE",
+        "market_cap": "DOUBLE",
+        "net_income_ttm": "DOUBLE",
+        "pb": "DOUBLE",
+        "pe_ttm": "DOUBLE",
+        "ps_ttm": "DOUBLE",
+        "revenue_ttm": "DOUBLE",
+        "shares_filed": "DATE",
+        "shares_pit": "DOUBLE",
+        "symbol": "VARCHAR",
+        "trade_date": "DATE"
+      },
+      "contract_fingerprint": "51920478c1426eaa993b8ded52e916653f8d60afc929bc325b1207a9d8a17c65",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "trade_date",
+        "symbol"
+      ],
+      "order": [
+        "trade_date",
+        "symbol"
+      ],
+      "partition": "month",
+      "prices": [],
+      "rule_version": 1,
+      "rules": [
+        {
+          "name": "close_positive",
+          "ok": "close > 0"
+        },
+        {
+          "name": "shares_pit_positive",
+          "ok": "shares_pit IS NULL OR shares_pit > 0"
+        },
+        {
+          "name": "market_cap_positive",
+          "ok": "market_cap IS NULL OR market_cap > 0"
+        },
+        {
+          "name": "issuer_market_cap_positive",
+          "ok": "issuer_market_cap IS NULL OR issuer_market_cap > 0"
+        },
+        {
+          "name": "ps_ttm_positive",
+          "ok": "ps_ttm IS NULL OR ps_ttm > 0"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "symbol",
+        "trade_date"
+      ],
+      "time": "trade_date",
       "unique": true
     }
   },

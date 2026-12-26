@@ -26,6 +26,8 @@ from usequity.datasets import (
     institutional_holdings,
     institutional_reports,
     issuers,
+    macro_indicators,
+    market_breadth,
     official_closes,
     otc_settlements,
     returns,
@@ -37,10 +39,11 @@ from usequity.datasets import (
     short_volume,
     trading_calendar,
     treasury_rates,
+    valuation_metrics,
 )
 from usequity.plugins import PluginError, installed
 from usequity.roles import Use
-from usequity.sources import Info, alpaca, finra, massive, openfigi, sec, treasury
+from usequity.sources import Info, alpaca, finra, fred, massive, openfigi, sec, treasury
 
 REGISTRY = Registry(
     [
@@ -53,6 +56,8 @@ REGISTRY = Registry(
         adj_factors.SPEC,
         daily_bars.SPEC,
         returns.SPEC,
+        market_breadth.SPEC,
+        valuation_metrics.SPEC,
         official_closes.SPEC,
         otc_settlements.SPEC,
         issuers.SPEC,
@@ -74,6 +79,7 @@ REGISTRY = Registry(
         short_volume.SPEC,
         short_interest.SPEC,
         treasury_rates.SPEC,
+        macro_indicators.SPEC,
     ],
     zone=EASTERN,
 )
@@ -81,7 +87,15 @@ REGISTRY = Registry(
 #: Every vendor this package can ask without a plugin, by name.
 BUILT_IN_VENDORS: dict[str, Info] = {
     info.name: info
-    for info in (alpaca.INFO, massive.INFO, openfigi.INFO, sec.INFO, treasury.INFO, finra.INFO)
+    for info in (
+        alpaca.INFO,
+        massive.INFO,
+        openfigi.INFO,
+        sec.INFO,
+        treasury.INFO,
+        fred.INFO,
+        finra.INFO,
+    )
 }
 
 #: The roles of every fetched dataset, before plugins add candidates. Identity
@@ -101,6 +115,7 @@ BUILT_IN_ROLES: dict[str, tuple[Use, ...]] = {
     short_volume.SPEC.name: short_volume.ROLES,
     short_interest.SPEC.name: short_interest.ROLES,
     treasury_rates.SPEC.name: treasury_rates.ROLES,
+    macro_indicators.SPEC.name: macro_indicators.ROLES,
 }
 
 

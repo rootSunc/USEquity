@@ -13,7 +13,9 @@ Cleaning up a copied lake can delete files from the original.
 2. With SEC facts and filings present, refresh
    [stored quarterly financials](1.0.0/fundamentals.md) offline with
    `useq repair --fundamentals`.
-3. Run `useq sync` to refresh [adjustment factors](1.0.0/adj_factors.md)
+3. If you have reviewed OTC distributions, check the
+   [noncash proceeds fields](1.0.0/otc_settlements.md). Run `useq sync`
+   to refresh [adjustment factors](1.0.0/adj_factors.md)
    and [returns](1.0.0/returns.md). Allow space for a second copy of the
    returns table and temporary files.
 4. To reproduce an older study, follow the

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import polars as pl
 import pytest
@@ -288,14 +288,14 @@ def test_terminal_counts_exclude_nonterminal_flags_and_split_estimates():
     assert counts["estimated"] == counts["unestimated"] == counts["missing"] == 1
 
 
-@pytest.mark.parametrize("prior", [2, 3, 4, 5, 6, 7])
-def test_v8_rebuild_runs_once_and_preserves_unaffected_returns(lake, monkeypatch, prior):
+@pytest.mark.parametrize("prior", [2, 3, 4, 5, 6, 7, 8, 9])
+def test_v10_rebuild_runs_once_and_preserves_unaffected_returns(lake, monkeypatch, prior):
     from dataclasses import replace
 
     from usequity.steps import derivations
 
     rule = derivations.DERIVATIONS["returns"]
-    assert rule.version == 8
+    assert rule.version == 10
     with monkeypatch.context() as old:
         old.setitem(derivations.DERIVATIONS, "returns", replace(rule, version=prior))
         test_the_step_writes_returns_once_per_change_of_its_inputs(lake)
@@ -778,3 +778,34 @@ def test_deferred_cash_requires_matching_right_and_counts_the_initial_cash_once(
             value(merger, wrong)
     with pytest.raises(ValueError, match="history"):
         trust._replace(payments=trust.payments * 2).proceeds([])
+
+
+def test_otc_prorata_before_account_rounding_is_an_estimate_only_with_a_price():
+    deal = _otc_frame(
+        outcome="stock_merger",
+        new_symbol="ACQ",
+        new_shares=0.5,
+        recipient_id="SA",
+        proceeds=0.0,
+        evidence="FINRA 12 | Pro rata estimate " + "a" * 64,
+    )
+    assert _otc_result(deal) == (
+        pytest.approx(-0.2),
+        "otc_stock_merger",
+        ["delisting_return_estimated"],
+    )
+    assert _otc_result(deal, recipient_volume=0) == (
+        None,
+        "otc_stock_merger",
+        ["delisting_return_missing"],
+    )
+
+
+def test_otc_properties_are_estimates_even_when_the_notice_matches_a_frozen_final_bar():
+    deal = dict(outcome="property_estimate", evidence="FINRA 12 | Property estimate " + "a" * 64)
+    expected = (-0.75, "otc_property_estimate", ["delisting_return_estimated"])
+    assert _otc_result(_otc_frame(**deal)) == expected
+    same = _otc_frame(**deal, first_otc=D[0] - timedelta(days=1), notice_date=D[0])
+    assert _otc_result(same, frozen=True) == expected
+    with pytest.raises(ValueError, match="overlaps"):
+        _otc_result(same)

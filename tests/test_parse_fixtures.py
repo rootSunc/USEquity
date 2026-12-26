@@ -103,6 +103,10 @@ CASES: dict[tuple[str, str], tuple[str, str]] = {
         "treasury/yield_curve_2026.csv",
         "curve",
     ),
+    ("usequity.datasets.macro_indicators.fred", "parse_series"): (
+        "fred/vixcls.csv",
+        "fred_series",
+    ),
 }
 
 
@@ -170,6 +174,9 @@ def _call(module: str, name: str, kind: str, body: bytes):
     elif kind == "curve":
         found = function(body)
         assert found.height == 7 and set(found["tenor"]) == {"1M", "1.5M", "3M", "30Y"}
+    elif kind == "fred_series":
+        found = function(body, "VIXCLS", "index")
+        assert found.height == 3 and set(found["series_id"]) == {"VIXCLS"}
     else:
         raise AssertionError(kind)
 

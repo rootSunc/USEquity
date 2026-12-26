@@ -200,3 +200,31 @@ voting_none|Shares with no voting authority
 voting_shared|Shares with shared voting authority
 voting_sole|Shares with sole voting authority
 vwap|Volume-weighted average price
+total_count|Eligible common stocks and ADRs with a positive close on the session
+advance_count|Eligible stocks with strictly positive daily return
+decline_count|Eligible stocks with strictly negative daily return
+advance_ratio|Advancing share among advancing and declining stocks
+above_sma50_count|Stocks closing above their 50-session adjusted moving average
+above_sma50_total|Stocks with at least 50 sessions of adjusted history
+above_sma50_share|Share of eligible stocks above their 50-session adjusted moving average
+above_sma200_count|Stocks closing above their 200-session adjusted moving average
+above_sma200_total|Stocks with at least 200 sessions of adjusted history
+above_sma200_share|Share of eligible stocks above their 200-session adjusted moving average
+new_high_52w_count|Stocks at a trailing 252-session adjusted high
+new_low_52w_count|Stocks at a trailing 252-session adjusted low
+new_52w_total|Stocks with at least 252 sessions of adjusted history
+new_high_52w_share|Share of eligible stocks at a trailing 252-session adjusted high
+new_low_52w_share|Share of eligible stocks at a trailing 252-session adjusted low
+shares_pit|Point-in-time class common shares restated to the session's share units
+market_cap|Class market capitalization in US dollars
+issuer_market_cap|Total issuer common equity capitalization in US dollars
+net_income_ttm|Point-in-time trailing-four-quarter or annual GAAP net income in US dollars
+revenue_ttm|Point-in-time trailing-four-quarter or annual GAAP revenue in US dollars
+equity_pit|Point-in-time latest GAAP stockholders' equity in US dollars
+pe_ttm|Issuer market capitalization divided by trailing GAAP net income
+pb|Issuer market capitalization divided by point-in-time stockholders' equity
+ps_ttm|Issuer market capitalization divided by trailing GAAP revenue
+shares_filed|Filing date of the point-in-time share count used
+fundamentals_filed|Latest filing date among visible fundamental inputs
+obs_date|Published observation date of the series
+series_id|FRED series identifier

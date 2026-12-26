@@ -112,6 +112,17 @@ def treasury_offline(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def fred_offline(monkeypatch):
+    """FRED needs no key either; a test sync reads no macro CSVs.
+
+    ``tests/datasets/test_macro_indicators.py`` tests the refresh itself.
+    """
+    import usequity.steps.run as module
+
+    monkeypatch.setattr(module, "_refresh_macro", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
 def finra_offline(monkeypatch):
     """FINRA needs no key either; a test sync reads no short volume or interest.
 

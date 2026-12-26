@@ -95,10 +95,39 @@ The publication date must cover the last supporting document, including a
 later confirmation of an earlier bankruptcy outcome.
 
 Use `otc_settlements_as_of` to limit the evidence by publication date.
-`proceeds` is the cash per original share. A stock merger also delivers
+Except for `property_estimate`, `proceeds` is cash per original share. A stock merger also delivers
 `new_shares` of `recipient_id`. The Daily List effective date can precede
 a frozen final exchange bar. ORF volume and the previous close in a fails
 file can help model a hypothetical sale. Neither establishes terminal proceeds.
+
+#### Warrants and stock distributed together
+
+For a mandatory noncash distribution, pass a `warrants.WarrantPackage` to
+`validate_review`. Keep the original issue filing, audited fresh-start
+valuation, independent rate evidence and complete FINRA chain. Check the
+holder class, all deliveries, any special election and the date of the
+last evidence. The review digest binds those findings to the stored value.
+The [Federal Register](https://www.govinfo.gov/app/collection/FR)
+and [OTC Markets](https://www.otcmarkets.com/) provide public filings
+that can document actual distribution rates and subsequent terminations.
+Use `documents.public_pdf` with the permanent report link. Check the
+issuer, series and dates in the report before using the figures.
+
+Price each delivered series once at its issuer fair value on emergence.
+For each series multiply units per original share by the value of the
+series divided by the matching number issued. If the issuer reports only
+a joint value allocated exclusively to old common, divide that amount by
+the old common count once. Never average distinct strikes across different
+claimant classes. Leave missing any unpriced leg, unresolved election,
+conditional royalty or holder-dependent entitlement.
+
+For `property_estimate`, `proceeds` is the resulting USD estimate per old
+share. Exclude it from cash totals. The return basis `otc_property_estimate`
+always carries `delisting_return_estimated`. This is a retrospective
+estimate before rounding. A particular account may receive no whole
+warrants. Track exercise costs, stock received on exercise, later cash
+distributions, cancellations and expiry separately. Expiry of an unexercised
+warrant does not establish its value on delivery.
 
 ### `returns`
 
@@ -108,7 +137,8 @@ Expect missing values on the first observation, after long trading gaps
 and on some flagged prices or inferred splits.
 
 Check `delisting_return` on the last bar of a delisted security. Treat
-`delisting_return_estimated` as a last-close or issuer redemption estimate and
+`delisting_return_estimated` as an estimate of the last close, redemption,
+pro rata stock or delivered property and
 `delisting_return_missing` as an unknown payout. A `continuation` bridges a
 change in trading line. An `otc_` basis includes the later OTC holding
 period. Both are retrospective. Avoid counting a handover, distribution or
@@ -193,6 +223,46 @@ zero even when an individual share carries a fractional entitlement.
 An exercise price, option expiration or delayed settlement cannot establish
 the value of that entitlement.
 
+#### Allocations, successor shares and fractions
+
+Compare the exchange instructions with the issuer's acquisition table and
+any subsequent adjustments. Keep the aggregate shares issued and cash paid
+separate from an account's final allocation. Option payouts and cash for
+fractions can be included in the accounting total. Check the named agent
+in the final mailing, which can differ from the original agreement.
+`broker.stock_notice` verifies one dated stock leg, including both tickers
+and the exact published ratio. It cannot establish the fraction of a
+non-elector's position assigned to that leg.
+
+Use `holders.Allocation` for a confirmed account split. The two counts of
+outgoing shares must sum to the eligible position. Interim dividends accrue
+on the full position. Apply the holder's own cash-in-lieu provisions after
+the exchange. A broker may retain fractions for beneficial owners while the
+registered holder receives cash. For a plan requiring whole units, apply
+`holders.whole_units` at each step to the verified aggregate holding.
+
+A mandatory distribution of successor common stock can lead to another
+OTC listing and a later stock merger. For this path, supply a
+`bridge.StockBridge` to `review.validate_review`. Archive the class-specific
+UPC table, the filing confirming issuance and the filing confirming the
+merger. Check the units against the table heading. Debt and common stock
+can share a notice. Check the transfer, cancellation, new listing and
+merger as four distinct events, including any intervening distributions.
+Exclude holder elections, cash-out branches and residual rights.
+
+The security-level estimate multiplies both per-share ratios before
+rounding and values the recipient at the first qualifying traded close
+from the final FINRA effective date. It includes no separate fractional
+cash payment. Look for `Pro rata estimate` in the settlement evidence and
+`delisting_return_estimated` in the return flags. An account subject to
+rounding can receive zero even when the estimate is positive.
+
+The public exhibit reader accepts selected issuer Forms 8937 and DBS
+custody notices. Distinguish effective-date tax valuations from sale
+proceeds. For an outstanding escrow, search `institutional_holdings` by
+its exact CUSIP and check the manager's later filings and amendments.
+A zero reported value or a later omission cannot confirm extinguishment.
+
 ### Interpreting coverage
 
 After `useq check`, open the console or inspect `quality` in
@@ -206,6 +276,24 @@ A security can appear in more than one group.
 - For insider trades, distinguish filing counts from transaction counts.
   Rows without a filing or acceptance time are unavailable in dated queries.
 
+### `market_breadth`
+
+Daily breadth over regular-line common stocks and ADRs (`CS`, `ADRC`).
+Each security's price level compounds `returns.ret` across ticker changes
+so splits and dividends do not distort 50-day or 200-day moving-average
+shares or 52-week highs and lows.
+
+### `valuation_metrics`
+
+Daily point-in-time market capitalization and trailing valuation ratios
+for regular-line common stocks and ADRs (`CS`, `ADRC`). Filings enter on
+a session only when EDGAR acceptance is at or before 16:00 Eastern Time;
+after-hours filings take effect on the following session. Class share
+counts are restated to the session's share units via non-inferred
+`adj_factors.share_factor`. `issuer_market_cap` combines listed common
+classes and cover-page unlisted classes so `pe_ttm`, `pb` and `ps_ttm`
+stay consistent for multi-class issuers.
+
 ## Rates
 
 ### `treasury_rates`
@@ -213,6 +301,14 @@ A security can appear in more than one group.
 The daily Treasury par yield curve starts in 1990. Yields are annual
 percentages. The bond and equity calendars can differ. Use the latest
 observation published by the date of your query.
+
+### `macro_indicators`
+
+Daily US macro and market-risk indicators fetched from public FRED CSVs
+without an API key: CBOE VIX (`VIXCLS`), ICE BofA US High Yield OAS
+(`BAMLH0A0HYM2`), and Effective Federal Funds Rate (`DFF`). Holiday
+placeholders (`.`) are omitted. Use the latest observation published on
+or before the query date.
 
 ## Short selling
 

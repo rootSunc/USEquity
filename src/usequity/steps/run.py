@@ -36,6 +36,7 @@ from usequity.steps import sec as sec_lake
 from usequity.steps.actions import rederive as _rederive_factors
 from usequity.steps.actions import refresh as _refresh_actions
 from usequity.steps.bars import fetch_official_closes
+from usequity.steps.breadth import rederive as _rederive_breadth
 from usequity.steps.calendar import commit as _derive
 from usequity.steps.cover import refresh as _refresh_cover
 from usequity.steps.events import rederive as _rederive_events
@@ -47,11 +48,13 @@ from usequity.steps.identity import refresh as _refresh_identity
 from usequity.steps.industry import record as _record_industry
 from usequity.steps.insider import refresh as _refresh_insider
 from usequity.steps.insider import refresh_history
+from usequity.steps.macro import refresh as _refresh_macro
 from usequity.steps.rates import refresh as _refresh_rates
 from usequity.steps.returns import rederive as _rederive_returns
 from usequity.steps.shares import rederive as _rederive_shares
 from usequity.steps.short import refresh_interest as _refresh_short_interest
 from usequity.steps.short import refresh_volume as _refresh_short_volume
+from usequity.steps.valuation import rederive as _rederive_valuation
 
 
 def fetcher_for(lake: Lake) -> Fetcher | None:
@@ -75,6 +78,8 @@ _PRICE_STEPS = (
     ("security events", _rederive_events),
     ("returns", _rederive_returns),
     ("shares outstanding", _rederive_shares),
+    ("market breadth", _rederive_breadth),
+    ("valuation metrics", _rederive_valuation),
 )
 
 
@@ -281,6 +286,14 @@ def update(
         _refresh_rates(lake, fetcher, report, moment, progress)
         return None
 
+    def macro_step() -> str | None:
+        if primary(roles, "macro_indicators") is None:
+            return "no_source"
+        if not due(lake, "macro_indicators", moment):
+            return "not_due"
+        _refresh_macro(lake, fetcher, report, moment, progress)
+        return None
+
     def retention_step() -> None:
         done = retention.apply(lake, now=moment)
         if done.expired or done.files_deleted or done.orphans_deleted:
@@ -310,6 +323,7 @@ def update(
         ("short volume", short_volume_step),
         ("short interest", short_interest_step),
         ("treasury rates", rates_step),
+        ("macro indicators", macro_step),
         ("insider history", history_step),
     )
     steps = [Step(name, _reported(body, report)) for name, body in fetches]

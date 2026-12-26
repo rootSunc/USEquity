@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, ROUND_UP, Decimal
 from typing import Literal
 
 Basis = Literal["registered", "participant", "plan_holder"]
@@ -57,3 +57,46 @@ class Election:
             or not self.alternative.strip()
         ):
             raise ValueError("Unresolved holder eligibility or election")
+
+
+def whole_units(shares: int, rate: Decimal, rounding: Literal["down", "up", "nearest"]) -> int:
+    """Apply one distribution's rule to the entire eligible position before the next leg."""
+    modes = {"down": ROUND_DOWN, "up": ROUND_UP, "nearest": ROUND_HALF_UP}
+    if type(shares) is not int or shares < 1 or not rate.is_finite() or rate <= 0:
+        raise ValueError("Invalid position or distribution rate")
+    if rounding not in modes:
+        raise ValueError("Unknown fractional treatment")
+    return int((rate * shares).to_integral_value(rounding=modes[rounding]))
+
+
+@dataclass(frozen=True)
+class Allocation:
+    """Agent-confirmed numbers of old shares assigned to each leg for one holder.
+
+    Both counts are needed, including a confirmed zero. No issuer-wide
+    allocation percentage, election request or accounting total can fill them.
+    """
+
+    held: int
+    cash_shares: int | None
+    stock_shares: int | None
+
+    def proceeds(
+        self, cash_rate: Decimal, exchange_ratio: Decimal, *, interim: Decimal = Decimal(0)
+    ) -> tuple[Decimal, Decimal]:
+        """Gross USD and stock units before the agent settles fractions, never a quote."""
+        counts = (self.held, self.cash_shares, self.stock_shares)
+        if any(type(n) is not int or n < 0 for n in counts) or self.held == 0:
+            raise ValueError("Missing or invalid final allocation")
+        if self.cash_shares + self.stock_shares != self.held:
+            raise ValueError("Allocation does not exhaust holding")
+        if (
+            not all(n.is_finite() for n in (cash_rate, exchange_ratio, interim))
+            or min(cash_rate, exchange_ratio) <= 0
+            or interim < 0
+        ):
+            raise ValueError("Invalid exchange terms")
+        return (
+            cash_rate * self.cash_shares + interim * self.held,
+            exchange_ratio * self.stock_shares,
+        )

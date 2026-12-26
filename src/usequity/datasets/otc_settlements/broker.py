@@ -189,3 +189,28 @@ def escrow_payment(
     ):
         raise ValueError("Escrow liquidation or total differs from broker record")
     return EscrowPayment(opening, closing, initial, closing.usd)
+
+
+def stock_notice(
+    rows: list[BrokerNotice], symbol: str, day: date, target: str, ratio: Decimal
+) -> BrokerNotice:
+    """Confirm a stock leg at the broker. This does not identify a non-elector's allocation."""
+    matches = [r for r in rows if (r.symbol, r.day) == (symbol, day)]
+    if len(matches) != 1 or matches[0].usd is not None:
+        raise ValueError("Missing or ambiguous stock record")
+    match = re.fullmatch(
+        r"performed a stock merger\. Shareholders will receive (\d+(?:\.\d+)?) "
+        r"(?:new )?shares of ([A-Z][A-Z0-9.]*) for each (?:old )?share of "
+        r"([A-Z][A-Z0-9.]*) previously held\."
+        r"(?: Fractional shares will be (?:retained|rounded up to the nearest share)\.)?",
+        matches[0].description,
+    )
+    if (
+        not match
+        or (match[2], match[3]) != (target, symbol)
+        or not ratio.is_finite()
+        or ratio <= 0
+        or Decimal(match[1]) != ratio
+    ):
+        raise ValueError("Unconfirmed stock leg")
+    return matches[0]

@@ -8,9 +8,11 @@ from collections.abc import Iterable, Mapping
 import polars as pl
 
 from usequity.datasets.otc_settlements import broker
+from usequity.datasets.otc_settlements.bridge import StockBridge
 from usequity.datasets.otc_settlements.finra import Notice, latest, redemption
 from usequity.datasets.otc_settlements.proceeds import Decision, reconcile
 from usequity.datasets.otc_settlements.spec import SPEC
+from usequity.datasets.otc_settlements.warrants import WarrantPackage
 
 _REASONS = {
     "cash_merger": "Acquisition/Merger/Amalgamation",
@@ -24,7 +26,7 @@ def validate_review(
     frame: pl.DataFrame,
     notices: Iterable[Notice],
     *,
-    decisions: Iterable[Decision] | None = None,
+    decisions: Iterable[Decision | StockBridge | WarrantPackage] | None = None,
     documents: Mapping[str, bytes] | None = None,
 ) -> None:
     """Check links in a reviewed import. The caller must establish the economics.
@@ -61,6 +63,33 @@ def validate_review(
         ):
             raise ValueError(f"Wrong market transfer for {row['symbol']}")
         finding = findings.pop(final.reference, None)
+        if isinstance(finding, WarrantPackage):
+            finding.verify(row, refs, documents or {})
+            for doc in finding.supporting:
+                if doc.reference.startswith("Broker "):
+                    if doc.reference != f"Broker {final.symbol}" or documents is None:
+                        raise ValueError("Different broker ticker")
+                    finding.check_broker(
+                        broker.parse_tracker(documents[doc.reference]), final.symbol, doc.published
+                    )
+            continue
+        if row["outcome"] == "property_estimate" or any(
+            part.startswith("Property estimate") for part in evidence
+        ):
+            raise ValueError("Missing warrant package review")
+        if isinstance(finding, StockBridge):
+            finding.verify(row, refs, documents or {})
+            continue
+        if any(part.startswith("Pro rata estimate") for part in evidence):
+            raise ValueError("Missing stock conversion review")
+        if row["outcome"] == "stock_merger" and (
+            finding
+            or re.search(
+                r"\b(?:or|elect\w*|prorat\w*|escrow|warrants?|CVRs?)\b", final.comment, re.I
+            )
+            or any(refs[i].reverse and refs[i].forward for i in ids[1:])
+        ):
+            raise ValueError("Unresolved stock allocation")
         if not finding and (
             decisions is not None or any(part.startswith("UPC ") for part in evidence)
         ):

@@ -61,3 +61,20 @@ Version 8 adds `cash_distribution`. It includes the final proceeds of
 a non-traded right or a liquidating trust unit per original share. Include
 the initial merger cash only once. The date of the last exchange bar can
 precede the last distribution by years. This value is retrospective.
+
+## Mandatory successor shares
+
+Version 9 flags an `otc_stock_merger` based on a reviewed pro rata stock
+distribution followed by a merger as `delisting_return_estimated`.
+The ratios are per original share before holder-level rounding. Filter
+on the flag to exclude such estimates. Missing recipient prices still
+produce a missing return. The columns and basis names are unchanged.
+
+## Mandatory noncash distributions
+
+Schema 7 and return rule 10 add `otc_property_estimate`. Include this
+basis when filtering for `delisting_return_estimated`. The amount reflects
+the property distributed to the original class at emergence, before holder
+rounding. Later exercise decisions, expiration and successor distributions
+are outside this return. Resync the derived table once. The existing keys
+and daily return calculations are unchanged.

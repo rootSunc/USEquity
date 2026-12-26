@@ -36,8 +36,10 @@ GROUPS = {
         "corporate_actions",
         "adj_factors",
         "returns",
+        "market_breadth",
+        "valuation_metrics",
     ),
-    "rates": ("treasury_rates",),
+    "rates": ("treasury_rates", "macro_indicators"),
     "short selling": ("short_volume", "short_interest", "fails_to_deliver"),
     "SEC": (
         "issuers",

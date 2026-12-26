@@ -39,6 +39,7 @@ uv run --no-sync useq --root "$smoke/lake" init
 # FINRA, the Treasury and OpenFIGI need no key; a smoke sync must not ask them.
 {
     printf '\n[sources.treasury]\nenabled = false\n'
+    printf '\n[sources.fred]\nenabled = false\n'
     printf '\n[sources.finra]\nenabled = false\n'
     printf '\n[sources.openfigi]\nenabled = false\n'
 } >> "$smoke/lake/lake.toml"

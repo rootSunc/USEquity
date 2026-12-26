@@ -69,6 +69,9 @@ def test_public_memos_and_trustee_documents_use_stable_links_only():
         "https://unitcorp.com/wp-content/uploads/2021/07/FAQ.pdf",
         "https://silvergate.com/wp-content/uploads/2026/12/Information.pdf",
         "https://casedocs.omniagentsolutions.com/cmsvol2/pub_47455/abcd-ef_1272.pdf",
+        "https://phihelico.com/wp-content/uploads/2022/02/corrected-form-8937.pdf",
+        "https://s25.q4cdn.com/1234/files/doc_downloads/irw/irs-form-8937-bank.pdf",
+        "https://www.dbs.com.tw/iwov-resources/pdf/foreign-stocks/20260310EQ_TEST.pdf",
     ]
     fetcher, calls = exhibit([PDF] * len(urls))
     for url in urls:
@@ -83,3 +86,24 @@ def test_public_memos_and_trustee_documents_use_stable_links_only():
         with pytest.raises(ValueError):
             public_pdf(fetcher, url)
     assert calls == urls
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.govinfo.gov/content/pkg/FR-2018-12-28/pdf/2018-28091.pdf",
+        "https://www.otcmarkets.com/file/company/financial-report/282661/content",
+    ],
+)
+def test_public_regulatory_and_issuer_reports(url):
+    fetcher, calls = exhibit([PDF])
+    assert public_pdf(fetcher, url) == PDF
+    assert calls == [url]
+    for invalid in [
+        url + "?download=1",
+        url.replace("www.", ""),
+        url.replace("/pdf/", "/html/").replace("/company/", "/other/"),
+    ]:
+        with pytest.raises(ValueError):
+            public_pdf(fetcher, invalid)
+    assert calls == [url]

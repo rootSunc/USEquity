@@ -86,7 +86,7 @@ DERIVATIONS: dict[str, Derivation] = {
         ),
         _derivation(
             "returns",
-            8,
+            10,
             {
                 "otc_settlements",
                 "securities",
@@ -141,6 +141,28 @@ DERIVATIONS: dict[str, Derivation] = {
             {"fails_to_deliver", "security_attributes"},
             ("usequity.datasets.security_cusips.derive",),
         ),
+        _derivation(
+            "market_breadth",
+            1,
+            {"daily_bars", "returns", "securities", "security_attributes"},
+            {"daily_bars", "securities", "security_attributes"},
+            ("usequity.datasets.market_breadth.derive", "usequity.steps.breadth"),
+        ),
+        _derivation(
+            "valuation_metrics",
+            1,
+            {
+                "daily_bars",
+                "adj_factors",
+                "securities",
+                "security_attributes",
+                "shares_outstanding",
+                "fundamentals",
+                "filings",
+            },
+            {"daily_bars", "securities", "security_attributes"},
+            ("usequity.datasets.valuation_metrics.derive", "usequity.steps.valuation"),
+        ),
     )
 }
 
@@ -148,9 +170,10 @@ DERIVATIONS: dict[str, Derivation] = {
 def due(lake: Lake, dataset: str) -> bool:
     """Whether *dataset* should be derived again from what the lake holds now."""
     derivation = DERIVATIONS[dataset]
-    if dataset == "shares_outstanding" and not _has_share_source(
-        {r["dataset"] for r in lake.revisions()}
-    ):
+    held = {r["dataset"] for r in lake.revisions()}
+    if dataset == "shares_outstanding" and not _has_share_source(held):
+        return False
+    if dataset == "valuation_metrics" and not _has_valuation_source(held):
         return False
     return derived.due(
         lake,
@@ -170,6 +193,10 @@ def built(write, dataset: str) -> None:
 
 def _has_share_source(held: set[str]) -> bool:
     return bool({"cover_pages", "financial_facts"} & held)
+
+
+def _has_valuation_source(held: set[str]) -> bool:
+    return bool({"shares_outstanding", "fundamentals"} & held)
 
 
 def pending(lake: Lake, snapshot: int | None = None) -> list[str]:
@@ -198,6 +225,8 @@ def pending(lake: Lake, snapshot: int | None = None) -> list[str]:
         if not rule.needs <= held:
             continue
         if name == "shares_outstanding" and not _has_share_source(held):
+            continue
+        if name == "valuation_metrics" and not _has_valuation_source(held):
             continue
         if builds.get(name) != (rule.version, derived.digest(revisions, rule.inputs)):
             stale.add(name)
