@@ -1,16 +1,29 @@
-# Adjustment factors rule v3 and contract v2
+# Check adjusted prices
 
-The new rule pairs the cash distribution and reverse split in
-[Nasdaq ECA2026-839](https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-839)
-when the security history links RLYB to AVZO on the applicable dates.
-A cash amount of 13.90 USD per old share corresponds to 27.80 USD per
-new share. The cash leg masks the split in unadjusted closes. Both factors
-apply on November 23, 2026. No price is assigned to the contingent right.
+If your study covers the RLYB to AVZO ticker change on November 23, 2026,
+refresh corporate actions with `useq sync`. Check the first AVZO return
+and confirm that the price tables are up to date.
 
-The dataset version records the changed rule. Keys and columns stay the same.
-With the old history present, refresh corporate actions and run the price
-derivations with the same version. The incremental refresh checks notices
-even when the vendor window starts after the event. Check for one cash
-payment and one effective split, inspect the successor's first return and
-confirm that no price derivation remains due. Preserve earlier snapshots
-for research using the original information set.
+Expect one reverse split and one cash payment. The
+[Nasdaq notice](https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-839)
+quotes USD 13.90 per old share, equivalent to USD 27.80 per new share.
+The return assigns no value to the contingent right. Keep your earlier
+snapshot if you need to reproduce the original result.
+
+## Historical reverse splits
+
+For a security that changed tickers, check the split history under both
+tickers. Count each reverse split once. If an earlier migration left gaps,
+review the original split archive and the rejected rows. Restore missing
+corporate actions before refreshing adjustment factors and returns together.
+
+For RRD on October 3, 2016 and HLT on January 4, 2017, include both
+spin-offs with each consolidation. Each distribution is stated per
+post-split parent share. For CSCIF on July 7, 2026, the continuing
+shares reflect the combined effect of the 1-for-150 and 50-for-1 legs.
+The original source reports are kept for comparison.
+
+Match share actions to the class trading on the ex-date. When vendors list
+both the current and historical tickers, keep one observation per source
+and distinct set of terms. SNMP's July 2023 suspension delays the price
+comparison until trading resumed on July 31. Recompute returns after factors.

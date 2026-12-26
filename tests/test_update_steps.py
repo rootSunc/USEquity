@@ -213,3 +213,34 @@ def test_daily_factors_see_the_filings_from_the_same_run(lake, monkeypatch):
     report = update(lake, now=NOW, fetcher=massive([]), roles=roles, identity=False, actions=True)
     assert not report.failures
     assert not derivations.due(lake, "adj_factors")
+
+
+@pytest.mark.parametrize("bad", ["corporate_actions", "adj_factors"])
+def test_partial_action_or_factor_refresh_rolls_back_both_tables(lake, monkeypatch, bad):
+    from usequity.health import Report
+    from usequity.steps import actions
+
+    before = lake.snapshot()
+    original = lake.load("corporate_actions")
+    fresh = original.with_columns(
+        ex_date=pl.lit(date(2026, 11, 16)),
+        cash=pl.lit(-1.0 if bad == "corporate_actions" else 0.25),
+    ).select(list(SCHEMA))
+    factors = pl.DataFrame(
+        {
+            "ex_date": [date(2026, 11, 16)],
+            "symbol": ["AAA"],
+            "share_factor": [0.0 if bad == "adj_factors" else 1.0],
+            "price_factor": [1.0],
+            "dividend_factor": [1.0],
+            "flags": [[]],
+        },
+        schema_overrides={"flags": pl.List(pl.String)},
+    )
+    monkeypatch.setattr(actions, "refreshed_on", lambda *_: None)
+    monkeypatch.setattr(actions.corporate_actions, "fetch", lambda *args, **kwargs: fresh)
+    monkeypatch.setattr(actions, "derive_factors", lambda *_: factors)
+    with pytest.raises(ValueError, match=bad):
+        actions.refresh(lake, massive([]), Report(), MASSIVE_ONLY, lambda _: None)
+    assert lake.snapshot() == before
+    assert lake.load("corporate_actions").equals(original)

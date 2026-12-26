@@ -23,7 +23,9 @@ Massive's (or a watchlist source's) splits count. An Alpaca split, reverse split
 dividend counts only where Massive has none (``cross_check`` is
 ``alpaca_only``), and then only when the ex-date close against the previous
 close shows it, or when the ratio is under ``SPLIT_VISIBLE`` and too small to
-see in prices. The closes show a split when their move is nearer its ratio
+see in prices. For agreeing reverse splits dated differently, the earlier
+report can also establish the effective session when prices show the move.
+The closes show a split when their move is nearer its ratio
 than no change, on a log scale: a penny stock can move 40% past the ratio on
 the day, so a tolerance around the ratio flags real splits. Any other split
 of a visible ratio the closes do not show is left out and flagged too: the
@@ -61,6 +63,8 @@ another security that used the ticker earlier is never taken.
 
 from __future__ import annotations
 
+from datetime import date
+
 import polars as pl
 
 from usequity.datasets.adj_factors import infer as inferred
@@ -89,6 +93,18 @@ SPIN_OFF_PRICE_DAYS = 7
 SPLIT_VISIBLE = 1.5
 #: How many days after its ex-date a split may first show in the closes.
 SHIFT_DAYS = 10
+
+
+def _window_end() -> pl.Expr:
+    # SEC 0001362705-23-000097. Trading resumed July 31 after a suspension.
+    snmp = (pl.col("symbol") == "SNMP") & (pl.col("ex_date") == date(2023, 7, 18))
+    return (
+        pl.when(snmp)
+        .then(pl.lit(date(2023, 7, 31)))
+        .otherwise(pl.col("ex_date") + pl.duration(days=SHIFT_DAYS))
+    )
+
+
 #: How many days before an ex-date the ticker a split is reported under may have ended.
 RENAMED_DAYS = 5
 _NO_FLAG: pl.Expr = pl.lit([], dtype=pl.List(pl.String))
@@ -220,8 +236,7 @@ def _window(events: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFrame) -> 
         events.select("_part", "_entity", "ex_date")
         .join(owned, on="_entity")
         .filter(
-            (pl.col("trade_date") >= pl.col("ex_date"))
-            & (pl.col("trade_date") <= pl.col("ex_date") + pl.duration(days=SHIFT_DAYS))
+            (pl.col("trade_date") >= pl.col("ex_date")) & (pl.col("trade_date") <= _window_end())
         )
         .sort("_part", "trade_date", "symbol")
         .unique(["_part", "trade_date"], keep="first", maintain_order=True)
@@ -288,8 +303,7 @@ def needed_sessions(
     windows = (
         tickers.join(sessions, on="symbol")
         .filter(
-            (pl.col("trade_date") >= pl.col("ex_date"))
-            & (pl.col("trade_date") <= pl.col("ex_date") + pl.duration(days=SHIFT_DAYS))
+            (pl.col("trade_date") >= pl.col("ex_date")) & (pl.col("trade_date") <= _window_end())
         )
         .select("symbol", "trade_date")
     )
@@ -376,17 +390,34 @@ def _share_steps(actions: pl.DataFrame) -> pl.DataFrame:
         shares = shares.with_columns(pl.lit(None, dtype=pl.String).alias("source"))
     if "cross_check" not in shares.columns:
         shares = shares.with_columns(pl.lit(None, dtype=pl.String).alias("cross_check"))
+    shares = notices.net_reverse_splits(shares)
     m = pl.col("split_from") / pl.col("split_to")
-    from_alpaca = pl.col("source") == CHECKER
-    alone = from_alpaca & (pl.col("cross_check") == "alpaca_only")
+    from_alpaca = (pl.col("source") == CHECKER).fill_null(False)
+    reverse = pl.col("action_type") == "reverse_split"
+    agreed = reverse & (pl.col("cross_check") == "both").fill_null(False)
+    # A confirmed consolidation can coexist with a spurious forward split
+    # (HUGE to QNTM). Do not net an unconfirmed opposite report against it.
+    day = ["symbol", "ex_date"]
+    opposite = (pl.col("action_type") == "split") & (pl.col("cross_check") == "unconfirmed")
+    shares = shares.filter(~(opposite.fill_null(False) & agreed.any().over(day)))
+    alternate = agreed & ~(reverse & ~from_alpaca).any().over(day) & _visible(m)
+    alone = from_alpaca & ((pl.col("cross_check") == "alpaca_only") | alternate)
+    # Equivalent reverse ratios may be quoted using different units (17:4
+    # and 4.25:1). Preserve distinct forward distributions on the same day.
+    primary = m.filter(~from_alpaca)
     return (
-        shares.filter(~from_alpaca.fill_null(False) | alone)
-        .group_by("symbol", "ex_date")
+        shares.with_columns(alone.alias("_check"))
+        .filter(~from_alpaca | pl.col("_check"))
+        .group_by(*day, reverse.alias("_reverse"))
         .agg(
-            pl.when((~from_alpaca.fill_null(False)).any())
-            .then(m.filter(~from_alpaca.fill_null(False)).product())
+            pl.when((~from_alpaca).any())
+            .then(
+                pl.when(reverse.all()).then(primary.unique().product()).otherwise(primary.product())
+            )
             .alias("split_m"),
-            pl.when(alone.any()).then(m.filter(alone).product()).alias("alpaca_m"),
+            pl.when(pl.col("_check").any())
+            .then(m.filter(pl.col("_check")).product())
+            .alias("alpaca_m"),
         )
         .select(list(schema))
         .cast(schema)  # type: ignore[arg-type]
@@ -509,6 +540,29 @@ def _place(
         .otherwise(_NO_FLAG)
         .alias("flags"),
     ).filter(seen | redated | trusted)
+    # The same consolidation can land here under the old and new symbols,
+    # or twice when an earlier report shifts to the actual trading session.
+    # Resolve first, then count it once, including in the cash dividend basis.
+    reverse = placed.filter(pl.col("share_m") > 1)
+    if reverse.height:
+        reverse = (
+            reverse.with_columns(
+                (pl.col("ex_date") != pl.col("_at")).alias("_shifted"),
+                (pl.col("symbol") != pl.col("_as")).alias("_renamed"),
+            )
+            .sort("_alone", "_shifted", "_renamed", "ex_date", "symbol")
+            .unique(["_entity", "_at", "share_m"], keep="first")
+            .select(placed.columns)
+        )
+        # A recently retired ticker can already trade for another owner.
+        # Without a bar for the intended owner, never publish on the new one.
+        unpriced = reverse.filter(pl.col("_f_date").is_null())
+        if unpriced.height:
+            wrong_owner = attach(
+                unpriced.select("_part", "symbol", "ex_date", "_entity"), history, "ex_date"
+            ).filter(_OWNER != pl.col("_entity"))
+            reverse = reverse.join(wrong_owner.select("_part"), on="_part", how="anti")
+        placed = pl.concat([placed.filter(pl.col("share_m") <= 1), reverse])
     rows = (
         placed.group_by(pl.col("_as").alias("symbol"), pl.col("_at").alias("ex_date"))
         .agg(

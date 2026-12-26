@@ -39,7 +39,7 @@ FLAGS = {
 
 SPEC = DatasetSpec(
     name="adj_factors",
-    schema_version=2,
+    schema_version=3,
     description=(
         "One row per ex-date on which a corporate action changes the scale of earlier prices, "
         "under the ticker of that day, like CRSP's cfacpr and cfacshr but per day. "
@@ -50,7 +50,8 @@ SPEC = DatasetSpec(
         "is cash dividends, for total returns. A price is restated by the product of the rows "
         "after it, through every ticker the security had. A split counts when the closes "
         "around it move by its ratio, or when its ratio is too small to tell (under 1.5); "
-        "one the closes show only on a later session within ten days counts there and is "
+        "equivalent reverse splits for one security on the same effective session count once "
+        "even across ticker changes. A split shown only on a later session within ten days counts there and is "
         "flagged `split_redated`, and one they do not show is left out and flagged. A reverse "
         "split no source records but the closes, volume and an 8-K item 5.03 point to is "
         "counted and flagged `split_inferred`; without the 8-K it is only marked. A row is "

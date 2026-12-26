@@ -19,6 +19,7 @@ revision records how many rows were kept and where.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -31,6 +32,8 @@ from equitylake_core.repairs import REMOVED, keep_removed
 from equitylake_core.source import FetchError
 
 from usequity import sql
+from usequity.datasets.corporate_actions import source as actions
+from usequity.datasets.corporate_actions.massive import parse_splits
 from usequity.datasets.daily_bars import coverage
 from usequity.datasets.daily_bars.massive import GroupedDaily, grouped_request
 from usequity.datasets.daily_bars.source import DIVERGENCE, flags_against
@@ -40,7 +43,81 @@ from usequity.sources import alpaca, massive
 from usequity.steps.run import finish_prices
 from usequity.symbols import plain
 
-__all__ = ["REMOVED", "Repair", "daily_bars", "fundamentals", "keep_removed"]
+__all__ = [
+    "REMOVED",
+    "Repair",
+    "daily_bars",
+    "fundamentals",
+    "keep_removed",
+    "reverse_split_history",
+]
+
+
+def _archived_splits(archive: RawArchive) -> pl.DataFrame:
+    """Replay complete Massive walks in capture order, including withdrawals.
+
+    A retry can leave partial pages in the archive. A later successful query
+    replaces its entire date window, including rows omitted from that answer.
+    """
+    store = archive.store
+    records = sorted(
+        (r for _, r in store.sidecars("splits", massive.NAME) if r["response_status"] == 200),
+        key=lambda r: r["captured_at"],
+    )
+    current = None
+    walk = None
+    pages: list[pl.DataFrame] = []
+    for record in records:
+        key, _, page = record["request_key"].partition("#")
+        if not page:
+            walk, pages = key, []
+        elif walk != key or int(page) != len(pages) + 1:
+            walk = None
+            continue
+        body = store.read(record)
+        pages.append(parse_splits(body))
+        if json.loads(body).get("next_url"):
+            continue
+        walk = None
+        since = key.removeprefix("splits/")
+        if since == "all":
+            current = pl.concat(pages)
+        elif current is not None:
+            kept = current.filter(pl.col("ex_date") < date.fromisoformat(since))
+            current = pl.concat([kept, *pages])
+    if current is None or current.is_empty():
+        raise ValueError("no complete Massive split history in the raw archive")
+    if current["action_id"].null_count():
+        raise ValueError("an archived Massive split has no action id")
+    return current.unique("action_id", keep="last", maintain_order=True)
+
+
+def reverse_split_history(lake: Lake, *, before: date) -> pl.DataFrame:
+    """Propose a lossless backfill of Massive reverse splits strictly before a cutoff.
+
+    Read only. Inspect the proposal and rebuild factors and returns from it
+    before publishing. The normal two-week refresh cannot repair older gaps.
+    """
+    page = _archived_splits(RawArchive(lake.root))
+    snapshot = lake.snapshot()
+    history = Lake.load(lake, "security_attributes", snapshot=snapshot)
+    stored = Lake.load(lake, "corporate_actions", snapshot=snapshot)
+    reverse = pl.col("action_type") == "reverse_split"
+    target = reverse & (pl.col("source") == massive.NAME) & (pl.col("ex_date") < before)
+    fresh = actions.number(actions.tickers_on(history, actions._splits(page).filter(target)))
+    existing = stored.filter(target)
+    terms = ["symbol", "ex_date", "split_from", "split_to"]
+    if existing.join(fresh, on=terms, how="anti").height:
+        raise ValueError("archived reverse splits disagree with stored history")
+    missing = fresh.join(existing, on=terms, how="anti")
+    if missing.is_empty():
+        return stored
+    family = stored.filter(pl.col("action_type").is_in(actions.SHARE_ACTIONS))
+    paired = actions.number(pl.concat([family, missing.select(family.columns)]).drop("seq"))
+    restored = pl.concat([stored.filter(~reverse), paired.filter(reverse).select(stored.columns)])
+    if restored.height != stored.height + missing.height:
+        raise ValueError("unexpected loss while reconciling historical reverse splits")
+    return restored.sort("ex_date", "symbol", "action_type", "seq")
 
 
 @dataclass

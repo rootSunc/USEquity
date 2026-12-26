@@ -28,7 +28,8 @@ def rederive(lake: Lake, report: Report) -> None:
         history = Lake.load(lake, "security_attributes")
         factors = derive_factors(lake, actions, history)
         with lake.write("adjustment-factors") as write:
-            write.replace("adj_factors", factors)
+            if write.replace("adj_factors", factors) != factors.height:
+                raise ValueError("adj_factors: factors were rejected")
             derivations.built(write, "adj_factors")
             commit = write.commit(message="adj_factors")
     if commit is not None:
@@ -90,11 +91,14 @@ def refresh(
         # Older lakes can be missing a notice outside the rolling vendor window.
         if since is not None and since > notices.EX_DATE:
             actions = notices.supplement(actions, history)
+        actions = reconcile(lake, actions, history)
         factors = derive_factors(lake, actions, history)
         with lake.write(f"actions-{date.today():%Y%m%d}") as write:
-            write.replace("corporate_actions", actions)
+            if write.replace("corporate_actions", actions) != actions.height:
+                raise ValueError("corporate_actions: refreshed actions were rejected")
             write.empty("corporate_actions", [refreshed_label(date.today())])
-            write.replace("adj_factors", factors)
+            if write.replace("adj_factors", factors) != factors.height:
+                raise ValueError("adj_factors: factors were rejected")
             derivations.built(write, "adj_factors")
             commit = write.commit(message="corporate actions")
     if commit is not None:
@@ -131,3 +135,47 @@ def _has_alpaca_actions(stored: pl.DataFrame) -> bool:
         ).height
         > 0
     )
+
+
+def reconcile(lake: Lake, actions: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
+    """Reconcile the complete set, including corrections outside the vendor window."""
+    from equitylake_core.raw import RawArchive
+
+    from usequity.datasets.corporate_actions import settlements
+    from usequity.datasets.corporate_actions.source import number
+
+    family = pl.col("action_type").is_in(["split", "reverse_split", "stock_dividend"])
+    before = actions.filter(family)
+    after = notices.share_owners(before, history)
+    if not before.equals(after):
+        # A vendor may have published one event under both the former
+        # and current ticker. Collapse only identical terms from that source.
+        terms = [c for c in after.columns if c not in {"seq", "cross_check"}]
+        unique = after.unique(subset=terms, maintain_order=True)
+        after = number(unique.drop("seq"))
+        if after.height != unique.height:
+            raise ValueError("Reassigning share events would lose records")
+        actions = pl.concat([actions.filter(~family), after.select(actions.columns)]).sort(
+            "ex_date", "symbol", "action_type", "seq"
+        )
+    actions = settlements.supplement(actions, history)
+    if (
+        not lake.revisions("fails_to_deliver")
+        or not actions.filter(
+            pl.col("action_type") == "stock_merger", pl.col("new_symbol").is_null()
+        ).height
+    ):
+        return actions
+    store = RawArchive(lake.root).store
+    reports = settlements.merger_ids(
+        store.read(m) for _, m in store.sidecars("actions", "alpaca") if m["response_status"] == 200
+    )
+    if reports.is_empty():
+        return actions
+    fails = Lake.load(
+        lake,
+        "fails_to_deliver",
+        columns=["settlement_date", "symbol", "cusip"],
+        where=pl.col("cusip").is_in(reports["cusip"].implode()),
+    )
+    return settlements.recipients(actions, history, reports, fails)

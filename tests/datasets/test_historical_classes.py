@@ -88,3 +88,45 @@ def test_when_issued_requires_a_continuous_regular_line_through_the_handover(ove
     _, result = history.reconcile(security(), spans, first={"ABC": A}, observed=obs, listings={})
     assert result["start_date"][0] == (date(2024, 1, 2) if overlap else C)
     assert result["line"][1] == ("when_issued" if overlap else "regular")
+
+
+def test_partnerre_and_prenetics_do_not_share_a_predecessor_or_a_cash_payment():
+    from usequity.datasets.corporate_actions import settlements
+    from usequity.datasets.corporate_actions.source import SCHEMA
+
+    pre = security().with_columns(
+        symbol=pl.lit("PRE"),
+        cik=pl.lit("0001876431"),
+        security_id=pl.lit("BBG0131XQ4L8"),
+        share_class_figi=pl.lit("BBG0131XQ4L8"),
+    )
+    spans = pl.DataFrame(
+        [interval(symbol="PRE", security_id="BBG0131XQ4L8")], schema=ATTRIBUTES_SCHEMA
+    )
+    boundary = date(2022, 5, 18)
+    evidence = pl.DataFrame(
+        [("PRE", A, date(2016, 3, 17), boundary), ("PRE", boundary, D, None)],
+        schema=["symbol", "first", "last", "following"],
+        orient="row",
+    )
+    listing = dict(cik="0000911421", name="PartnerRe Ltd", primary_exchange="XNYS")
+    _, repaired = history.reconcile(
+        pre,
+        spans,
+        first={"PRE": A},
+        observed=evidence,
+        listings={"PRE": [(date(2016, 1, 20), listing)]},
+    )
+    assert repaired["start_date"].to_list() == [A, boundary]
+    assert repaired["security_id"].n_unique() == 2
+    blank = pl.DataFrame(schema=SCHEMA)
+    assert settlements.supplement(blank, spans).is_empty()
+    assert settlements.supplement(blank, repaired).select(
+        "ex_date", "action_type", "cash"
+    ).rows() == [(date(2016, 3, 18), "cash_merger", 140.5)]
+    div = pl.DataFrame(
+        [dict(symbol="PRE", action_type="cash_dividend", cash=3.0, ex_date=date(2016, 3, 18))],
+        schema=SCHEMA,
+    )
+    with pytest.raises(ValueError, match="dividend"):
+        settlements.supplement(div, repaired)

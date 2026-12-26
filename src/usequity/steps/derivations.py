@@ -60,7 +60,7 @@ DERIVATIONS: dict[str, Derivation] = {
     for d in (
         _derivation(
             "adj_factors",
-            3,
+            6,
             {
                 "corporate_actions",
                 "daily_bars",

@@ -10,7 +10,7 @@
         "share_factor": "DOUBLE",
         "symbol": "VARCHAR"
       },
-      "contract_fingerprint": "5a728ee5b86199e5b1f41c2b4f32554c7252d6c434d3a5a01822b0156cebdc5c",
+      "contract_fingerprint": "c465b450cf91850a0162d4d411a0710b5887b91cf5a460cb567f95be6c005449",
       "fact": [],
       "interval": null,
       "key": [
@@ -23,7 +23,7 @@
       ],
       "partition": "none",
       "prices": [],
-      "rule_version": 3,
+      "rule_version": 6,
       "rules": [
         {
           "name": "price_factor_positive",
@@ -42,7 +42,7 @@
           "ok": "list_has_all(['dividend_exceeds_price', 'missing_prior_close', 'missing_spin_off_price', 'split_inferred', 'split_not_in_prices', 'split_redated', 'suspected_unrecorded_split']::VARCHAR[], flags)"
         }
       ],
-      "schema_version": 2,
+      "schema_version": 3,
       "sort": [
         "ex_date",
         "symbol"

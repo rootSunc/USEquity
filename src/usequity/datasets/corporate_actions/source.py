@@ -105,11 +105,12 @@ def tickers_on(history: pl.DataFrame, events: pl.DataFrame) -> pl.DataFrame:
         .unique("_row", keep="first", maintain_order=True)
         .select("_row", "at_time")
     )
-    return (
+    mapped = (
         indexed.join(found, on="_row", how="left")
         .with_columns(pl.coalesce("at_time", "vendor_symbol").alias("symbol"))
         .drop("_row", "at_time")
     )
+    return notices.share_owners(mapped, history)
 
 
 def dividends_on(

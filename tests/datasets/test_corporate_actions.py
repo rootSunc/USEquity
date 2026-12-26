@@ -587,3 +587,181 @@ def test_a_split_the_prices_do_not_show_stays_out_of_the_returns():
     )
     found = chain(bars, factors, history)
     assert found["ret"].to_list()[1] == pytest.approx(47.59 / 47.14 - 1)
+
+
+def test_reverse_reports_across_a_rename_are_one_price_and_share_step():
+    day = date(2024, 5, 1)
+    events = number(
+        _shares(
+            [
+                (day, "NEW", "reverse_split", 100.0, 1.0, "massive"),
+                (day, "OLD", "reverse_split", 100.0, 1.0, "alpaca"),
+            ]
+        )
+    )
+    history = pl.DataFrame(
+        {
+            "symbol": ["OLD", "NEW"],
+            "security_id": ["S", "S"],
+            "start_date": [None, day],
+            "end_date": [date(2024, 4, 30), None],
+        }
+    )
+    bars = _split_prices("NEW", 0.5, 48.0).with_columns(symbol=pl.Series(["OLD", "NEW"]))
+    factors = derive(events, bars, history)
+    assert factors.select("symbol", "ex_date", "share_factor", "price_factor").rows() == [
+        ("NEW", day, 100.0, 100.0)
+    ]
+    assert chain(bars, factors, history).sort("trade_date")["retx"][1] == pytest.approx(-0.04)
+
+
+def test_matching_reverse_ratios_on_nearby_dates_follow_the_observed_session_once():
+    day, later = date(2024, 5, 1), date(2024, 5, 3)
+    events = number(
+        _shares(
+            [
+                (day, "EARLY", "reverse_split", 32.0, 1.0, "alpaca"),
+                (later, "EARLY", "reverse_split", 32.0, 1.0, "massive"),
+                (day, "LATE", "reverse_split", 10.0, 1.0, "massive"),
+                (later, "LATE", "reverse_split", 10.0, 1.0, "massive"),
+                (later, "LATE", "reverse_split", 10.0, 1.0, "alpaca"),
+            ]
+        )
+    )
+    bars = pl.DataFrame(
+        {
+            "symbol": ["EARLY"] * 3 + ["LATE"] * 3,
+            "trade_date": [date(2024, 4, 30), day, later] * 2,
+            "close": [0.735, 22.92, 23.534, 1.0, 1.0, 10.1],
+        }
+    )
+    counted = derive(events, bars).filter(pl.col("share_factor") != 1)
+    assert counted.select("symbol", "ex_date", "share_factor").sort("symbol").rows() == [
+        ("EARLY", day, 32.0),
+        ("LATE", later, 10.0),
+    ]
+
+
+def test_reverse_ratios_in_different_units_and_conflicting_legs_do_not_multiply():
+    day = date(2024, 5, 1)
+    events = number(
+        _shares(
+            [
+                (day, "SPEX", "reverse_split", 17.0, 4.0, "massive"),
+                (day, "SPEX", "reverse_split", 4.25, 1.0, "massive"),
+                (day, "QNTM", "reverse_split", 65.0, 1.0, "massive"),
+                (day, "QNTM", "reverse_split", 65.0, 1.0, "alpaca"),
+                (day, "QNTM", "split", 1.0, 20.0, "massive"),
+                (date(2020, 5, 29), "AYRO", "reverse_split", 10.0, 1.0, "massive"),
+                (date(2020, 5, 29), "AYRO", "reverse_split", 5.0, 1.0, "massive"),
+            ]
+        )
+    )
+    bars = pl.concat(
+        [
+            _split_prices("SPEX", 1.0, 3.65),
+            _split_prices("QNTM", 1.0, 47.4),
+            _split_prices("AYRO", 0.778, 3.05).with_columns(
+                trade_date=pl.Series([date(2020, 5, 28), date(2020, 5, 29)])
+            ),
+        ]
+    )
+    assert derive(events, bars).select("symbol", "share_factor").sort("symbol").rows() == [
+        ("AYRO", 5.0),
+        ("QNTM", 65.0),
+        ("SPEX", 4.25),
+    ]
+
+
+def test_unpriced_reverse_split_cannot_leak_to_the_new_owner_of_a_ticker():
+    day = date(2024, 5, 1)
+    history = pl.DataFrame(
+        {
+            "symbol": ["OLD", "OLD", "NEW"],
+            "security_id": ["A", "B", "A"],
+            "start_date": [None, day, day],
+            "end_date": [date(2024, 4, 30), None, None],
+        }
+    )
+    actions = number(_shares([(day, "OLD", "reverse_split", 200.0, 1.0, "massive")]))
+    assert derive(actions, _split_prices("OLD", 1.0, 1.0), history).is_empty()
+
+
+def test_archive_replay_keeps_full_pages_drops_withdrawals_and_is_idempotent(lake):
+    from datetime import UTC, datetime
+
+    from equitylake_core.raw import RawArchive
+
+    from usequity.repair import reverse_split_history
+
+    day = date(2019, 2, 6)
+    archive = RawArchive(lake.root)
+
+    def capture(i, key, rows, more=False, status=200):
+        body = {
+            "results": [
+                {
+                    "id": name,
+                    "ticker": name,
+                    "execution_date": d,
+                    "split_from": 10.0,
+                    "split_to": 1.0,
+                }
+                for name, d in rows
+            ]
+        }
+        if more:
+            body["next_url"] = "https://example.org/next"
+        archive.put(
+            "massive",
+            "splits/" + key,
+            "https://example.org/splits",
+            {},
+            status,
+            json.dumps(body).encode(),
+            fetched_at=datetime(2026, 1, 1, 0, i, tzinfo=UTC),
+        )
+
+    capture(1, "all", [("INTERRUPTED", "2019-02-06")], True)
+    capture(2, "all#2", [], status=429)
+    capture(3, "all#3", [("PARTIAL", "2019-02-06")])
+    before = date(2025, 1, 1)
+    with pytest.raises(ValueError, match="no complete"):
+        reverse_split_history(lake, before=before)
+    capture(4, "all", [("PULM", "2019-02-06"), ("ELV", "2019-02-06")], True)
+    capture(5, "all#2", [("WITHDRAWN", "2024-12-01"), ("FUTURE", "2025-01-01")])
+    capture(6, "2024-12-01", [("FUTURE", "2025-01-01")])
+    capture(7, "all", [("TRUNCATED", "2019-02-06")], True)
+    stored = number(
+        _shares(
+            [
+                (day, "PULM", "reverse_split", 10.0, 1.0, "alpaca"),
+                (before, "LATE", "reverse_split", 5.0, 1.0, "massive"),
+                (day, "OTHER", "split", 1.0, 2.0, "massive"),
+            ]
+        )
+    )
+    with lake.write() as write:
+        assert write.replace("corporate_actions", stored) == 3
+        write.commit()
+    snap = lake.snapshot()
+    proposed = reverse_split_history(lake, before=before)
+    assert lake.snapshot() == snap
+    assert sorted(proposed["symbol"]) == ["ANTM", "LATE", "OTHER", "PULM", "PULM"]
+    assert proposed.filter(pl.col("symbol") == "PULM")["cross_check"].to_list() == ["both", "both"]
+    bars = pl.DataFrame(
+        {"symbol": ["PULM", "PULM"], "trade_date": [date(2019, 2, 5), day], "close": [0.1431, 1.48]}
+    )
+    factors = derive(proposed, bars, HISTORY)
+    assert factors["share_factor"].to_list() == [10.0]
+    assert chain(bars, factors, HISTORY).sort("trade_date")["retx"][1] == pytest.approx(
+        1.48 / 1.431 - 1
+    )
+    with lake.write() as write:
+        write.replace("corporate_actions", proposed)
+        write.commit()
+    assert (
+        reverse_split_history(lake, before=before)
+        .sort("symbol", "seq")
+        .equals(proposed.sort("symbol", "seq"))
+    )

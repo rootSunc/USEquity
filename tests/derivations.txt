@@ -1,4 +1,4 @@
-adj_factors v3 f61e5d730cb34af0
+adj_factors v6 5a536eb9f7e76ba3
 earnings_announcements v1 9bd0631c5a9bd87f
 filing_events v1 9252a019e3d2815a
 returns v3 df12c53e7b358733
