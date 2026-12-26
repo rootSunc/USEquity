@@ -20,7 +20,7 @@ def credentials(tmp_path, monkeypatch):
 
 def test_no_credentials_means_only_the_sources_that_need_none(tmp_path):
     found = access.policies(tmp_path)
-    assert sorted(found) == ["finra", "openfigi", "treasury"]
+    assert sorted(found) == ["finra", "fred", "openfigi", "treasury"]
     assert found["openfigi"].min_interval == 2.5
     assert "X-OPENFIGI-APIKEY" not in found["openfigi"].headers
 
@@ -33,7 +33,7 @@ def test_an_openfigi_key_makes_it_faster(tmp_path, monkeypatch):
 
 def test_a_source_with_credentials_is_used(tmp_path, credentials):
     found = access.policies(tmp_path)
-    assert sorted(found) == ["alpaca", "finra", "massive", "openfigi", "treasury"]
+    assert sorted(found) == ["alpaca", "finra", "fred", "massive", "openfigi", "treasury"]
     assert found["alpaca"].headers == {"APCA-API-KEY-ID": "k", "APCA-API-SECRET-KEY": "s"}
     assert found["massive"].headers == {"Authorization": "Bearer m"}
 
@@ -51,7 +51,7 @@ def test_half_a_credential_is_none(tmp_path, monkeypatch):
 
 def test_the_lake_can_turn_a_source_off(tmp_path, credentials):
     (tmp_path / config.LAKE_FILE).write_text("[sources.massive]\nenabled = false\n")
-    assert sorted(access.policies(tmp_path)) == ["alpaca", "finra", "openfigi", "treasury"]
+    assert sorted(access.policies(tmp_path)) == ["alpaca", "finra", "fred", "openfigi", "treasury"]
     (state,) = [s for s in access.source_states(tmp_path) if s.name == "massive"]
     assert state.reason == "turned off in lake.toml"
 
