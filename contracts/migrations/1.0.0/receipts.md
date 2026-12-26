@@ -27,3 +27,8 @@ Use timestamps with a UTC offset. Keep `sort=True` for consistent ordering.
 
 A saved study cannot replay a Polars `where` expression. Save the unfiltered
 read and keep the filtering code with the study.
+
+Reader version 4 adds the optional `otc_settlements_as_of` macro and changes
+the SQL fingerprint. Its availability filter uses the publication date of
+the supporting evidence. The returns table still attributes the retrospective
+outcome to the last exchange bar.

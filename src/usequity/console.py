@@ -32,6 +32,7 @@ GROUPS = {
     "prices and actions": (
         "daily_bars",
         "official_closes",
+        "otc_settlements",
         "corporate_actions",
         "adj_factors",
         "returns",

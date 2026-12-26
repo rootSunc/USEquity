@@ -311,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--expect-tag",
         default=None,
-        help="Optional Git release tag (e.g. v0.2.0) that must match pyproject.toml.",
+        help="Optional Git release tag (e.g. v1.0.0) that must match pyproject.toml.",
     )
     args = parser.parse_args(argv)
 

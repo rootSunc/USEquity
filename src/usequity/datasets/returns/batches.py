@@ -13,7 +13,12 @@ BATCH_ROWS = 650_000
 
 
 def groups(
-    history: pl.DataFrame, actions: pl.DataFrame, sizes: dict[str, int], limit: int
+    history: pl.DataFrame,
+    actions: pl.DataFrame,
+    sizes: dict[str, int],
+    limit: int,
+    *,
+    otc: pl.DataFrame | None = None,
 ) -> list[list[str]]:
     """Connected components of tickers, including reused symbols and stock deals."""
     edges = defaultdict(set)
@@ -28,6 +33,12 @@ def groups(
         .iter_rows()
     ):
         if other:
+            edges[symbol].add(other)
+            edges[other].add(symbol)
+    if otc is not None:
+        for symbol, other in (
+            otc.filter(outcome="stock_merger").select("symbol", "new_symbol").iter_rows()
+        ):
             edges[symbol].add(other)
             edges[other].add(symbol)
     for r in RECEIPTS:
@@ -61,15 +72,24 @@ def groups(
 
 
 def compute(
-    bars, factors, history, events, actions, filings, types, *, limit=BATCH_ROWS
+    bars,
+    factors,
+    history,
+    events,
+    actions,
+    filings,
+    types,
+    *,
+    otc: pl.DataFrame | None = None,
+    limit=BATCH_ROWS,
 ) -> pl.DataFrame:
     """Derive each complete chain once, releasing joins before the next group."""
     from usequity.datasets.returns.derive import derive
 
     if bars.height <= limit:
-        return derive(bars, factors, history, events, actions, filings, types)
+        return derive(bars, factors, history, events, actions, filings, types, otc=otc)
     sizes = dict(bars.group_by("symbol").len().iter_rows())
-    blocks = groups(history, actions, sizes, limit)
+    blocks = groups(history, actions, sizes, limit, otc=otc)
     lookup = {symbol: i for i, group in enumerate(blocks) for symbol in group}
     numbered = bars.with_columns(
         _batch=pl.col("symbol").replace_strict(lookup, return_dtype=pl.Int32)
@@ -90,6 +110,7 @@ def compute(
             actions.filter(held),
             filings,
             types.filter(own),
+            otc=otc.filter(own) if otc is not None else None,
         )
         if part.height != frame.height:
             raise ValueError("returns: expected one row per bar")

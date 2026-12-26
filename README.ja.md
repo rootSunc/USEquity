@@ -160,7 +160,7 @@ print(facts.head())
 
 リターン計算前に `security_id` の欠損を確認してください。`returns.flags` の `delisting_return_estimated` は最終終値による推定値、`delisting_return_missing` は受取額が不明な欠損値を示します。
 
-[算出方法と制約](docs/methodology.md) · [テーブルと列](contracts/v0.2.0.json) · [Python と SQL](docs/en/query/guide.md)
+[算出方法と制約](docs/methodology.md) · [テーブルと列](contracts/v1.0.0.json) · [Python と SQL](docs/en/query/guide.md)
 
 ## 関連資料
 

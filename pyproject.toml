@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "usequity"
-version = "0.2.0"
+version = "1.0.0"
 description = "Open, self-hosted US equity data lake for personal research: the US market package of EquityLake Core"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,7 +21,6 @@ keywords = [
     "financial-data",
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
     "Intended Audience :: Financial and Insurance Industry",
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: Apache Software License",
@@ -35,7 +34,7 @@ classifiers = [
 dependencies = [
     "click>=8.1",
     "duckdb>=2.0",
-    # Pinned exactly while both are 0.x: an engine release may change its API.
+    # Pin the Core API used by this release.
     "equitylake-core[serve]==0.3.4",
     # The market adds routes to the Core console and starts its ASGI server.
     "fastapi>=0.110",
@@ -85,12 +84,12 @@ exclude = ["**/[pP][rR][iI][vV][aA][tT][eE]/**"]
 [tool.hatch.build.targets.sdist]
 include = [
     "/src/usequity/**/*.py",
-    "/contracts/migrations/0.2.0/adj_factors.md",
-    "/contracts/migrations/0.2.0/fundamentals.md",
-    "/contracts/migrations/0.2.0/receipts.md",
-    "/contracts/migrations/0.2.0/returns.md",
+    "/contracts/migrations/1.0.0/adj_factors.md",
+    "/contracts/migrations/1.0.0/fundamentals.md",
+    "/contracts/migrations/1.0.0/receipts.md",
+    "/contracts/migrations/1.0.0/returns.md",
     "/contracts/migrations/README.md",
-    "/contracts/v0.2.0.json",
+    "/contracts/v1.0.0.json",
     "/src/usequity/console_assets/guides.json",
     "/src/usequity/console_assets/ops.css",
     "/src/usequity/console_assets/ops.js",
@@ -165,8 +164,11 @@ include = [
     "/tests/fixtures/alpaca/name_changes_page.json",
     "/tests/fixtures/alpaca/trades_page.json",
     "/tests/fixtures/alpaca/trades_page_2.json",
-    "/tests/fixtures/contract-128bf23.json",
+    "/tests/fixtures/broker/corporate-actions.html",
+    "/tests/fixtures/contract-baseline.json",
     "/tests/fixtures/finra/CNMSshvol20261217.txt",
+    "/tests/fixtures/finra/otc-archive.psv",
+    "/tests/fixtures/finra/otc-daily-list.json",
     "/tests/fixtures/finra/short_interest.json",
     "/tests/fixtures/massive/dividends_page.json",
     "/tests/fixtures/massive/grouped_day.json",
@@ -196,12 +198,12 @@ include = [
 [tool.hatch.build.targets.wheel]
 include = [
     "/src/usequity/**/*.py",
-    "/contracts/migrations/0.2.0/adj_factors.md",
-    "/contracts/migrations/0.2.0/fundamentals.md",
-    "/contracts/migrations/0.2.0/receipts.md",
-    "/contracts/migrations/0.2.0/returns.md",
+    "/contracts/migrations/1.0.0/adj_factors.md",
+    "/contracts/migrations/1.0.0/fundamentals.md",
+    "/contracts/migrations/1.0.0/receipts.md",
+    "/contracts/migrations/1.0.0/returns.md",
     "/contracts/migrations/README.md",
-    "/contracts/v0.2.0.json",
+    "/contracts/v1.0.0.json",
     "/src/usequity/console_assets/guides.json",
     "/src/usequity/console_assets/ops.css",
     "/src/usequity/console_assets/ops.js",

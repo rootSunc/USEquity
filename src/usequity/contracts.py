@@ -53,7 +53,7 @@ __all__ = [
 FORMAT = "usequity-contract"
 FORMAT_VERSION = 1
 RECEIPT_VERSION = 2
-READ_VERSION = 3
+READ_VERSION = 4
 
 
 def _filename(version: str | None) -> str:

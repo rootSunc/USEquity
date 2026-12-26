@@ -1,0 +1,14 @@
+[
+  {
+    "OTCDailyListID": 42,
+    "dailyListDatetime": "2021-06-22 14:55:00.0",
+    "exDate": "2021-06-23 00:00:00.0",
+    "oldSymbolCode": "EXMPQ",
+    "newSymbolCode": null,
+    "dailyListReasonDescription": "Market Center Change Delisted from NYSE",
+    "oldSecurityDescription": "Example Ordinary Shares",
+    "commentText": "Market move from NYSE (EXMP)",
+    "cashAmountText": null,
+    "calendarDay": "2021-06-22"
+  }
+]

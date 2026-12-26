@@ -141,7 +141,7 @@ def reconcile(lake: Lake, actions: pl.DataFrame, history: pl.DataFrame) -> pl.Da
     """Reconcile the complete set, including corrections outside the vendor window."""
     from equitylake_core.raw import RawArchive
 
-    from usequity.datasets.corporate_actions import settlements
+    from usequity.datasets.corporate_actions import settlements, spinoffs
     from usequity.datasets.corporate_actions.source import number
 
     family = pl.col("action_type").is_in(["split", "reverse_split", "stock_dividend"])
@@ -158,6 +158,7 @@ def reconcile(lake: Lake, actions: pl.DataFrame, history: pl.DataFrame) -> pl.Da
         actions = pl.concat([actions.filter(~family), after.select(actions.columns)]).sort(
             "ex_date", "symbol", "action_type", "seq"
         )
+    actions = spinoffs.supplement(actions, history)
     actions = settlements.supplement(actions, history)
     if (
         not lake.revisions("fails_to_deliver")

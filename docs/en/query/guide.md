@@ -78,5 +78,5 @@ uv run useq snapshot replay ~/delisting-study
 Replay verifies all 67 rows in the sample's `returns` table, including four initial
 observations without a prior close. It checks the recorded versions, schema, row
 order and values. Keep the entire folder and the original code.
-See [receipts and replay](https://github.com/rootSunc/USEquity/blob/main/contracts/migrations/0.2.0/receipts.md)
+See [receipts and replay](https://github.com/rootSunc/USEquity/blob/main/contracts/migrations/1.0.0/receipts.md)
 for filtered reads and older versions.

@@ -52,6 +52,7 @@ entry_total|Reported number of positions
 equity_swap|Equity swap flag
 event_date|Event date
 event_type|Event classification
+evidence|References to reviewed transfer, payment and plan records
 ex_date|Ex-date
 exchange|Listing venue
 exchanges|Reported exchanges
@@ -61,7 +62,9 @@ figi|Financial Instrument Global Identifier
 figi_source|Origin of the identifier
 file_number|SEC file number
 filed|Filing date
+first_otc|Effective date of the transfer to OTC
 first_seen|First observed date
+first_symbol|First OTC ticker
 fiscal_period|Fiscal period code
 fiscal_year|Fiscal year
 fiscal_year_end|Fiscal year end
@@ -93,15 +96,19 @@ months|Maturity in months
 name|Reference name
 new_shares|Shares received per old share
 new_symbol|Successor ticker
+notice_date|Effective date on the terminal OTC notice
+notice_id|FINRA Daily List reference for the reviewed outcome
 officer|Officer flag
 officer_title|Officer title
 open|Unadjusted session open
 open_at|Session open time
 origin|Consolidated or combined facility files
+otc_symbol|OTC ticker on the terminal notice
 other|Other reporting relationship
 other_managers|Other managers on the position
 other_managers_count|Count of other managers
 other_text|Other relationship description
+outcome|Cash merger, stock merger, liquidation or confirmed absence of recovery
 owner_cik|Reporting owner's SEC identifier
 owner_name|Reporting owner
 ownership|D direct, I indirect
@@ -118,6 +125,7 @@ official_closes.price|Official or auction close
 fails_to_deliver.price|Prior close reported by the SEC
 price_factor|Multiplier for earlier prices
 primary_document|Primary filing document
+proceeds|Total cash in USD per original share, including earlier OTC distributions
 published|Conservative availability date
 put_call|Put or call designation
 quantity|Outstanding failed shares
@@ -125,6 +133,7 @@ rate|Annualized yield in percent
 rate_date|Yield curve date
 reaction_date|First session closing after the announcement
 reason|Reason for the change
+recipient_id|Security identifier of the shares delivered
 report_date|Report date
 report_type|Type of 13F report
 ret|Total return as a fraction, before terminal return

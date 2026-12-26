@@ -203,7 +203,7 @@ Before computing returns, check for null `security_id` values. In `returns.flags
 `delisting_return_missing` flag means the payout is unknown. Treat it as missing.
 
 [Methodology and known gaps](https://github.com/rootSunc/USEquity/blob/main/docs/methodology.md) ·
-[Tables and columns](https://github.com/rootSunc/USEquity/blob/main/contracts/v0.2.0.json) ·
+[Tables and columns](https://github.com/rootSunc/USEquity/blob/main/contracts/v1.0.0.json) ·
 [Python and SQL guide](https://github.com/rootSunc/USEquity/blob/main/docs/en/query/guide.md)
 
 ## Resources

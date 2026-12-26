@@ -23,7 +23,7 @@
       ],
       "partition": "none",
       "prices": [],
-      "rule_version": 6,
+      "rule_version": 7,
       "rules": [
         {
           "name": "price_factor_positive",
@@ -1084,6 +1084,66 @@
       "time": "trade_date",
       "unique": true
     },
+    "otc_settlements": {
+      "available": "published",
+      "columns": {
+        "evidence": "VARCHAR",
+        "first_otc": "DATE",
+        "first_symbol": "VARCHAR",
+        "last_trade": "DATE",
+        "new_shares": "DOUBLE",
+        "new_symbol": "VARCHAR",
+        "notice_date": "DATE",
+        "notice_id": "VARCHAR",
+        "otc_symbol": "VARCHAR",
+        "outcome": "VARCHAR",
+        "proceeds": "DOUBLE",
+        "published": "DATE",
+        "recipient_id": "VARCHAR",
+        "security_id": "VARCHAR",
+        "source": "VARCHAR",
+        "symbol": "VARCHAR"
+      },
+      "contract_fingerprint": "d049677fbd232b94ea9131500c70b6efb47775a9181ff66aab9ea130bdc634a0",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "security_id",
+        "last_trade"
+      ],
+      "order": [
+        "last_trade",
+        "security_id"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "otc_dates",
+          "ok": "(first_otc IS NOT NULL AND notice_date >= greatest(first_otc, last_trade) AND notice_date > last_trade AND published >= notice_date) IS TRUE"
+        },
+        {
+          "name": "otc_evidence",
+          "ok": "(source = 'finra' AND length(trim(symbol)) > 0 AND length(trim(first_symbol)) > 0 AND length(trim(otc_symbol)) > 0 AND length(trim(notice_id)) > 0 AND length(trim(evidence)) > 0) IS TRUE"
+        },
+        {
+          "name": "otc_proceeds",
+          "ok": "(isfinite(proceeds) AND ((outcome IN ('cash_merger', 'liquidation') AND proceeds > 0) OR (outcome = 'no_recovery' AND proceeds = 0) OR (outcome = 'stock_merger' AND proceeds >= 0))) IS TRUE"
+        },
+        {
+          "name": "otc_recipient",
+          "ok": "CASE WHEN outcome = 'stock_merger' THEN (new_shares > 0 AND isfinite(new_shares) AND length(trim(new_symbol)) > 0 AND length(trim(recipient_id)) > 0 AND recipient_id != security_id) IS TRUE ELSE new_shares IS NULL AND new_symbol IS NULL AND recipient_id IS NULL END"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "last_trade",
+        "security_id"
+      ],
+      "time": "last_trade",
+      "unique": true
+    },
     "returns": {
       "available": null,
       "columns": {
@@ -1096,7 +1156,7 @@
         "symbol": "VARCHAR",
         "trade_date": "DATE"
       },
-      "contract_fingerprint": "9d10071a02179b15edd01cd438764d1ec5fb9ccee3218abfb71fad3bbc66ff93",
+      "contract_fingerprint": "3a810ec42d2e58cc468c44b4f762dcfbfc7a63cc9a12f9e7d985262a4e766ddd",
       "fact": [],
       "interval": null,
       "key": [
@@ -1109,7 +1169,7 @@
       ],
       "partition": "month",
       "prices": [],
-      "rule_version": 6,
+      "rule_version": 8,
       "rules": [
         {
           "name": "returns_have_a_previous_close",
@@ -1121,7 +1181,7 @@
         },
         {
           "name": "basis_known",
-          "ok": "delisting_basis IS NULL OR delisting_basis IN ('cash_merger', 'stock_merger', 'worthless', 'last_close', 'continuation', 'redemption_estimate')"
+          "ok": "delisting_basis IS NULL OR delisting_basis IN ('cash_merger', 'stock_merger', 'worthless', 'last_close', 'continuation', 'redemption_estimate', 'cash_distribution', 'otc_stock_merger', 'otc_cash_merger', 'otc_liquidation', 'otc_no_recovery')"
         },
         {
           "name": "delisting_return_has_a_basis",
@@ -1136,7 +1196,7 @@
           "ok": "list_has_all(['delisting_return_estimated', 'delisting_return_missing', 'split_inferred', 'stale_prev', 'suspected_bad_print', 'suspected_reverse_merger', 'suspected_unrecorded_split']::VARCHAR[], flags)"
         }
       ],
-      "schema_version": 4,
+      "schema_version": 6,
       "sort": [
         "trade_date",
         "symbol"
@@ -1636,8 +1696,8 @@
   },
   "format": "usequity-contract",
   "format_version": 1,
-  "macro_version": "001f1c8664bee1e5a8cabcca54c93f6d7793d2c143db203985e51f1e48a9533e",
-  "package_version": "0.2.0",
+  "macro_version": "2d100a510c4498044fa671e40d172c186e5ef3612ed0a96ee2ff7d2bdeff58b3",
+  "package_version": "1.0.0",
   "reads": {
     "adjust": [
       "hfq",
@@ -1719,6 +1779,6 @@
       "liquid",
       "market_cap"
     ],
-    "version": 3
+    "version": 4
   }
 }

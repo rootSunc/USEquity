@@ -79,6 +79,18 @@ CASES: dict[tuple[str, str], tuple[str, str]] = {
         "sec/form4.xml",
         "ownership",
     ),
+    ("usequity.datasets.otc_settlements.broker", "parse_tracker"): (
+        "broker/corporate-actions.html",
+        "escrow",
+    ),
+    ("usequity.datasets.otc_settlements.finra", "parse_page"): (
+        "finra/otc-daily-list.json",
+        "records",
+    ),
+    ("usequity.datasets.otc_settlements.finra", "parse_archive"): (
+        "finra/otc-archive.psv",
+        "records",
+    ),
     ("usequity.datasets.short_volume.finra", "parse_short_volume"): (
         "finra/CNMSshvol20261217.txt",
         "short_volume",
@@ -151,6 +163,10 @@ def _call(module: str, name: str, kind: str, body: bytes):
         found = function(body)
         assert found["symbol"].to_list() == ["AAPL", "BRK.B"]
         assert found["split"].to_list() == [False, True]
+    elif kind == "escrow":
+        parent, child = function(body)
+        assert parent.symbol == "EXQ" and parent.usd is None
+        assert child.symbol == "EXQ^" and str(child.usd) == "0.15"
     elif kind == "curve":
         found = function(body)
         assert found.height == 7 and set(found["tenor"]) == {"1M", "1.5M", "3M", "30Y"}

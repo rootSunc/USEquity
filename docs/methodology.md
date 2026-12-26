@@ -68,6 +68,38 @@ Check the ex-date and security when a ticker has changed hands.
 `split_redated` marks a change in the effective date. Verify inferred
 splits marked `split_inferred` against the issuer's disclosures before use.
 
+### `otc_settlements`
+
+This optional table records reviewed outcomes for shares that continued
+over the counter. Follow FINRA Daily List moves and subsequent ticker
+changes. Check the original share class, all intervening distributions,
+split units and any rights retained by holders. A cancellation can still
+entitle holders to warrants or a trust distribution. Record zero only when
+the plan or a payment notice establishes that holders received nothing.
+
+For cash and plan reviews, pass the class decisions and the full Daily List
+history for the ticker chain to `validate_review`. Check the effective plan
+and its exhibits against the [FINRA UPC advisory](https://www.finra.org/filing-reporting/regulatory-filing-systems/uniform-practice-code-upc/advisories)
+and the paying agent's final terms. A reference identifies a document.
+The reviewer must establish what that document grants the original class.
+Leave conflicting terms, residual claims and elections without a known
+allocation unresolved. A nontransferable subscription that expired without
+exercise can be recorded separately in the decision.
+
+Use the final USD rate per share outstanding at payment. Reconcile revisions
+by distribution ID, including changes that remove an ex-date. Count each
+distribution once at the share quantity then outstanding. Carry fractional
+units through pure stock splits for the per-share return. Do not apply that
+convention to a reverse/forward transaction with holder-specific cash-outs.
+The publication date must cover the last supporting document, including a
+later confirmation of an earlier bankruptcy outcome.
+
+Use `otc_settlements_as_of` to limit the evidence by publication date.
+`proceeds` is the cash per original share. A stock merger also delivers
+`new_shares` of `recipient_id`. The Daily List effective date can precede
+a frozen final exchange bar. ORF volume and the previous close in a fails
+file can help model a hypothetical sale. Neither establishes terminal proceeds.
+
 ### `returns`
 
 `ret` includes cash dividends and spin-offs. `retx` excludes distributions.
@@ -76,9 +108,90 @@ Expect missing values on the first observation, after long trading gaps
 and on some flagged prices or inferred splits.
 
 Check `delisting_return` on the last bar of a delisted security. Treat
-`delisting_return_estimated` as a last-close estimate and
-`delisting_return_missing` as an unknown payout. See the
+`delisting_return_estimated` as a last-close or issuer redemption estimate and
+`delisting_return_missing` as an unknown payout. A `continuation` bridges a
+change in trading line. An `otc_` basis includes the later OTC holding
+period. Both are retrospective. Avoid counting a handover, distribution or
+simulated sale twice. See the
 [delisting example](https://github.com/rootSunc/USEquity/blob/main/examples/README.md).
+
+### Checking a distribution after an OTC transfer
+
+Start with the security ID and last exchange bar. In
+`usequity.datasets.otc_settlements`, `finra.follow_notices(fetcher, moves)`
+takes verified market transfers and queries both sides of each reachable
+ticker change. `finra.holding_path` traces a holding through dated actions
+and stops at a new listing or terminal event. Check interim payments
+separately. A cancellation can replace an announcement under a new list ID.
+The distribution master ID links those revisions.
+
+For manual review, `documents.public_pdf(documents.exhibit_fetcher(), url)`
+reads supported public exhibits, including Canadian monitor filings and
+publicly shared court PDFs. Access varies by case. Save the original, its
+permanent link and the page that identifies the old common class. Record a
+manual reading separately if only the public page can be inspected.
+`broker.tracker()` returns the US public tracker page and its dated notices.
+`broker.cash_notice` checks a reviewed USD rate at the precision displayed by
+the broker. A pending action, stock election or write-off has no cash rate.
+Never apply a quoted foreign-currency amount as USD.
+
+For a new class review, bind two distinct citations to a `ClassProof`.
+Record the governing terms, evidence of completion, beneficiary, effective
+date and any remaining rights. Document the assumptions for an ordinary
+public holder, including record dates and exclusions. A residual claim,
+partial distribution, unresolved election or shareholder threshold keeps
+the payout open. A court order can extinguish old shares well after an
+asset sale. Check the monitor's closing certificate before recording zero.
+
+Use the proof digest as the decision document and include it and both
+references in the ledger evidence. Pass the decisions and archived documents
+to `validate_review`. For a broker confirmation, retain the dated record
+and the original page under `broker.URL` for replay. Keep the final FINRA
+notice in its own column. Publication cannot precede the evidence used.
+Returns include distributions per original share, with split adjustments
+and no reinvestment. These retrospective values cannot establish what a
+holder knew or could trade on the last exchange date.
+
+#### Conditional rights and later payments
+
+For a plan offering a voluntary alternative, review the position of a
+continuing ordinary public shareholder who makes no affirmative election.
+In `holders.Election`, identify the action and what a successful participant
+receives. A default is admissible only when independent of account size and
+registration, with no transferable choice and no remaining claim for that
+holder. Include `Holder non-electing` in the evidence and the election in
+`ClassProof`. A fixed cash default needs a separate broker confirmation.
+An explicit zero here applies only to the non-electing branch. Exclude these
+rows when studying participants in a settlement or a different election.
+The marker is available in `otc_settlements.evidence` by security and last
+trade date.
+
+Do not infer a waiver from missing tax forms or assume that a holder opted
+out of a release. Aggregate merger percentages do not give the allocation
+to a non-electing account. For a quantity-dependent cash-out, use
+`holders.CashOut` only with the verified registered, participant or plan
+holder count. For example, a fewer-than-250 rule has a last eligible count
+of 249. The larger position follows a different branch. Keep these
+scenarios out of the security-level ledger.
+
+Use `broker.escrow_payment` to verify a single USD payment on each leg of
+a cash merger with a one-for-one escrow. The original paragraph must name
+the separate escrow code, including its trailing caret. The later paragraph
+must liquidate that same code. Verify the units, sale of all residual rights
+and absence of other payments separately. Use `cash_with_escrow`, with the
+two dated broker records stored together as the confirmation. The evidence
+date must cover the last payment. A partial credit, a write-off, or a CVR
+expiry alone leaves the total unresolved.
+
+The public exhibit reader also accepts numbered
+[OCC memos](https://infomemo.theocc.com/infomemos?number=47948), Omni Agent
+Solutions case PDFs, and selected issuer and trustee attachments including
+the [GWG trust agreement](https://gwgholdingstrust.com/wp-content/uploads/2023/08/GWG-Wind-Down-Trust-Agreement.pdf).
+Check for superseding notices. Use statements about the underlying common
+share. A rounded option deliverable for a contract on 100 shares can be
+zero even when an individual share carries a fractional entitlement.
+An exercise price, option expiration or delayed settlement cannot establish
+the value of that entitlement.
 
 ### Interpreting coverage
 
@@ -185,3 +298,19 @@ reads, holdings become available at the end of the filing day.
 A new lake can take several syncs to fill this history. Run `useq check`
 to see the latest filing date and the share of reported value linked to
 a security.
+
+### Deferred cash from an exchange exit
+
+`cash_distribution` measures the proceeds of a settled non-traded right
+per original share for a continuing eligible public holder. The original
+class and last exchange date must match. A known cash merger with a CVR
+must also match the dated right identifier, ratio and initial cash.
+The combined amount replaces that merger value. Do not add a separate
+sale or another payment for the same right.
+
+For example, the [SMTA trustee](https://www.smtaliquidatingtrust.com/)
+reported three distributions of $0.50, $0.52 and $0.11 per unit. Each
+outgoing share received one unit. The Reith CVR calculation for Steel
+Connect applies to ordinary shares eligible for the litigation proceeds.
+It excludes waived shares. Both outcomes use later evidence and are
+unsuitable as contemporaneous signals on the last trading date.

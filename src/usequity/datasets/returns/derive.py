@@ -26,13 +26,14 @@ has at most one. Its value, first that applies:
    ``ACQUIRER_DAYS``); an acquirer with no trade leaves it missing;
 2. a worthless removal in that window or a verified later cancellation: nothing;
 3. a documented continuation into a specific line at its first traded close;
-4. an issuer estimate of redemption proceeds from a full SPAC wind-down;
-5. a merger whose target filed no 425 around it (so no stock part is
+4. a reviewed OTC distribution or confirmed zero recovery on that holding;
+5. an issuer estimate of redemption proceeds from a full SPAC wind-down;
+6. a merger whose target filed no 425 around it (so no stock part is
    known), a SPAC liquidation, or an exchange-traded fund or note (``FUNDS``)
    closing: the last close, flagged estimated. E1: a cash merger's last
    close is within 2% of its price 94% of the time; a SPAC returns its trust
    and a fund its net asset value, both near the last close;
-6. anything else: missing, flagged.
+7. anything else: missing, flagged.
 
 The ``continues`` reason's successor is not a value: it is another security
 of the same CIK and type, which for a fund trust is a different fund (PASS
@@ -47,7 +48,7 @@ from datetime import timedelta
 
 import polars as pl
 
-from usequity.datasets.corporate_actions.disclosures import RECEIPTS
+from usequity.datasets.corporate_actions.disclosures import DEFERRED_CASH, RECEIPTS
 from usequity.datasets.corporate_actions.settlements import ACQUIRER_DAYS, TERMINAL
 from usequity.datasets.returns.spec import (
     DELISTING_RETURN_ESTIMATED,
@@ -267,6 +268,8 @@ def delisting_returns(
     actions: pl.DataFrame,
     filings: pl.DataFrame,
     types: pl.DataFrame,
+    *,
+    otc: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
     """``trade_date``, ``symbol``, ``delisting_return``, ``delisting_basis``, ``flags`` of last bars.
 
@@ -301,7 +304,7 @@ def delisting_returns(
     )
     if last.is_empty():
         return pl.DataFrame(schema=schema)
-    terms = _terms(last, actions, rows)
+    terms = _terms(last, actions, rows, otc)
     stock_part = _filed_425(last, filings)
     found = (
         last.join(terms, on="security_id", how="left")
@@ -346,7 +349,9 @@ def delisting_returns(
     )
 
 
-def _terms(last: pl.DataFrame, actions: pl.DataFrame, rows: pl.DataFrame) -> pl.DataFrame:
+def _terms(
+    last: pl.DataFrame, actions: pl.DataFrame, rows: pl.DataFrame, otc: pl.DataFrame | None = None
+) -> pl.DataFrame:
     """Match the outgoing class before looking up any consideration."""
     schema = {"security_id": pl.String, "_basis": pl.String, "_value": pl.Float64}
     by_symbol = defaultdict(list)
@@ -359,6 +364,33 @@ def _terms(last: pl.DataFrame, actions: pl.DataFrame, rows: pl.DataFrame) -> pl.
     other = {
         (r.security_id, r.last_trade, r.symbol): r for r in RECEIPTS if r.basis not in TERMINAL
     }
+    deferred = {(r.security_id, r.last_trade, r.symbol): r for r in DEFERRED_CASH}
+    # Match the final exchange bar, never the ticker owner on the later OTC
+    # payment date. A zero-volume carry can run past the OTC opening.
+    reviewed = {}
+    if otc is not None and not otc.is_empty():
+        matched = last.select("security_id", "symbol", "trade_date", "_traded").join(
+            otc.rename({"last_trade": "trade_date"}),
+            on=["security_id", "symbol", "trade_date"],
+            how="inner",
+            validate="1:1",
+        )
+        overlaps = matched.filter(pl.col("first_otc") <= pl.col("trade_date"))
+        if overlaps.height:
+            interval = overlaps.select(
+                "security_id", "first_otc", pl.col("trade_date").alias("_end")
+            )
+            traded = (
+                rows.filter(pl.col("_traded"))
+                .join(interval, on="security_id", how="inner")
+                .filter(pl.col("trade_date").is_between(pl.col("first_otc"), pl.col("_end")))
+            )
+            if traded.height:
+                raise ValueError(
+                    f"OTC move overlaps a traded exchange bar for {traded['symbol'][0]}"
+                )
+        for item in matched.iter_rows(named=True):
+            reviewed[item["security_id"]] = item
     selected = []
     for sid, ticker, final, day, removed in last.select(
         "security_id", "symbol", "_last_symbol", "trade_date", "_delisted"
@@ -383,7 +415,30 @@ def _terms(last: pl.DataFrame, actions: pl.DataFrame, rows: pl.DataFrame) -> pl.
                     raise ValueError(f"Conflicting settlement terms for {symbol} on {ex}")
                 rank = (kind == "worthless", ex, kind, event["seq"])
                 choices.append((rank, event, receipt))
-        if choices:
+        settled = deferred.get((sid, day, ticker))
+        if settled:
+            if sid in reviewed or (sid, day, ticker) in other or any(c[2] for c in choices):
+                raise ValueError(f"Conflicting distribution evidence for {ticker}")
+            amount = settled.proceeds([event for _, event, _ in choices])
+            end = settled.payments[-1][0]
+            selected.append((sid, "cash_distribution", end, end, None, None, None, amount))
+        elif sid in reviewed:
+            if choices or (sid, day, ticker) in other:
+                raise ValueError(f"Conflicting exchange and OTC settlement terms for {ticker}")
+            item = reviewed[sid]
+            selected.append(
+                (
+                    sid,
+                    "otc_" + item["outcome"],
+                    item["notice_date"],
+                    item["notice_date"],
+                    item["new_symbol"],
+                    item["recipient_id"],
+                    item["new_shares"],
+                    item["proceeds"],
+                )
+            )
+        elif choices:
             _, event, receipt = min(choices, key=lambda c: c[0])
             selected.append(
                 (
@@ -462,7 +517,18 @@ def _terms(last: pl.DataFrame, actions: pl.DataFrame, rows: pl.DataFrame) -> pl.
         pl.col("_on") <= pl.col("ex_date") + timedelta(days=ACQUIRER_DAYS)
     )
     value = (
-        pl.when(pl.col("action_type").is_in(["cash_merger", "redemption_estimate"]))
+        pl.when(
+            pl.col("action_type").is_in(
+                [
+                    "cash_merger",
+                    "redemption_estimate",
+                    "cash_distribution",
+                    "otc_cash_merger",
+                    "otc_liquidation",
+                    "otc_no_recovery",
+                ]
+            )
+        )
         .then(pl.col("cash"))
         .when(pl.col("action_type") == "worthless")
         .then(0.0)
@@ -538,12 +604,14 @@ def derive(
     actions: pl.DataFrame,
     filings: pl.DataFrame,
     types: pl.DataFrame,
+    *,
+    otc: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
     """``returns``: one row per row of *bars*, with delisting returns on last bars."""
     if bars.is_empty():
         return pl.DataFrame(schema=SCHEMA)
     rows = _reverse_mergers(chain(bars, factors, history), history)
-    ends = delisting_returns(rows, events, actions, filings, types)
+    ends = delisting_returns(rows, events, actions, filings, types, otc=otc)
     return (
         rows.join(ends, on=["trade_date", "symbol"], how="left")
         .with_columns(pl.col("flags").fill_null(_NO_FLAGS))

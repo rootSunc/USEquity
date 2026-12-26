@@ -160,7 +160,7 @@ print(facts.head())
 
 计算收益前，先检查 `security_id` 是否为空。再查看 `returns.flags` 中的标记。`delisting_return_estimated` 表示按最后收盘价估算，`delisting_return_missing` 表示最终兑付金额未知，请保留为缺失值。
 
-[研究口径与已知缺口](docs/methodology.md) · [数据表与字段](contracts/v0.2.0.json) · [Python 与 SQL 指南](docs/en/query/guide.md)
+[研究口径与已知缺口](docs/methodology.md) · [数据表与字段](contracts/v1.0.0.json) · [Python 与 SQL 指南](docs/en/query/guide.md)
 
 ## 相关资源
 

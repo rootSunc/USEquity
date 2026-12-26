@@ -403,9 +403,10 @@ def stored_sources(lake: Lake, dataset: str) -> set[str]:
 
 
 def _compatible_sources(dataset: str, chosen: str, stored: set[str]) -> bool:
-    # The primary action feed is augmented by split checks and exchange notices.
+    # The primary action feed is augmented by split checks, exchange
+    # notices and terms read from issuer filings.
     if dataset == "corporate_actions" and chosen == massive.NAME:
-        return stored <= {massive.NAME, alpaca.NAME, "nasdaq"}
+        return stored <= {massive.NAME, alpaca.NAME, "nasdaq", "sec"}
     return stored == {chosen}
 
 

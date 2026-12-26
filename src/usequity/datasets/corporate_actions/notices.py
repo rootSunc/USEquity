@@ -15,53 +15,6 @@ RATIO = 2.0
 CASH = 13.90
 SOURCE = "nasdaq"
 
-# Both issuers distributed shares immediately BEFORE a 1-for-3 reverse split.
-# The closing prices used to value a spin-off are per surviving parent share.
-_DISTRIBUTIONS = (
-    # https://www.sec.gov/Archives/edgar/data/29669/000119312516728598/d452105dex991.htm
-    ("RRD", date(2016, 10, 3), {"DFIN": 3 / 8, "LKSD": 3 / 8}),
-    # https://www.sec.gov/Archives/edgar/data/1585689/000119312516784419/d293689dex991.htm
-    ("HLT", date(2017, 1, 4), {"PK": 6 / 10, "HGV": 3 / 10}),
-)
-
-
-def distributions(actions: pl.DataFrame) -> pl.DataFrame:
-    """Supply missing spin-off terms only alongside the matching consolidation."""
-    additions = []
-    for symbol, day, terms in _DISTRIBUTIONS:
-        rows = actions.filter(pl.col("symbol") == symbol, pl.col("ex_date") == day)
-        if rows.filter(
-            pl.col("action_type") == "reverse_split",
-            pl.col("split_from") == 3 * pl.col("split_to"),
-        ).is_empty():
-            continue
-        spins = rows.filter(pl.col("action_type") == "spin_off")
-        seq = 0 if spins.is_empty() else spins["seq"].max() + 1
-        for child, units in terms.items():
-            reported = spins.filter(pl.col("new_symbol") == child)
-            if reported.height:
-                if reported["new_shares"].to_list() != [units]:
-                    raise ValueError(f"Conflicting {symbol} distribution of {child} on {day}")
-                continue
-            additions.append(
-                dict(
-                    symbol=symbol,
-                    ex_date=day,
-                    seq=seq,
-                    action_type="spin_off",
-                    kind="spin_off",
-                    source="sec",
-                    new_symbol=child,
-                    new_shares=units,
-                )
-            )
-            seq += 1
-    if not additions:
-        return actions
-    return pl.concat([actions, pl.DataFrame(additions, schema=actions.schema)]).sort(
-        "ex_date", "symbol", "action_type", "seq"
-    )
-
 
 def net_reverse_splits(shares: pl.DataFrame) -> pl.DataFrame:
     """Use the net change when a forward distribution follows a consolidation.
@@ -118,7 +71,6 @@ def _linked(history: pl.DataFrame) -> bool:
 
 def supplement(actions: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
     """Apply the notices once to the complete numbered action set, preserving vendor splits."""
-    actions = distributions(actions)
     if not _linked(history):
         return actions
     related = actions.filter(leg())

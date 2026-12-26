@@ -24,7 +24,7 @@ from usequity.universe import CAP_AGE, LIQUID, MARKET_CAP, TRAILING, bar_start
 from usequity.universe import INPUTS as UNIVERSE_INPUTS
 from usequity.universe import spans as universe_spans
 
-__version__ = "0.2.0"
+__version__ = "1.0.0"
 
 # Name the command a write refusal points to, before any lake is opened.
 hooks.install(upgrade_command=lambda: "`useq upgrade --apply`")

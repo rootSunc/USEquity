@@ -288,14 +288,14 @@ def test_terminal_counts_exclude_nonterminal_flags_and_split_estimates():
     assert counts["estimated"] == counts["unestimated"] == counts["missing"] == 1
 
 
-@pytest.mark.parametrize("prior", [2, 3, 4, 5])
-def test_v6_rebuild_runs_once_and_preserves_unaffected_returns(lake, monkeypatch, prior):
+@pytest.mark.parametrize("prior", [2, 3, 4, 5, 6, 7])
+def test_v8_rebuild_runs_once_and_preserves_unaffected_returns(lake, monkeypatch, prior):
     from dataclasses import replace
 
     from usequity.steps import derivations
 
     rule = derivations.DERIVATIONS["returns"]
-    assert rule.version == 6
+    assert rule.version == 8
     with monkeypatch.context() as old:
         old.setitem(derivations.DERIVATIONS, "returns", replace(rule, version=prior))
         test_the_step_writes_returns_once_per_change_of_its_inputs(lake)
@@ -626,3 +626,155 @@ def test_same_ticker_changes_owner_at_the_close():
     assert _receipt_case(
         "ROVI", 22.42, opening=[(date(2016, 9, 7), 11.34, 345), (date(2016, 9, 8), 22.59, 224)]
     ) == (pytest.approx(22.59 / 22.42 - 1), "stock_merger", [])
+
+
+def _otc_frame(**changes):
+    target = {
+        "security_id": "ST",
+        "symbol": "T",
+        "last_trade": D[0],
+        "first_otc": D[1],
+        "first_symbol": "TO",
+        "otc_symbol": "TOQ",
+        "notice_id": "123",
+        "notice_date": D[2],
+        "published": D[3],
+        "evidence": "FINRA 12 | SEC example",
+        "source": "finra",
+        "outcome": "liquidation",
+        "proceeds": 1.25,
+        "new_shares": None,
+        "new_symbol": None,
+        "recipient_id": None,
+    }
+    return pl.DataFrame(
+        [target | changes],
+        schema_overrides={
+            "new_symbol": pl.String,
+            "recipient_id": pl.String,
+            "new_shares": pl.Float64,
+        },
+    )
+
+
+def _otc_result(otc, *, actions=NO_ACTIONS, frozen=False, recipient_volume=2):
+    from usequity.datasets.returns import batches
+
+    tape = _bars(
+        [("T", D[0], 5.0), ("ACQ", D[1], 60.0), ("ACQ", D[2], 99.0), ("ACQ", D[3], 8.0)]
+    ).with_columns(volume=pl.Series([0 if frozen else 10, 4, 0, recipient_volume]))
+    args = (
+        tape,
+        _factors([]),
+        HISTORY,
+        _gone([("ST", "T", D[0], "bankruptcy")]),
+        actions,
+        NO_FILINGS,
+        TYPES,
+    )
+    full = derive(*args, otc=otc)
+    assert batches.compute(*args, otc=otc, limit=1).equals(full)
+    return full.filter(symbol="T").select("delisting_return", "delisting_basis", "flags").row(0)
+
+
+def test_otc_cash_includes_interim_distributions_once():
+    assert _otc_result(_otc_frame()) == (-0.75, "otc_liquidation", [])
+    assert _otc_result(_otc_frame(outcome="cash_merger", proceeds=7.5)) == (
+        0.5,
+        "otc_cash_merger",
+        [],
+    )
+    assert _otc_result(_otc_frame(outcome="no_recovery", proceeds=0.0)) == (
+        -1.0,
+        "otc_no_recovery",
+        [],
+    )
+
+
+@pytest.mark.parametrize("changes", [{"symbol": "B"}, {"last_trade": D[1]}, {"security_id": "SB"}])
+def test_otc_reused_symbol_or_different_last_bar_is_not_valued(changes):
+    assert _otc_result(_otc_frame(**changes)) == (None, None, ["delisting_return_missing"])
+
+
+def test_otc_stock_uses_traded_recipient_with_matching_identity_across_batches():
+    deal = dict(outcome="stock_merger", new_symbol="ACQ", new_shares=0.5, proceeds=1.0)
+    good = _otc_frame(**deal, recipient_id="SA")
+    assert _otc_result(good) == (0.0, "otc_stock_merger", [])
+    for result in (
+        _otc_result(_otc_frame(**deal, recipient_id="SB")),
+        _otc_result(good, recipient_volume=0),
+    ):
+        assert result == (None, "otc_stock_merger", ["delisting_return_missing"])
+
+
+def test_otc_move_can_overlap_only_a_frozen_quote_and_must_not_duplicate_a_payment():
+    with pytest.raises(ValueError, match="overlaps"):
+        _otc_result(_otc_frame(first_otc=D[0]))
+    assert _otc_result(_otc_frame(first_otc=D[0]), frozen=True)[:2] == (-0.75, "otc_liquidation")
+    with pytest.raises(ValueError, match="Conflicting"):
+        _otc_result(_otc_frame(), actions=_actions([(D[2], "T", "cash_merger", 4.0, None, None)]))
+
+
+def test_reviewed_otc_input_invalidates_returns_and_replays_once(lake):
+    from usequity.steps import derivations
+
+    test_the_step_writes_returns_once_per_change_of_its_inputs(lake)
+    with lake.write("review") as write:
+        assert (
+            write.put(
+                "otc_settlements",
+                _otc_frame(symbol="B", security_id="SB", last_trade=D[1], first_otc=D[2]),
+            )
+            == 1
+        )
+        write.commit()
+    assert derivations.due(lake, "returns")
+    report = Report()
+    rederive(lake, report)
+    rederive(lake, report)
+    assert len(report.commits) == 1
+    assert (
+        lake.load("returns").filter(pl.col("trade_date") == D[1])["delisting_return"].item() == 0.25
+    )
+
+
+def test_deferred_cash_requires_matching_right_and_counts_the_initial_cash_once():
+    from usequity.datasets.corporate_actions.disclosures import DEFERRED_CASH
+    from usequity.datasets.returns import batches
+
+    def value(r, actions, owner=None):
+        sid = owner or r.security_id
+        history = pl.DataFrame(
+            [(r.symbol, None, r.last_trade, sid, "regular")],
+            schema={**HISTORY.schema, "line": pl.String},
+            orient="row",
+        )
+        bars = _bars([(r.symbol, r.last_trade, 10.0)])
+        events = _gone([(sid, r.symbol, r.last_trade, "merger")]).with_columns(
+            event_date=pl.lit(r.last_trade)
+        )
+        args = (bars, _factors([]), history, events, _actions(actions), NO_FILINGS, TYPES)
+        result = derive(*args)
+        assert batches.compute(*args, limit=1).equals(result)
+        return result.select("delisting_return", "delisting_basis", "flags").row(0)
+
+    terms = {r.symbol: r for r in DEFERRED_CASH}
+    trust = terms["SMTA"]
+    merger = terms["STCN"]
+    assert value(trust, []) == (pytest.approx(1.13 / 10 - 1), "cash_distribution", [])
+    assert value(trust, [], owner="REUSED") == (0.0, "last_close", ["delisting_return_estimated"])
+    with pytest.raises(ValueError, match="Overlapping"):
+        value(trust, [(trust.last_trade, "SMTA", "cash_merger", 1.13, None, None)])
+    event = (date(2025, 1, 29), "STCN", "stock_merger", 11.45, "858CVR038", 1.0)
+    assert value(merger, [event]) == (pytest.approx(12.60 / 10 - 1), "cash_distribution", [])
+    for wrong in (
+        [],
+        [event, event],
+        [(*event[:3], 11.46, *event[4:])],
+        [(*event[:4], "OTHER", 1.0)],
+        [(*event[:-1], 2.0)],
+    ):
+        with pytest.raises(ValueError, match="right|merger consideration"):
+            value(merger, wrong)
+    with pytest.raises(ValueError, match="history"):
+        trust._replace(payments=trust.payments * 2).proceeds([])

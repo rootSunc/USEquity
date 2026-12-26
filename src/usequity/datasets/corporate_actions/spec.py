@@ -26,7 +26,8 @@ SPEC = DatasetSpec(
         "source reports the event within three days, and a Massive split Alpaca calls a "
         "stock dividend is one. Massive restates a spin-off as a split with an odd ratio "
         "(IBM 1000:1046); such a split is dropped when Alpaca reports a spin-off of the same "
-        "ticker within three days. One security can have several actions on one day; `seq` "
+        "ticker within three days. Spin-offs and share exchanges the vendors lack or report as "
+        "splits come from issuer filings (`source` is `sec`) and replace those splits. One security can have several actions on one day; `seq` "
         "numbers them."
     ),
     columns={

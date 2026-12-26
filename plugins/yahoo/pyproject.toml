@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "usequity-yahoo"
-version = "0.1.0"
+version = "1.0.0"
 description = "Yahoo Finance as a usequity source: a watchlist's daily bars, splits and dividends, unofficial"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,7 +12,6 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 keywords = ["usequity", "yahoo-finance", "us-equity", "market-data"]
 classifiers = [
-    "Development Status :: 4 - Beta",
     "Intended Audience :: Financial and Insurance Industry",
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: Apache Software License",
@@ -26,7 +25,7 @@ classifiers = [
 dependencies = [
     "equitylake-core==0.3.4",
     "polars>=1.32",
-    "usequity==0.2.0",
+    "usequity==1.0.0",
 ]
 
 [project.urls]

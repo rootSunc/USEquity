@@ -10,6 +10,19 @@ quotes USD 13.90 per old share, equivalent to USD 27.80 per new share.
 The return assigns no value to the contingent right. Keep your earlier
 snapshot if you need to reproduce the original result.
 
+## Spin-offs and share exchanges
+
+About 90 distributions from 2016 to 2026 that the vendors lack or report as
+splits now use the terms in the issuer's filing. `ret` includes the shares
+received, `retx` shows the parent's fall, and `share_factor` stays 1 because
+the share count did not change. Danaher on July 5, 2016 and IBM on November 4,
+2021 are examples. An exchange of every share for new ones under the same
+ticker, such as Uniti's on August 4, 2025, now counts as a split.
+
+Run `useq sync` to rebuild corporate actions, factors and returns. Keep your
+earlier snapshot if you need to reproduce a result that used share counts,
+volume or `retx` across these dates.
+
 ## Historical reverse splits
 
 For a security that changed tickers, check the split history under both

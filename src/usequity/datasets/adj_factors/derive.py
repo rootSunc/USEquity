@@ -51,9 +51,13 @@ the ticker of the session it counts on, so returns find it. Measured on a
 copy of the lake (2026-12-19): 71 splits counted that were left out before,
 nearly all of them under the old ticker, and 22 redated.
 
+A stock merger of a ticker into itself, for shares alone, is an exchange of every
+share for ``new_shares`` new ones and counts as a split of that ratio, on the
+session whose close shows it and only then (:func:`_exchanges`).
+
 Reverse splits no source records are inferred in :mod:`.infer`.
 
-Mergers, rights and worthless removals change no earlier price and are left
+Other mergers, rights and worthless removals change no earlier price and are left
 out; delisting returns use them.
 
 The previous close is the security's, not the ticker's: on the first day
@@ -93,6 +97,12 @@ SPIN_OFF_PRICE_DAYS = 7
 SPLIT_VISIBLE = 1.5
 #: How many days after its ex-date a split may first show in the closes.
 SHIFT_DAYS = 10
+
+
+#: The smallest ratio, either way, at which an exchange of shares is judged by the closes.
+EXCHANGE_VISIBLE = 1.1
+#: How near a split of the same ticker reports the same exchange.
+EXCHANGE_DAYS = 5
 
 
 def _window_end() -> pl.Expr:
@@ -216,9 +226,50 @@ def _resolve(events: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _exchanges(actions: pl.DataFrame) -> pl.DataFrame:
+    """``symbol``, ``ex_date`` and ``m`` of each merger of a ticker into itself, for shares alone.
+
+    A holding company or a converted bank takes over the ticker and gives
+    ``new_shares`` of its own for each old share, which restates prices as a
+    split does (Uniti's 0.6029 in 2025). One the vendors also report as a
+    split is left to that row, and one within ``EXCHANGE_VISIBLE`` of one for
+    one cannot be told from a day's move.
+    """
+    schema = {"symbol": pl.String, "ex_date": pl.Date, "m": pl.Float64}
+    if not {"new_symbol", "new_shares", "cash"} <= set(actions.columns):
+        return pl.DataFrame(schema=schema)
+    m = 1 / pl.col("new_shares")
+    found = actions.filter(
+        pl.col("action_type") == "stock_merger",
+        pl.col("new_symbol") == pl.col("symbol"),
+        pl.col("new_shares") > 0,
+        pl.col("cash").fill_null(0.0) == 0.0,
+        pl.max_horizontal(m, 1 / m) >= EXCHANGE_VISIBLE,
+    ).select("symbol", "ex_date", m.alias("m"))
+    splits = actions.filter(pl.col("action_type").is_in(SHARE_ACTIONS)).select(
+        "symbol", pl.col("ex_date").alias("_split")
+    )
+    told = (
+        found.join(splits, on="symbol")
+        .filter((pl.col("ex_date") - pl.col("_split")).abs() <= pl.duration(days=EXCHANGE_DAYS))
+        .select("symbol", "ex_date")
+    )
+    return (
+        found.join(told, on=["symbol", "ex_date"], how="anti")
+        .unique(["symbol", "ex_date"], keep="first", maintain_order=True)
+        .cast(schema)  # type: ignore[arg-type]
+    )
+
+
 def _share_events(actions: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
-    """The resolved ``symbol``, ``ex_date``, ``security_id``, ``_entity`` of *actions*' splits."""
-    keys = actions.filter(pl.col("action_type").is_in(SHARE_ACTIONS)).select("symbol", "ex_date")
+    """The resolved ``symbol``, ``ex_date``, ``security_id``, ``_entity`` of *actions*' splits
+    and exchanges."""
+    keys = pl.concat(
+        [
+            actions.filter(pl.col("action_type").is_in(SHARE_ACTIONS)).select("symbol", "ex_date"),
+            _exchanges(actions).select("symbol", "ex_date"),
+        ]
+    )
     return _resolve(keys.unique(), history)
 
 
@@ -446,13 +497,14 @@ _SHARE_ROWS = {
 
 def _place(
     splits: pl.DataFrame,
+    exchanges: pl.DataFrame,
     spins: pl.DataFrame,
     bars: pl.DataFrame,
     history: pl.DataFrame,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """Where each split counts: share rows, and the multiplier of the ones on their own ex-date.
 
-    *splits* is :func:`_share_steps`. The rows are ``symbol``, ``ex_date``
+    *splits* is :func:`_share_steps`, *exchanges* :func:`_exchanges`. The rows are ``symbol``, ``ex_date``
     (the session it counts on), ``share_m`` (1 for a flagged split left
     out) and ``flags``; the second frame is ``symbol``, ``ex_date`` and
     ``basis_m`` by the event's own key, for the same day's dividend.
@@ -465,7 +517,12 @@ def _place(
             splits.filter(pl.col("alpaca_m").is_not_null()).select(
                 "symbol", "ex_date", pl.col("alpaca_m").alias("m"), pl.lit(True).alias("_alone")
             ),
+            exchanges.with_columns(pl.lit(True).alias("_alone")),
         ]
+    ).join(
+        exchanges.select("symbol", "ex_date", pl.lit(True).alias("_swap")),
+        on=["symbol", "ex_date"],
+        how="left",
     )
     parts = (
         _resolve(parts, history)
@@ -515,7 +572,9 @@ def _place(
         .join(later, on="_part", how="left")
         .with_columns(pl.col("_f_shows").fill_null(False), pl.col("_priced").fill_null(False))
     )
-    seen = ~_visible(pl.col("m")) | pl.col("_f_shows")
+    # An exchange's date is the merger's, often the session before the new shares trade.
+    faint = ~_visible(pl.col("m")) & pl.col("_swap").is_null()
+    seen = faint | pl.col("_f_shows")
     redated = ~seen & pl.col("_l_date").is_not_null()
     # A source's split the closes cannot judge counts; one they contradict is flagged.
     trusted = ~seen & ~redated & ~pl.col("_alone")
@@ -664,7 +723,9 @@ def _recorded(actions: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFrame) 
     # Resolve both legs to the new ticker before calculating the cash basis.
     confirmed = notices.confirmed(actions, history)
     share_actions = actions.filter(~notices.leg()) if confirmed else actions
-    shares, basis = _place(_share_steps(share_actions), spins, bars, history)
+    shares, basis = _place(
+        _share_steps(share_actions), _exchanges(share_actions), spins, bars, history
+    )
     if confirmed:
         event = {"symbol": notices.NEW, "ex_date": notices.EX_DATE}
         shares = shares.vstack(

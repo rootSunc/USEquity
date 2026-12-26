@@ -79,7 +79,7 @@ def test_a_bar_source_makes_config_ok(root, monkeypatch):
 
 def test_a_missing_package_fails(root, monkeypatch):
     monkeypatch.setattr(
-        versions, "running", lambda: {"usequity": "0.2.0", "equitylake-core": "not installed"}
+        versions, "running", lambda: {"usequity": "1.0.0", "equitylake-core": "not installed"}
     )
     assert states(root)["packages"] == "fail"
 
@@ -102,7 +102,7 @@ def test_a_timer_defined_but_not_active_fails(root, monkeypatch, capsys):
     monkeypatch.setattr(schedule, "installed", lambda path: _Installed(False, "cannot read"))
     assert states(root)["schedule"] == "fail"
     monkeypatch.setattr(schedule, "installed", lambda path: _Installed(True))
-    active = {"usequity": "0.2.0@abc", "equitylake-core": "0.3.4"}
+    active = {"usequity": "1.0.0@abc", "equitylake-core": "0.3.4"}
     monkeypatch.setattr(versions, "running", lambda: dict(active))
     pinned = active.copy()
     monkeypatch.setattr(schedule, "installed_from", lambda executable, package: pinned.get(package))
@@ -110,7 +110,7 @@ def test_a_timer_defined_but_not_active_fails(root, monkeypatch, capsys):
     assert check.state == "ok"
     assert (
         check.detail
-        == "usequity.tick.test daily from 06:30 New York, runs usequity 0.2.0@abc, equitylake-core 0.3.4"
+        == "usequity.tick.test daily from 06:30 New York, runs usequity 1.0.0@abc, equitylake-core 0.3.4"
     )
     pinned["equitylake-core"] = "0.3.1"
     assert states(root)["schedule"] == "warn"
@@ -131,12 +131,12 @@ def test_schedule_status_distinguishes_installed_versions_and_earlier_run(
     root, monkeypatch, capsys
 ):
     monkeypatch.setattr(schedule, "installed", lambda path: _Installed(True))
-    pinned = {"usequity": "0.2.0@abc", "equitylake-core": "0.3.4"}
+    pinned = {"usequity": "1.0.0@abc", "equitylake-core": "0.3.4"}
     monkeypatch.setattr(schedule, "installed_from", lambda exe, name: pinned[name])
-    previous = {"usequity": "0.2.0@old", "equitylake-core": "0.3.1"}
+    previous = {"usequity": "1.0.0@old", "equitylake-core": "0.3.1"}
     run = dict(started="2026-12-01", status="success", snapshots=1, code=previous)
     monkeypatch.setattr(health, "runs", lambda lake, last: [run])
     assert main(["--root", str(root), "schedule", "status"]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert "usequity 0.2.0@abc, equitylake-core 0.3.4" in lines[-2]
-    assert "usequity 0.2.0@old, equitylake-core 0.3.1" in lines[-1]
+    assert "usequity 1.0.0@abc, equitylake-core 0.3.4" in lines[-2]
+    assert "usequity 1.0.0@old, equitylake-core 0.3.1" in lines[-1]

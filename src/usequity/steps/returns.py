@@ -37,6 +37,7 @@ def compute(lake: Lake) -> pl.DataFrame:
         _load(lake, "corporate_actions", where=pl.col("action_type").is_in(_TERMINAL)),
         filings,
         Lake.load(lake, "securities", columns=["security_id", "asset_type"]),
+        otc=_load(lake, "otc_settlements"),
     )
 
 

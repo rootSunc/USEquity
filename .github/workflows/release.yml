@@ -1,4 +1,4 @@
-# Push a tag such as v0.2.0 to release. Run by hand, it checks everything and publishes nothing.
+# Push a tag such as v1.0.0 to release. Run by hand, it checks everything and publishes nothing.
 name: Release
 
 on:

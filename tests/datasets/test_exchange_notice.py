@@ -6,7 +6,7 @@ import polars as pl
 import pytest
 
 from usequity.datasets.adj_factors.derive import derive
-from usequity.datasets.corporate_actions import merge, notices, number
+from usequity.datasets.corporate_actions import merge, notices, number, spinoffs
 from usequity.steps.run import _compatible_sources
 
 FRI = date(2026, 11, 20)
@@ -94,7 +94,9 @@ def test_notice_does_not_stack_with_a_later_vendor_payment(cash):
 
 
 def test_exchange_supplement_does_not_authorize_vendor_switch():
-    assert _compatible_sources("corporate_actions", "massive", {"massive", "alpaca", "nasdaq"})
+    assert _compatible_sources(
+        "corporate_actions", "massive", {"massive", "alpaca", "nasdaq", "sec"}
+    )
     assert not _compatible_sources("corporate_actions", "massive", {"massive", "watchlist"})
     assert not _compatible_sources("daily_bars", "alpaca", {"nasdaq", "alpaca"})
 
@@ -135,17 +137,24 @@ def test_distributions_before_consolidation_are_valued_per_surviving_share(
             "close": [previous, close, *children.values()],
         }
     )
-    updated = notices.supplement(event, history("other"))
+    held = pl.DataFrame(
+        dict(symbol=[symbol], security_id=["one"], start_date=[None], end_date=[None]),
+        schema=history().schema,
+    )
+    assert spinoffs.supplement(event, history()).equals(event)
+    assert spinoffs.supplement(event.with_columns(split_from=2.0), held).height == 1
+    updated = spinoffs.supplement(event, held)
     assert updated.height == 3
-    assert notices.supplement(updated, history("other")).equals(updated)
+    assert spinoffs.supplement(updated, held).equals(updated)
     factor = derive(updated, bars)
     assert factor.height == 1 and factor["share_factor"][0] == 3
     assert close / (previous * factor["price_factor"][0]) == pytest.approx(
         combined / (previous * 3)
     )
     assert factor["flags"][0].to_list() == []
-    with pytest.raises(ValueError, match="Conflicting"):
-        notices.distributions(updated.with_columns(new_shares=pl.lit(9.0)))
+    wrong = pl.when(pl.col("action_type") == "spin_off").then(9.0)
+    vendor_terms = updated.with_columns(new_shares=wrong)
+    assert spinoffs.supplement(vendor_terms, held).equals(updated)
 
 
 def test_cscif_uses_net_ratio_without_rewriting_source_reports():

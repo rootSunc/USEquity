@@ -14,7 +14,7 @@ available.
 
 ## Supported versions
 
-Fixes land on `main` and ship in the next release. Only the latest `0.x` release
+Fixes land on `main` and ship in the next release. Only the latest release
 receives them.
 
 ## Scope

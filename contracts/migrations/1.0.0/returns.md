@@ -45,3 +45,19 @@ proceeds for a full wind-down. It carries `delisting_return_estimated` and
 can be nonzero. Filter on the flag to exclude both types of estimate.
 None of these retrospective returns should be used as information available
 on the last trading day.
+
+## OTC outcomes
+
+Version 7 reads optional `otc_settlements` records. The last exchange row
+receives `otc_cash_merger`, `otc_stock_merger`, `otc_liquidation` or `otc_no_recovery` only for
+the reviewed security, symbol and last trade. The result includes the
+holding period after the exchange exit. Never combine it with a simulated
+OTC sale. Use the settlement's publication date when filtering evidence.
+Without reviewed rows, existing return calculations continue unchanged.
+
+## Deferred cash on exchange exits
+
+Version 8 adds `cash_distribution`. It includes the final proceeds of
+a non-traded right or a liquidating trust unit per original share. Include
+the initial merger cash only once. The date of the last exchange bar can
+precede the last distribution by years. This value is retrospective.

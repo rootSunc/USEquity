@@ -42,8 +42,8 @@ def test_the_committed_contract_is_generated_from_the_specs():
 
 
 def _baseline():
-    # Selected, unchanged records from the first contract in this repository.
-    return json.loads((ROOT / "tests/fixtures/contract-128bf23.json").read_text(encoding="utf-8"))
+    # Selected pre-release records for exercising migration checks.
+    return json.loads((ROOT / "tests/fixtures/contract-baseline.json").read_text(encoding="utf-8"))
 
 
 def test_changed_contracts_require_versions_and_migration_notes():

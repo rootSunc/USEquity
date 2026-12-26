@@ -412,5 +412,95 @@ RECEIPTS = (
     Receipt("BBG00Z1S7RC9", "QDRO", D("2024-05-28"), D("2024-05-28"), "0001213900-24-046141", "redemption_estimate", cash=10.96),
     Receipt("BBG011RT8KP3", "GTAC", D("2024-10-17"), D("2024-10-17"), "0001493152-24-041308", "redemption_estimate", cash=11.5),
     Receipt("BBG00ZSDVSX1", "SEDA", D("2024-11-01"), D("2024-11-01"), "0001829126-24-007252", "redemption_estimate", cash=11.31),
+    # Exchange ticker changes checked against the receiving class and first trade.
+    Receipt("BBG001S8NKP2", "IACI", D("2016-01-20"), D("2016-01-21"), "0000891103-16-000020", "continuation", "BBG00S1LR2D2", "IAC", 1.0),
+    Receipt("USB569A503BC", "CVSL", D("2016-02-12"), D("2016-02-16"), "0001628280-16-010559", "continuation", "BBG001T11WM7", "JRJR", 1.0),
+    Receipt("BBG00BFHDFQ5", "LMCK", D("2017-01-24"), D("2017-01-25"), "0001047469-17-000374", "continuation", "BBG01HLMBDC5", "FWONK", 1.0),
+    Receipt("US8FED943E44", "TCB", D("2017-05-05"), D("2017-05-08"), "0000814184-17-000033", "continuation", "US920698B191", "TCF", 1.0),
+    Receipt("USD143391944", "QVCA", D("2018-03-09"), D("2018-03-12"), "0001104659-18-016054", "continuation", "BBG001SR0LR1", "QRTEA", 1.0),
+    Receipt("US976D92F559", "ABAC", D("2019-01-16"), D("2019-01-17"), "0001193805-19-000058", "continuation", "US90169A9A29", "BIQI", 1.0),
+    Receipt("USF5B2BC884E", "NFEC", D("2019-02-07"), D("2019-02-08"), "0001213900-19-001998", "continuation", "BBG001SK1983", "BIMI", 1.0),
+    Receipt("US3A6FBD51C7", "SSLJ", D("2019-05-17"), D("2019-05-20"), "0001493152-19-007712", "continuation", "USC61C549090", "YGTY", 1.0),
+    Receipt("US59BC0A6ED4", "CSCW", D("2022-10-31"), D("2022-11-01"), "0001213900-22-072178", "continuation", "BBG00MYN3777", "ADD", 1.0),
+    Receipt("BBG001S5NCK1", "MTMT", D("2023-02-03"), D("2023-02-06"), "0001213900-23-005692", "continuation", "BBG01Q3NKR78", "MPU", 1.0),
 )
 # fmt: on
+
+
+class DeferredCash(NamedTuple):
+    """Fully settled, one non-traded right per original exchange share.
+
+    Amounts are integer USD cents for a continuing eligible public holder.
+    Each leg identifies the evidence and its date. The last must close the
+    right. Never substitute an estimate for any leg.
+    """
+
+    security_id: str
+    symbol: str
+    last_trade: date
+    accession: str
+    payments: tuple[tuple[date, int, str], ...]
+    # If a vendor already recorded cash plus a placeholder security, require
+    # this exact transaction before replacing its value with the combined sum.
+    merger: tuple[date, str, int] | None = None
+
+    def proceeds(self, events: list[dict]) -> float:
+        days = [d for d, _, _ in self.payments]
+        if (
+            not days
+            or days[0] <= self.last_trade
+            or days != sorted(set(days))
+            or any(type(c) is not int or c <= 0 or not ref.strip() for _, c, ref in self.payments)
+        ):
+            raise ValueError(f"Invalid distribution history for {self.symbol}")
+        total = sum(c for _, c, _ in self.payments)
+        if self.merger:
+            when, right, initial = self.merger
+            if len(events) != 1 or not self.last_trade <= when < days[0]:
+                raise ValueError(f"Missing or conflicting right for {self.symbol}")
+            event = events[0]
+            if (
+                event["symbol"] != self.symbol
+                or event["action_type"] != "stock_merger"
+                or event["ex_date"] != when
+                or event["new_symbol"] != right
+                or event["new_shares"] != 1
+                or event["cash"] != initial / 100
+                or event.get("currency") not in (None, "USD")
+            ):
+                raise ValueError(f"Changed merger consideration for {self.symbol}")
+            total += initial
+        elif events:
+            raise ValueError(f"Overlapping distribution for {self.symbol}")
+        return total / 100
+
+
+DEFERRED_CASH = (
+    # Spirit MTA issued one liquidating trust unit per share on January 1.
+    # The trustee's October 2025 termination announcement confirms all three legs.
+    DeferredCash(
+        "BBG00HCYW4W5",
+        "SMTA",
+        D("2019-12-31"),
+        "0001193125-20-000358",
+        (
+            (D("2020-11-02"), 50, "0000895345-22-000481"),
+            (D("2022-06-30"), 52, "0000895345-22-000481"),
+            (
+                D("2025-10-10"),
+                11,
+                "SMTA Liquidating Trust termination 2025-10-06 and SMTA^ liquidation",
+            ),
+        ),
+    ),
+    # Reith CVR. Excludes dissenting, affiliated and waived shares. Use
+    # the dated escrow liquidation for the actual rate, not the proxy estimate.
+    DeferredCash(
+        "BBG001S5PXV1",
+        "STCN",
+        D("2025-01-02"),
+        "0001213900-25-000385",
+        ((D("2025-03-26"), 115, "Robinhood STCN^ liquidation"),),
+        (D("2025-01-29"), "858CVR038", 1145),
+    ),
+)

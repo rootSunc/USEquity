@@ -160,7 +160,7 @@ Les cours couvrent les actions cotées, les ADR, les ETF et les fonds fermés. L
 
 Avant de calculer les rendements, recherchez les valeurs nulles de `security_id`. Dans `returns.flags`, `delisting_return_estimated` signale une estimation au dernier cours de clôture. Si `delisting_return_missing` est présent, le montant reçu est inconnu et doit rester manquant.
 
-[Méthodologie et limites](docs/methodology.md) · [Tables et colonnes](contracts/v0.2.0.json) · [Python et SQL](docs/en/query/guide.md)
+[Méthodologie et limites](docs/methodology.md) · [Tables et colonnes](contracts/v1.0.0.json) · [Python et SQL](docs/en/query/guide.md)
 
 ## Ressources
 

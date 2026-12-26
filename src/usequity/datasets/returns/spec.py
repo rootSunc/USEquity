@@ -52,11 +52,16 @@ BASES = (
     "last_close",
     "continuation",
     "redemption_estimate",
+    "cash_distribution",
+    "otc_stock_merger",
+    "otc_cash_merger",
+    "otc_liquidation",
+    "otc_no_recovery",
 )
 
 SPEC = DatasetSpec(
     name="returns",
-    schema_version=4,
+    schema_version=6,
     description=(
         "One row per row of `daily_bars`, like CRSP's daily RET and RETX, derived from the "
         "bars, `adj_factors`, `corporate_actions`, `security_events` and `filings` and "
@@ -77,7 +82,14 @@ SPEC = DatasetSpec(
         "identified receiving class, adjusted for the exchange ratio (`continuation`). This "
         "bridges the two lines and is not a cash exit. Values are retrospective. An issuer's "
         "approximate per-share amount for full liquidation uses `redemption_estimate` and "
-        "carries `delisting_return_estimated`. A merger without "
+        "carries `delisting_return_estimated`. Reviewed `otc_settlements` supply total "
+        "cash per original share for `otc_cash_merger` and `otc_liquidation`, or zero "
+        "for `otc_no_recovery`. `otc_stock_merger` includes the delivered shares at "
+        "the first traded close of the confirmed class within ten days of the OTC event. "
+        "A settled non-traded trust unit or contingent right received directly at an "
+        "exchange exit uses `cash_distribution`, including initial merger cash once. "
+        "These outcomes can be determined long after trading stopped. "
+        "A merger without "
         "Alpaca's terms where the target filed no 425 (cash-like), a SPAC that liquidated, or "
         "an exchange-traded fund or note that closed is valued at the last close and flagged "
         "`delisting_return_estimated`; an unknown terminal value is flagged "

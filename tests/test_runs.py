@@ -71,7 +71,7 @@ def test_the_old_run_log_moves_into_the_run_table_by_upgrade(lake):
             "event": "started",
             "run": "r2",
             "started": "2026-12-05T11:30:05+00:00",
-            "code": {"usequity": "0.2.0@1b4719486033"},
+            "code": {"usequity": "1.0.0@1b4719486033"},
         },
         {
             "event": "finished",
@@ -89,7 +89,7 @@ def test_the_old_run_log_moves_into_the_run_table_by_upgrade(lake):
     assert [m.id for m in upgrade.owed(lake.root)] == ["run-log-table"]
     assert health.import_run_log(lake.root) == {"runs": 3, "affected": 3}  # a dry run
     assert path.exists() and health.runs(lake) == []
-    done = upgrade.apply(lake.root, "0.2.0")
+    done = upgrade.apply(lake.root, "1.0.0")
     assert upgrade.owed(lake.root) == []
     assert [(step["id"], step["affected"]) for step in done["migrations"]] == [("run-log-table", 3)]
     assert not path.exists() and path.with_name("runs.jsonl.imported").exists()
@@ -97,7 +97,7 @@ def test_the_old_run_log_moves_into_the_run_table_by_upgrade(lake):
     assert before["status"] == "success" and before["snapshots"] == 4
     assert gone["status"] == "interrupted" and gone["exit"] is None
     assert ended["status"] == "failed" and ended["reason"] == "exit_3"
-    assert ended["failed"] == ["sec"] and ended["code"] == {"usequity": "0.2.0@1b4719486033"}
+    assert ended["failed"] == ["sec"] and ended["code"] == {"usequity": "1.0.0@1b4719486033"}
 
 
 def test_the_running_code_names_versions_and_commits():

@@ -160,7 +160,7 @@ Los precios cubren acciones cotizadas en bolsa, ADR, ETF y fondos cerrados. Se e
 
 Antes de calcular rentabilidades, comprueba si hay valores nulos en `security_id`. En `returns.flags`, `delisting_return_estimated` indica una estimación basada en el último cierre y `delisting_return_missing` indica que se desconoce el importe. Trata este último caso como un dato ausente.
 
-[Metodología y limitaciones](docs/methodology.md) · [Tablas y columnas](contracts/v0.2.0.json) · [Python y SQL](docs/en/query/guide.md)
+[Metodología y limitaciones](docs/methodology.md) · [Tablas y columnas](contracts/v1.0.0.json) · [Python y SQL](docs/en/query/guide.md)
 
 ## Recursos
 

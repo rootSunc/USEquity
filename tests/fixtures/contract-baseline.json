@@ -280,7 +280,6 @@
   "format": "usequity-contract",
   "format_version": 1,
   "macro_version": "fb7009b3f9d0fc14cdd13019b9ca42dcc536b1c4253f7c2dd40b275d6e29670a",
-  "package_version": "0.2.0",
   "reads": {
     "adjust": [
       "hfq",

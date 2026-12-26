@@ -26,11 +26,11 @@ def test_release_metadata_rejects_mismatched_tag():
 
 
 def test_release_notes_are_the_versions_own_section(tmp_path):
-    (tmp_path / "CHANGELOG.md").write_text("## 0.3.0\n\n- new\n\n## 0.2.0\n\n- old\n")
-    assert RELEASE["release_notes"](tmp_path, "0.3.0") == "- new\n"
-    assert RELEASE["release_notes"](tmp_path, "0.2.0") == "- old\n"
-    with pytest.raises(ValueError, match="no section for 0.4.0"):
-        RELEASE["release_notes"](tmp_path, "0.4.0")
+    (tmp_path / "CHANGELOG.md").write_text("## 1.1.0\n\n- new\n\n## 1.0.0\n\n- old\n")
+    assert RELEASE["release_notes"](tmp_path, "1.1.0") == "- new\n"
+    assert RELEASE["release_notes"](tmp_path, "1.0.0") == "- old\n"
+    with pytest.raises(ValueError, match="no section for 1.2.0"):
+        RELEASE["release_notes"](tmp_path, "1.2.0")
 
 
 def _make_valid_dist(
@@ -68,6 +68,9 @@ def test_release_plan_names_data_and_assets_individually():
     assert {
         "docs/assets/console-returns.png",
         "tests/fixtures/alpaca/actions_page.json",
+        "tests/fixtures/broker/corporate-actions.html",
+        "tests/fixtures/finra/otc-archive.psv",
+        "tests/fixtures/finra/otc-daily-list.json",
         "plugins/yahoo/tests/fixtures/chart.json",
     } <= names
     for name in (
