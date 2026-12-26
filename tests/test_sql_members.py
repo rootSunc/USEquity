@@ -303,3 +303,146 @@ def test_liquidity_matches_a_direct_sum_across_21_sessions_and_block_boundaries(
         assert _liquidity_results(days, history, bars, days[first], days[-1], 21, 2) == sorted(
             (d, s) for d, s in expected if d >= days[first]
         )
+
+
+def test_market_cap_rebases_disclosed_shares_through_the_previous_close(lake, monkeypatch):
+    from usequity import universe
+
+    monkeypatch.setattr(universe, "CAP_COUNT", 1)
+    monkeypatch.setattr(sql, "CAP_COUNT", 1)
+
+    def winners(start=None, end=None):
+        loaded, made = _kept(lake, "market_cap", start, end)
+        assert made.equals(loaded)
+        return loaded["symbol"].to_list()
+
+    def change(symbol, day, ratio, flags=()):
+        with lake.write() as write:
+            write.put(
+                "adj_factors",
+                pl.DataFrame(
+                    {
+                        "symbol": [symbol],
+                        "ex_date": [day],
+                        "share_factor": [ratio],
+                        "price_factor": [ratio],
+                        "dividend_factor": [1.0],
+                        "flags": [list(flags)],
+                    },
+                    schema_overrides={"flags": pl.List(pl.String)},
+                ),
+            )
+            write.commit()
+
+    assert winners() == ["BBB", "BBX", "AAA"]
+    # BBB consolidates before becoming BBX. D2 still ranks by the D1 close.
+    change("BBB", D2, 10.0)
+    assert winners() == ["BBB", "AAA", "AAA"]
+    assert winners(D3, D3) == ["AAA"]
+    # An inferred event cannot determine the historical pool.
+    change("BBB", D2, 10.0, ["split_inferred"])
+    assert winners() == ["BBB", "BBX", "AAA"]
+    # A forward split during the gap between the count and its filing also counts.
+    change("AAA", date(2023, 10, 5), 0.1)
+    assert winners() == ["BBB", "BBX", "AAA"]  # no AAA interval in October
+    change("AAA", D2, 0.1)
+    assert winners() == ["BBB", "AAA", "AAA"]
+    # A new count already stated on the split date is in the new units.
+    newer = (
+        lake.load("shares_outstanding")
+        .filter(pl.col("security_id") == "S1")
+        .with_columns(
+            accession=pl.lit("later"),
+            as_of_date=pl.lit(D2),
+            filed=pl.lit(D2),
+            accepted_at=pl.lit(datetime(2024, 1, 3, 21, tzinfo=UTC)),
+            shares=pl.lit(100.0),
+        )
+    )
+    with lake.write() as write:
+        write.put("shares_outstanding", newer)
+        write.commit()
+    assert winners() == ["BBB", "BBX", "AAA"]
+    with lake.write() as write:
+        write.put(
+            "shares_outstanding",
+            newer.with_columns(accepted_at=pl.lit(datetime(2024, 1, 4, 16, tzinfo=UTC))),
+        )
+        write.commit()
+    assert winners() == ["BBB", "AAA", "AAA"]
+
+
+def test_market_cap_compounds_changes_across_rename_without_passing_them_to_a_new_owner():
+    import duckdb
+
+    from usequity.universe import members
+
+    days = [D1, D2, D3, D4]
+    securities = pl.DataFrame({"security_id": ["A", "B"], "asset_type": ["CS", "CS"]})
+    history = pl.DataFrame(
+        {
+            "symbol": ["OLD", "NEW", "OLD"],
+            "security_id": ["A", "A", "B"],
+            "start_date": [D1, D2, D2],
+            "end_date": [D1, None, None],
+            "line": ["regular"] * 3,
+        }
+    )
+    bars = pl.DataFrame(
+        {
+            "symbol": ["OLD", "NEW", "OLD", "NEW", "OLD"],
+            "trade_date": [D1, D2, D2, D3, D3],
+            "close": [1.0, 1.0, 1.0, 1.0, 1.0],
+        }
+    )
+    shares = pl.DataFrame(
+        {
+            "security_id": ["A", "B"],
+            "filed": [D2, D1],
+            "as_of_date": [date(2023, 12, 31)] * 2,
+            "shares": [100.0, 160.0],
+            "accepted_at": [
+                datetime(2024, 1, 3, 21, tzinfo=UTC),
+                datetime(2024, 1, 2, 21, tzinfo=UTC),
+            ],
+            "accession": ["a", "b"],
+            "share_class": ["a", "b"],
+        }
+    )
+    factors = pl.DataFrame(
+        {
+            "symbol": ["OLD", "NEW", "NEW"],
+            "ex_date": [D1, D2, D3],
+            "share_factor": [0.25, 2.0, 2.0],
+            "flags": [[], ["split_redated"], []],
+        }
+    )
+    expected = [("NEW", D3, D3), ("OLD", D4, D4)]
+    # A's 100 becomes 200, then 100. B's 160 never changes.
+    calculated = members(
+        "market_cap",
+        securities,
+        history,
+        D3,
+        D4,
+        bars=bars,
+        sessions=days,
+        shares=shares,
+        factors=factors,
+        count=1,
+    )
+    assert calculated.rows() == expected
+    with duckdb.connect() as con:
+        con.register("trading_calendar", pl.DataFrame({"trade_date": days}))
+        con.register("securities", securities)
+        con.register("_universe_identity", history)
+        con.register("daily_bars", bars)
+        con.register("shares_outstanding", shares)
+        con.register("adj_factors", factors)
+        con.execute(sql._cap_macro(1))
+        assert (
+            con.execute(
+                f"SELECT * FROM market_cap_members('{D3}','{D4}') ORDER BY entity"
+            ).fetchall()
+            == expected
+        )

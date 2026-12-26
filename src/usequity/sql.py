@@ -33,6 +33,7 @@ from equitylake_core.sql import (
     members_macros,
 )
 
+from usequity.datasets.adj_factors.spec import SPLIT_INFERRED
 from usequity.datasets.fundamentals import pit
 from usequity.universe import (
     CAP_AGE,
@@ -125,6 +126,7 @@ def views(lake: Lake, snapshot: int | None = None) -> Iterator[Views]:
             "daily_bars",
             "trading_calendar",
             "shares_outstanding",
+            "adj_factors",
         }
         if not (needed & unreadable.keys()):
             # Star view of the snapshot: a quoted column list makes DuckDB treat
@@ -156,13 +158,85 @@ _UNIVERSES = UniverseSql(
 
 
 def _membership() -> Iterator[str]:
-    # Core 0.3.4 ranks trailing bars by ticker. Keep its public dispatcher and
-    # the other three pools, replacing the US liquidity body before binding it.
+    # Keep the core dispatcher and type pools. US ranking follows securities
+    # across renames and uses the share units of the valuation close.
     for statement in members_macros(_UNIVERSES):
         if f"MACRO {LIQUID}_members(" in statement:
             yield _liquid_macro(TRAILING, LIQUID_COUNT)
+        elif f"MACRO {MARKET_CAP}_members(" in statement:
+            yield _cap_macro(CAP_COUNT)
         else:
             yield statement
+
+
+def _cap_macro(count: int) -> str:
+    """Match universe._market_cap, including the previous session before the range."""
+    return f"""CREATE OR REPLACE TEMP MACRO market_cap_members(
+        start_date := NULL, end_date := NULL
+    ) AS TABLE (
+        WITH bounds AS (
+            SELECT CAST(start_date AS DATE) AS lo, CAST(end_date AS DATE) AS hi
+        ), days AS (
+            SELECT trade_date, row_number() OVER (ORDER BY trade_date) AS idx,
+                   lag(trade_date) OVER (ORDER BY trade_date) AS prev
+            FROM trading_calendar, bounds
+            WHERE hi IS NULL OR trade_date <= hi
+            QUALIFY lo IS NULL OR trade_date >= lo
+        ), held AS (
+            SELECT h.symbol, h.security_id, h.start_date AS opened, h.end_date AS closed
+            FROM _universe_identity h JOIN securities s ON s.security_id = h.security_id
+            WHERE s.asset_type = 'CS' AND ({_UNIVERSES.identity_where})
+        ), closes AS (
+            SELECT d.idx, d.trade_date, d.prev, h.security_id, b.close
+            FROM days d JOIN daily_bars b ON b.trade_date = d.prev
+            JOIN held h ON b.symbol = h.symbol
+              AND (h.opened IS NULL OR d.prev >= h.opened)
+              AND (h.closed IS NULL OR d.prev <= h.closed)
+            WHERE b.close IS NOT NULL
+        ), counts AS (
+            SELECT security_id, filed, shares, coalesce(as_of_date, filed) AS base,
+                   greatest(filed, CAST(accepted_at AT TIME ZONE 'America/New_York' AS DATE)) AS known
+            FROM shares_outstanding
+            WHERE security_id IS NOT NULL AND filed IS NOT NULL AND shares IS NOT NULL
+            QUALIFY row_number() OVER (
+                PARTITION BY security_id, known
+                ORDER BY filed DESC, as_of_date DESC NULLS LAST, accepted_at DESC NULLS LAST,
+                         accession DESC NULLS LAST, share_class DESC NULLS LAST
+            ) = 1
+        ), candidates AS (
+            SELECT c.*, k.shares, k.base
+            FROM closes c ASOF JOIN counts k
+              ON c.security_id = k.security_id AND c.trade_date > k.known
+            WHERE c.trade_date - k.filed <= {CAP_AGE}
+        ), changes AS (
+            SELECT h.security_id, a.ex_date, a.share_factor
+            FROM adj_factors a JOIN held h ON a.symbol = h.symbol
+              AND (h.opened IS NULL OR a.ex_date >= h.opened)
+              AND (h.closed IS NULL OR a.ex_date <= h.closed)
+            WHERE a.share_factor <> 1
+              AND NOT coalesce(list_contains(a.flags, '{SPLIT_INFERRED}'), false)
+        ), impacts AS (
+            SELECT c.idx, c.security_id, product(a.share_factor) AS factor
+            FROM candidates c JOIN changes a ON a.security_id = c.security_id
+              AND a.ex_date > c.base AND a.ex_date <= c.prev
+            GROUP BY c.idx, c.security_id
+        ), valued AS (
+            SELECT c.idx, c.trade_date, h.symbol, c.close * (c.shares / coalesce(i.factor, 1)) AS cap
+            FROM candidates c LEFT JOIN impacts i USING (idx, security_id)
+            JOIN held h ON h.security_id = c.security_id
+              AND (h.opened IS NULL OR c.trade_date >= h.opened)
+              AND (h.closed IS NULL OR c.trade_date <= h.closed)
+        ), picked AS (
+            SELECT idx, trade_date, symbol FROM valued
+            QUALIFY row_number() OVER (PARTITION BY idx ORDER BY cap DESC, symbol) <= {count}
+        ), runs AS (
+            SELECT symbol, trade_date,
+                   idx - row_number() OVER (PARTITION BY symbol ORDER BY idx) AS run
+            FROM picked
+        )
+        SELECT symbol AS entity, min(trade_date) AS first, max(trade_date) AS last
+        FROM runs GROUP BY symbol, run
+    )"""
 
 
 def _liquid_macro(trailing: int, count: int) -> str:

@@ -1,19 +1,23 @@
-# Fundamentals v2
+# Refresh quarterly financials
 
-The cutoff is inclusive for an exact EDGAR acceptance timestamp. A date
-includes filings accepted before the following midnight in New York. Each
-cumulative difference has an additional cutoff at its own filing's acceptance.
-For equal timestamps the same filing is preferred for the earlier period,
-then the greatest accession. For the latest visible version the greatest
-accession breaks ties. Unknown acceptance never qualifies for a timed read
-or a subtraction. Direct disclosures remain in storage.
+Finish loading SEC facts and filings, then run `useq repair --fundamentals`.
+Repeat this step after importing an older SEC copy. The command works
+offline and replaces the stored table in a new snapshot. Quarters that
+lack supporting data can disappear. Allow space for both copies and
+temporary files. Save any older results you need before snapshots expire.
 
-Python reads with an as-of date or timestamp and the SQL macro use the raw
-facts and submissions at the selected snapshot, including on v1 lakes.
-A raw SQL scan of the table and Python reads without a cutoff use stored
-vintages. Finish the SEC fill first, then regenerate those vintages locally
-with `useq repair --fundamentals`. This offline command replaces the table
-in one snapshot, including removal of unsupported quarters. Allow space
-for the old and new copies and temporary query files. Previous snapshots
-retain the old stored values until they expire. Keep a snapshot hold if
-you need them for longer. Repeat after importing a legacy SEC copy.
+Use Python's `as_of` option or the SQL macro `fundamentals_as_of` for
+historical queries. A date includes the full New York day. A timestamp
+must include a UTC offset and includes filings accepted at that instant.
+Rows without an acceptance time are unavailable for these queries.
+
+A plain SQL scan or Python read without a cutoff uses stored quarters.
+Check those values after the refresh.
+
+For historical issuers, `usequity.repair.filing_references` proposes missing
+issuer and filing records from a local SEC submissions archive and stored
+cover pages. Check issuer, accession, form and filing date before importing.
+Rebuild all vintages together after restoring acceptance times. An unlinked
+copy disappears from the standard table only if the same observation and
+value exist in an accepted filing for the same issuer, form and day.
+Raw company facts and distinct historical vintages remain available.

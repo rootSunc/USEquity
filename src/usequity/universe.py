@@ -13,7 +13,8 @@ Four built-in pools, named so a result can be reproduced:
 * ``market_cap`` — on each session, the ``CAP_COUNT`` common stocks with the
   largest market value: the previous session's close times the latest share
   count filed before the session (``shares_outstanding``, at most ``CAP_AGE``
-  days old). Each share class counts on its own (GOOGL and GOOG). Ties break by
+  days old), restated in the previous close's share units. Each share class
+  counts on its own (GOOGL and GOOG). Ties break by
   symbol.
 
 Every membership is decided by what was known before the session: the trailing
@@ -31,6 +32,9 @@ from __future__ import annotations
 from datetime import date
 
 import polars as pl
+
+from usequity.calendar import EASTERN
+from usequity.datasets.adj_factors.spec import SPLIT_INFERRED
 
 LISTED_COMMON = "listed_common"
 LISTED_ETF = "listed_etf"
@@ -50,6 +54,7 @@ INPUTS = {
         "trading_calendar",
         "daily_bars",
         "shares_outstanding",
+        "adj_factors",
     ),
 }
 
@@ -87,13 +92,14 @@ def spans(
     bars: pl.DataFrame | None = None,
     sessions: list[date] | None = None,
     shares: pl.DataFrame | None = None,
+    factors: pl.DataFrame | None = None,
     trailing: int = TRAILING,
     count: int | None = None,
 ) -> pl.DataFrame:
     """``symbol``, ``start_date``, ``end_date`` (null end: still in) for *name*.
 
     ``market_cap`` also needs *shares*: ``security_id``, ``filed``, ``as_of_date``,
-    ``shares``; its *bars* need ``close`` only.
+    ``shares``, and share changes from *factors*. Its *bars* need ``close`` only.
     """
     if name not in NAMES:
         known = ", ".join(sorted(NAMES))
@@ -107,7 +113,7 @@ def spans(
     if shares is None:
         raise ValueError("market_cap is computed from shares_outstanding")
     return _market_cap(
-        bars, sessions, shares, securities, history, CAP_COUNT if count is None else count
+        bars, sessions, shares, securities, history, CAP_COUNT if count is None else count, factors
     )
 
 
@@ -121,6 +127,7 @@ def members(
     bars: pl.DataFrame | None = None,
     sessions: list[date] | None = None,
     shares: pl.DataFrame | None = None,
+    factors: pl.DataFrame | None = None,
     trailing: int = TRAILING,
     count: int | None = None,
 ) -> pl.DataFrame:
@@ -136,6 +143,7 @@ def members(
         bars=bars,
         sessions=sessions,
         shares=shares,
+        factors=factors,
         trailing=trailing,
         count=count,
     )
@@ -288,6 +296,59 @@ def _covers(day: str) -> pl.Expr:
     )
 
 
+def _counts(shares: pl.DataFrame) -> pl.DataFrame:
+    """Make a count usable after both filing and acceptance, keeping its original basis."""
+    known = pl.col("filed")
+    if "accepted_at" in shares.columns and shares.schema["accepted_at"] != pl.Null:
+        accepted = pl.col("accepted_at").dt.convert_time_zone(str(EASTERN)).dt.date()
+        known = pl.max_horizontal(known, accepted)
+    ties = [c for c in ("accepted_at", "accession", "share_class") if c in shares.columns]
+    return (
+        shares.drop_nulls(["security_id", "filed", "shares"])
+        .with_columns(known=known)
+        .sort("security_id", "known", "filed", "as_of_date", *ties, nulls_last=False)
+        .unique(["security_id", "known"], keep="last")
+        .select("security_id", "known", "filed", "shares", base=pl.coalesce("as_of_date", "filed"))
+        .sort("known")
+    )
+
+
+def _restated(
+    valued: pl.DataFrame, held: pl.DataFrame, factors: pl.DataFrame | None
+) -> pl.DataFrame:
+    """Carry each filed count from its measurement date through the previous close.
+
+    Map the factor at its own date, so renames carry through and ticker reuse
+    does not. Inferred ratios depend on later evidence and are estimates.
+    """
+    if factors is None or factors.is_empty() or valued.is_empty():
+        return valued
+    changes = factors.filter(pl.col("share_factor") != 1)
+    if "flags" in changes.columns:
+        changes = changes.filter(~pl.col("flags").list.contains(SPLIT_INFERRED).fill_null(False))
+    changes = (
+        changes.join(held, on="symbol")
+        .filter(_covers("ex_date"))
+        .select("security_id", "ex_date", "share_factor")
+    )
+    if changes.is_empty():
+        return valued
+    keys = ["trade_date", "security_id"]
+    impacts = (
+        valued.select(*keys, "prev", "base")
+        .join(changes, on="security_id")
+        .filter(pl.col("ex_date") > pl.col("base"), pl.col("ex_date") <= pl.col("prev"))
+        .unique()
+        .group_by(keys)
+        .agg(pl.col("share_factor").product())
+    )
+    return (
+        valued.join(impacts, on=keys, how="left")
+        .with_columns(shares=pl.col("shares") / pl.col("share_factor").fill_null(1.0))
+        .drop("share_factor")
+    )
+
+
 def _market_cap(
     bars: pl.DataFrame,
     sessions: list[date],
@@ -295,6 +356,7 @@ def _market_cap(
     securities: pl.DataFrame,
     history: pl.DataFrame,
     count: int,
+    factors: pl.DataFrame | None,
 ) -> pl.DataFrame:
     empty = pl.DataFrame(schema=_SPANS)
     days = sorted(set(sessions))
@@ -314,27 +376,23 @@ def _market_cap(
         .join(pairs, on="prev")
         .join(held, on="symbol")
         .filter(_covers("prev"))
-        .select("trade_date", "security_id", "close")
-    )
-    counts = (
-        shares.drop_nulls(["security_id", "filed", "shares"])
-        .sort("security_id", "filed", "as_of_date", nulls_last=False)
-        .unique(["security_id", "filed"], keep="last")
-        .select("security_id", "filed", "shares")
-        .sort("filed")
+        .select("trade_date", "prev", "security_id", "close")
     )
     valued = (
         closes.sort("trade_date")
         .join_asof(
-            counts,
+            _counts(shares),
             left_on="trade_date",
-            right_on="filed",
+            right_on="known",
             by="security_id",
             strategy="backward",
             allow_exact_matches=False,
             check_sortedness=False,
         )
         .filter((pl.col("trade_date") - pl.col("filed")).dt.total_days() <= CAP_AGE)
+    )
+    valued = (
+        _restated(valued, held, factors)
         .with_columns(cap=pl.col("close") * pl.col("shares"))
         # The ticker it trades under on the session itself (a rename can fall on it).
         .join(held, on="security_id")

@@ -454,7 +454,7 @@ class Days(Edgar):
 
     def transport(self, url, headers, timeout):
         for day, answer in self.days.items():
-            if f"form.{day:%Y%m%d}.idx" in url:
+            if url.endswith((f"form.{day:%Y%m%d}.idx", f"index.{day:%Y%m%d}.json")):
                 self.asked.append(url)
                 return answer if isinstance(answer, Response) else Response(200, answer)
         return super().transport(url, headers, timeout)
@@ -528,6 +528,33 @@ def test_a_missing_index_on_a_federal_holiday_can_be_closed(lake):
     )
     assert report.blocked is None
     assert sec_lake.last_indexed(lake) == holiday
+
+
+def test_edgar_christmas_closure_does_not_skip_the_next_index_or_close_the_exchange(lake):
+    from usequity.calendar import edgar_open, sessions
+    from usequity.steps import sec as daily
+
+    eve, monday = date(2026, 12, 24), date(2026, 12, 28)
+    assert sessions(eve, eve)[0].early_close
+    assert not edgar_open(eve) and edgar_open(monday)
+    previous = date(2026, 12, 23)
+    _indexed_lake(lake, previous)
+    days = daily.days_to_refresh(previous, date(2026, 12, 29))
+    edgar = Days({day: Response(403, b"") for day in days})
+    client = edgar.fetcher(lake.root)
+    early = daily.refresh(lake, client, {CIK}, days, now=datetime(2026, 12, 25, 5, tzinfo=UTC))
+    assert early.notes == ["sec 2026-12-24: index not published yet"]
+    assert daily.last_indexed(lake) == previous
+    later = datetime(2026, 12, 29, 12, tzinfo=UTC)
+    missing = daily.refresh(lake, client, {CIK}, days, now=later)
+    assert "2026-12-28" in missing.blocked
+    assert daily.last_indexed(lake, include_facts=True) == date(2026, 12, 27)
+    edgar.days[monday] = json.dumps(
+        [dict(cik="0999999999", formType="4", fileName="edgar/data/999999999/OTHER.txt")]
+    ).encode()
+    done = daily.refresh(lake, client, {CIK}, [monday], now=later)
+    assert done.blocked is None
+    assert daily.last_indexed(lake, include_facts=True) == monday
 
 
 def test_two_cumulative_spans_give_the_longer_ones_quarter_whatever_the_row_order():
@@ -1005,3 +1032,100 @@ def test_daily_index_reconciles_earlier_filings_and_blocks_until_older_page_arri
     assert not result.blocked
     assert daily.last_indexed(lake) == day
     assert sorted(lake.load("filings")["accession"]) == ["LATE", "PRIOR", "TODAY"]
+
+
+def test_references_require_issuer_form_day_and_unambiguous_sec_time(tmp_path):
+    path = tmp_path / "submissions.zip"
+    name = f"CIK{CIK}-submissions-001.json"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(f"CIK{CIK}.json", submissions(older=(name,)))
+        doc = json.loads(submissions(accessions=(("OLD", "4", "2016-01-19"),)))
+        archive.writestr(name, json.dumps(doc["filings"]["recent"]))
+    day = date(2016, 1, 19)
+    missing = pl.DataFrame(
+        [
+            (CIK, "OLD", "4", day),
+            (OTHER, "OLD", "4", day),
+            (CIK, "A-K", "10-Q", date(2025, 10, 31)),
+            (CIK, "COVER", "4", day),
+        ],
+        schema=["cik", "accession", "form", "filed"],
+        orient="row",
+    )
+    when = datetime(2016, 1, 19, 14, 30, tzinfo=UTC)
+    cover = missing.tail(1).with_columns(accepted_at=pl.lit(when))
+    headers, rows = sec_step.referenced_filings(path, missing, cover=cover)
+    assert headers["cik"].to_list() == [CIK]
+    assert rows.select("accession", "accepted_at").rows() == [
+        ("COVER", when),
+        ("OLD", datetime(2016, 1, 19, 13, 5, 15, tzinfo=UTC)),
+    ]
+    assert sec_step.cover_references(
+        pl.concat([cover, cover.with_columns(accepted_at=pl.lit(when.replace(hour=17)))]), missing
+    ).is_empty()
+
+
+def test_only_exact_orphan_duplicates_disappear_from_standard_vintages():
+    now = datetime(2023, 1, 3, 11, tzinfo=UTC)
+    rows = pl.DataFrame(
+        {
+            "cik": [CIK] * 4,
+            "form": ["10-K"] * 4,
+            "filed": [now.date()] * 4,
+            "value": [1, 1, 2, 1],
+            "accession": ["known", "replaced", "different", "amended"],
+            "accepted_at": [now, None, None, now],
+        }
+    )
+    fixed = sec_step.canonical_vintages(rows)
+    assert sorted(fixed["accession"]) == ["amended", "different", "known"]
+    assert fixed["accepted_at"].null_count() == 1
+    assert sec_step.canonical_vintages(fixed).equals(fixed)
+
+
+def test_repeated_filing_references_require_identical_acceptance_not_identical_size(tmp_path):
+    path = tmp_path / "submissions.zip"
+    name = f"CIK{CIK}-submissions-001.json"
+    old = json.loads(submissions())["filings"]["recent"]
+    old["size"] = [2000]
+    wanted = pl.DataFrame(
+        {"cik": [CIK], "accession": ["A-K"], "form": ["10-K"], "filed": [date(2025, 10, 31)]}
+    )
+    for timestamp, expected in [("2025-10-31T13:05:15.000Z", 1), ("2025-10-31T15:00:00.000Z", 0)]:
+        old["acceptanceDateTime"] = [timestamp]
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr(f"CIK{CIK}.json", submissions(older=(name,)))
+            archive.writestr(name, json.dumps(old))
+        _, accepted = sec_step.referenced_filings(path, wanted)
+        assert accepted.height == expected
+        if expected:
+            assert accepted["size"].item() is None
+            assert accepted["primary_document"].item() == "doc.htm"
+
+
+def test_repair_includes_ownership_reports_without_transaction_lines(lake, tmp_path):
+    from usequity import repair
+
+    path = tmp_path / "submissions.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(f"CIK{CIK}.json", submissions(accessions=(("EMPTY", "3", "2025-10-31"),)))
+    other, known, _ = filings_sec.parse_submissions(submissions(cik=OTHER))
+    frame = pl.DataFrame(
+        dict(
+            cik=[CIK],
+            accession=["EMPTY"],
+            owner_cik=[OTHER],
+            form=["3"],
+            filed=[date(2025, 10, 31)],
+        )
+    )
+    with lake.write("owners") as write:
+        write.put("issuers", sec_step._issuers([other]))
+        write.put("filings", known.with_columns(source=pl.lit("sec")))
+        write.put("insider_owners", frame)
+        write.commit()
+    before = lake.snapshot()
+    headers, rows = repair.filing_references(lake, path)
+    assert rows.select("cik", "accession", "form").rows() == [(CIK, "EMPTY", "3")]
+    assert headers["cik"].to_list() == [CIK]
+    assert lake.snapshot() == before

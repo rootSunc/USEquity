@@ -204,6 +204,7 @@ def test_input_revisions_follow_the_actual_availability_and_market_lookups(lake)
     assert inputs("returns", universe="listed_etf") == identity | {"securities"}
     assert inputs("returns", universe="liquid") == identity | {"daily_bars", "trading_calendar"}
     assert inputs("returns", universe="market_cap") == identity | {
+        "adj_factors",
         "securities",
         "daily_bars",
         "trading_calendar",

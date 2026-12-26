@@ -190,3 +190,172 @@ def test_quality_matches_terminal_date_and_counts_unique_identities(tmp_path):
     checks.save(report, tmp_path)
     assert checks.saved(tmp_path)["quality"] == groups
     assert [c.detail for c in console.report(tmp_path).checks] == [c.detail for c in report.checks]
+
+
+def test_missing_historical_reverse_splits_are_visible_despite_recent_rows(lake):
+    from usequity.verify import _invariants
+
+    frame = pl.DataFrame(
+        {
+            "symbol": ["A", "B", "C"],
+            "ex_date": [D1, D1, date(D1.year + 1, 1, 5)],
+            "seq": [0, 0, 0],
+            "action_type": ["split", "reverse_split", "reverse_split"],
+            "split_from": [1.0, 10.0, 2.0],
+            "split_to": [3.0, 1.0, 1.0],
+            "source": ["massive", "alpaca", "massive"],
+        }
+    )
+    with lake.write() as write:
+        assert write.put("corporate_actions", frame) == 3
+        write.commit()
+    with sql.views(lake) as found:
+        checks = {c.name: c for c in _invariants(found)}
+        coverage = checks["reverse split coverage"]
+        assert coverage.state == "warn" and str(D1.year) in coverage.detail
+
+
+def test_extreme_queue_uses_dated_class_and_preserves_warrant_moves():
+    import duckdb
+
+    from usequity import quality
+
+    with duckdb.connect() as con:
+        con.execute("""
+            CREATE TABLE daily_bars AS SELECT 'A' symbol, d::DATE trade_date, price AS close, 1 volume, 'last' close_basis FROM
+              (VALUES ('2024-01-01',0.01),('2024-01-02',0.2)) t(d,price);
+            CREATE TABLE security_attributes AS SELECT * FROM (VALUES
+               ('A','old','WARRANT',NULL::DATE,DATE '2024-01-02'),
+               ('A','new','CS',DATE '2024-01-03',NULL::DATE)
+            ) t(symbol,security_id,asset_type,start_date,end_date);
+            CREATE TABLE returns AS SELECT 'A' symbol, DATE '2024-01-02' trade_date,
+              DATE '2024-01-01' prev_date,19.0::DOUBLE retx,[]::VARCHAR[] flags;
+        """)
+        found = sql.Views(con, 1, ("daily_bars", "security_attributes", "returns"), {})
+        assert quality.extreme_returns(found).select("security_id", "review", "retx").rows() == [
+            ("old", "warrant_right_unit", 19.0)
+        ]
+
+
+def test_review_compares_by_symbol_and_day_and_looks_for_a_session_drop():
+    from usequity.verify import _review_checks
+
+    old = dict(symbol="A", trade_date="2026-01-02", review="other")
+    new = dict(old, symbol="B")
+    base = {"snapshot": 5, "quality": {"extreme_returns": [old]}}
+    days = [dict(session="2026-01-30", bars=100, traded=75)] + [dict(bars=100, traded=90)] * 20
+    groups = dict(extreme_returns=[old, new], sessions=days)
+    queue, change = _review_checks(groups, base)
+    assert "1 new since snapshot 5" in queue.detail
+    assert change.state == "warn" and "traded 75" in change.detail
+    assert len(_review_checks(dict(groups, sessions=days[:-1]), None)) == 1
+
+
+def test_sample_coverage_requires_same_period_prior_acceptance_and_keeps_unknowns():
+    import duckdb
+
+    from usequity import quality
+
+    sample = pl.DataFrame(
+        dict(trade_date=[date(2024, 5, 1)] * 2, security_id=["A", "B"], weight=[0.7, 0.3])
+    )
+    with duckdb.connect() as con:
+        con.execute("""
+            CREATE TABLE securities AS SELECT 'A' security_id,'11' cik;
+            CREATE TABLE shares_outstanding AS SELECT 'A' security_id, DATE '2024-04-04' filed,
+                12 shares,TIMESTAMPTZ '2024-04-05 13:00:00+00' accepted_at;
+            CREATE TABLE filings AS SELECT '11' cik,'1' accession,TIMESTAMPTZ '2024-04-04 13:00:00+00' accepted_at;
+            CREATE TABLE fundamentals AS SELECT '11' cik,'1' accession, date '2024-04-04' filed,
+               item,1 AS value,'quarter' period_type,IF(item='revenue',date '2023-12-31',date '2024-03-31') AS period_end
+               FROM (VALUES ('revenue'),('net_income'),('operating_cash_flow'),('assets')) t(item)
+        """)
+        found = sql.Views(con, 1, (), {})
+
+        def totals():
+            return (
+                quality.research_coverage(found, sample)
+                .select(
+                    "candidates", "with_shares", "revenue", "all_four_same_period", "both_weight"
+                )
+                .row(0)
+            )
+
+        assert totals() == (2, 1, 1, 0, 0.0)
+        con.execute("UPDATE fundamentals SET period_end=DATE '2024-03-31'")
+        assert totals() == (2, 1, 1, 1, 0.7)
+        con.execute("UPDATE filings SET accepted_at=TIMESTAMPTZ '2024-05-01 05:00:00+00'")
+        assert totals() == (2, 1, 0, 0, 0.0)
+        with pytest.raises(ValueError, match="one dated"):
+            quality.research_coverage(found, pl.concat([sample, sample]))
+
+
+def test_exit_exposure_shocks_only_unpriced_exits():
+    import duckdb
+
+    from usequity import quality
+
+    sample = pl.DataFrame(
+        dict(trade_date=[date(2024, 5, 1)] * 2, security_id=["A", "B"], weight=[0.7, 0.3])
+    )
+    with duckdb.connect() as con:
+        con.execute("""
+            CREATE TABLE security_attributes AS SELECT 'A' security_id,'OLD' symbol,NULL::DATE start_date,NULL::DATE end_date;
+            CREATE TABLE returns AS SELECT 'OLD' symbol, DATE '2024-05-01' trade_date,
+              'worthless' delisting_basis,-1.0::DOUBLE delisting_return, []::VARCHAR[] flags;
+            CREATE TABLE security_events AS SELECT id security_id,id symbol,DATE '2024-05-01' last_trade,
+              'bankruptcy' reason,DATE '2024-05-02' event_date,'delisting' event_type FROM (VALUES ('A'),('B')) t(id)
+        """)
+        actual = quality.exit_exposure(sql.Views(con, 1, (), {}), sample)
+        assert actual.select(
+            "valuation", "no_recovery", "half_recovery", "full_recovery"
+        ).rows() == [("unestimated", -0.7, -0.7, -0.7), ("missing", -0.3, -0.15, 0.0)]
+
+
+def test_verify_counts_hidden_owners_and_notes_even_without_transactions():
+    import duckdb
+
+    from usequity import quality
+
+    with duckdb.connect() as con:
+        con.execute("""
+            CREATE TABLE filings AS SELECT 'X' cik, 'A' accession, TIMESTAMP '2024-01-05' accepted_at;
+            CREATE TABLE insider_owners AS SELECT 'X' cik, acc AS accession FROM (VALUES ('A'),('B'),('B')) t(acc);
+            CREATE TABLE insider_footnotes AS SELECT 'Y' cik, 'A' accession
+        """)
+        groups = quality.review(
+            sql.Views(con, 1, ("filings", "insider_owners", "insider_footnotes"), {})
+        )
+        assert groups["insider_owners"] == [dict(records=3, hidden_records=2, hidden_filings=1)]
+        assert groups["insider_footnotes"] == [dict(records=1, hidden_records=1, hidden_filings=1)]
+
+
+def test_delisting_gaps_separate_the_filing_reason_from_the_missing_input():
+    import duckdb
+
+    from usequity import quality
+
+    with duckdb.connect() as con:
+        con.execute("""
+            CREATE TABLE securities AS SELECT id security_id,'CS' asset_type
+              FROM (VALUES ('A'),('B'),('C'),('D'),('E')) t(id);
+            CREATE TABLE security_events AS SELECT security_id,security_id symbol,
+              DATE '2024-01-03' last_trade,'merger' reason,DATE '2024-01-05' event_date,
+              'delisting' event_type,NULL cik,NULL successor,NULL accession FROM securities;
+            CREATE TABLE security_attributes AS SELECT security_id,security_id||'1' symbol,
+              NULL::DATE start_date, NULL::DATE end_date FROM securities;
+            CREATE TABLE returns AS SELECT symbol, DATE '2024-01-03' trade_date,
+              NULL delisting_basis, IF(security_id='E',0.0,NULL) delisting_return,
+              ['delisting_return_missing'] flags FROM security_attributes WHERE security_id!='D';
+            CREATE TABLE corporate_actions AS SELECT symbol, recipient new_symbol,
+              'stock_merger' action_type,DATE '2024-01-05' ex_date,0 seq,1.0 new_shares,
+              10.0 cash,'USD' currency,'alpaca' source
+              FROM (VALUES ('A1','125CVR123'),('B',NULL),('C','BUY')) t(symbol,recipient)
+        """)
+        gaps = quality.delisting_gaps(sql.Views(con, 1, (), {}))
+        assert gaps.select("security_id", "obstacle").rows() == [
+            ("A", "contingent_right"),
+            ("B", "recipient_identity"),
+            ("C", "recipient_quote"),
+            ("D", "terminal_row"),
+        ]
+        assert gaps["last_symbol"][0] == "A1" and gaps["cash"][0] == 10.0

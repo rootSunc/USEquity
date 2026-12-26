@@ -15,10 +15,12 @@ It is DuckDB's hash, so compare digests made by the same DuckDB version.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from statistics import median
 
 from equitylake_core.catalog import quote_identifier
 from equitylake_core.files import write_json_atomic
@@ -144,6 +146,28 @@ def _invariants(found: Views) -> list[Check]:
     """What the derived tables promise each other, for the datasets that are there."""
     have = set(found.datasets)
     checks: list[Check] = []
+    if "corporate_actions" in have:
+        # A rolling refresh can leave entire older years missing even when
+        # every stored row passes its own rules. Test years with both feeds.
+        gaps = found.con.execute(
+            """SELECT year(ex_date) AS y FROM corporate_actions
+               WHERE action_type IN ('split', 'stock_dividend', 'reverse_split')
+               GROUP BY y
+               HAVING countif(source = 'massive') > 0
+                  AND countif(source = 'alpaca' AND action_type = 'reverse_split') > 0
+                  AND countif(source = 'massive' AND action_type = 'reverse_split') = 0
+               ORDER BY y"""
+        ).fetchall()
+        checks.append(
+            Check(
+                "reverse split coverage",
+                "warn" if gaps else "ok",
+                "Alpaca reports reverse splits but Massive has only forward actions in "
+                + ", ".join(str(year) for (year,) in gaps)
+                if gaps
+                else "no missing years detected where both sources report share changes",
+            )
+        )
     if {"returns", "daily_bars"} <= have:
         extra = _count(
             found,
@@ -272,6 +296,64 @@ def _summaries(groups: dict[str, list[dict]]) -> list[Check]:
     return checks
 
 
+def _review_checks(groups: dict, previous: dict | None) -> list[Check]:
+    """Highlight new jumps and changes in daily coverage separately from bad keys."""
+    checks = []
+    for table in ("insider_owners", "insider_footnotes"):
+        if table in groups:
+            stats = groups[table][0]
+            checks.append(
+                Check(
+                    f"{table} as-of",
+                    "info",
+                    f"{stats['hidden_records']:,} of {stats['records']:,} rows in {stats['hidden_filings']:,} filings lack verified acceptance",
+                )
+            )
+    if "extreme_returns" in groups:
+        rows = groups["extreme_returns"]
+        counts = Counter(r["review"] for r in rows)
+        detail = ", ".join(f"{key} {counts[key]:,}" for key in sorted(counts)) or "none"
+        prior = (previous or {}).get("quality", {}).get("extreme_returns")
+        if prior is not None:
+            seen = {(x["symbol"], x["trade_date"]) for x in prior}
+            added = sum((r["symbol"], r["trade_date"]) not in seen for r in rows)
+            detail += f", {added:,} new since snapshot {previous['snapshot']}"
+        checks.append(Check("tenfold review", "info", detail))
+    days = groups.get("sessions", [])
+    if len(days) == 21:
+        today = days[0]
+        changes = []
+        for key in ("bars", "traded"):
+            baseline = median(d[key] for d in days[1:])
+            if baseline and abs(today[key] / baseline - 1) > 0.1:
+                changes.append(f"{key} {today[key]:,} vs prior 20-session median {baseline:,.0f}")
+        if changes:
+            checks.append(
+                Check(
+                    "session coverage shift", "warn", today["session"] + ", " + ", ".join(changes)
+                )
+            )
+    return checks
+
+
+def _progress(lake: Lake, groups: dict) -> list[Check]:
+    """Run outcome and the observed market and filing dates have different clocks."""
+    from usequity.steps.sec import last_indexed
+
+    notes = []
+    successful = next(
+        (r for r in reversed(health.runs(lake, last=100)) if r["status"] == "success"), None
+    )
+    if successful:
+        notes.append(f"last successful run ended {successful['finished_at']}")
+    if days := groups.get("sessions"):
+        notes.append(f"latest bar session {days[0]['session']}")
+    if lake.revisions("filings"):
+        through = last_indexed(lake, include_facts=bool(lake.revisions("financial_facts")))
+        notes.append(f"SEC indexed through {through or 'unknown'}")
+    return [Check("data progress", "info", ", ".join(notes))] if notes else []
+
+
 def _figures(found: Views) -> list[Check]:
     """How much of what the data model promises the stored rows give (§6 of the design)."""
     have = set(found.datasets)
@@ -287,6 +369,18 @@ def _figures(found: Views) -> list[Check]:
                 "delisted",
                 "info",
                 f"{with_event:,} of {delisted:,} inactive securities have a delisting event",
+            )
+        )
+    if {"fundamentals", "filings"} <= have:
+        hidden = _count(
+            found,
+            "SELECT count(*) FROM fundamentals d LEFT JOIN filings f USING(cik,accession) WHERE f.accepted_at IS NULL",
+        )
+        checks.append(
+            Check(
+                "fundamentals as-of",
+                "warn" if hidden else "info",
+                f"{hidden:,} vintages lack a verified acceptance time",
             )
         )
     for name in ("adj_factors", "returns"):
@@ -470,6 +564,11 @@ def verify(
         groups = {}
         if datasets is None:
             groups = quality.breakdown(found)
+            groups.update(quality.review(found))
+            prior = saved(lake.root) if whole else None
+            if prior and (prior.get("snapshot") or 0) > (found.snapshot or 0):
+                prior = None
+            checks += _review_checks(groups, prior)
             checks += _invariants(found) + _figures(found) + _summaries(groups)
         at = found.snapshot
         for name in derivations.pending(lake, at):
@@ -477,6 +576,7 @@ def verify(
                 checks.append(Check(f"{name} inputs", "fail", "pending rebuild: run `useq sync`"))
         rows = replay.inspect(lake, found) if whole and not found.unreadable else []
     if whole:
+        checks += _progress(lake, groups)
         checks += _coverage(lake, now)
         checks += [Check("lost cells", "info", note) for note in health.loss_notes(lake)]
         if found.unreadable:

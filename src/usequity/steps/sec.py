@@ -322,7 +322,9 @@ def _accepted_fundamentals(facts: pl.DataFrame, filings: pl.DataFrame) -> pl.Dat
     keys = ["cik", "accession"]
     times = filings.select(*keys, "accepted_at").unique(keys, keep="last")
     relevant = facts.filter(pl.col("concept").is_in(fundamentals.concepts()))
-    return fundamentals.derive(relevant.join(times, on=keys, how="left")).drop("accepted_at")
+    return canonical_vintages(fundamentals.derive(relevant.join(times, on=keys, how="left"))).drop(
+        "accepted_at"
+    )
 
 
 def _derive_for(lake: Lake, fresh: pl.DataFrame, filed: pl.DataFrame) -> pl.DataFrame:
@@ -637,3 +639,103 @@ def refresh(
 def days_to_refresh(last: date, today: date) -> list[date]:
     """The days after *last*, the last one done, up to yesterday."""
     return [last + timedelta(days=offset) for offset in range(1, (today - last).days)]
+
+
+def referenced_filings(
+    path: Path, missing: pl.DataFrame, *, cover: pl.DataFrame | None = None
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Recover acceptance times from an EDGAR bulk archive, never from filing dates.
+
+    A cover page, ownership package or XBRL observation can concern a former
+    listing no longer followed. Keep only the named filings. An accession can
+    occur under multiple issuers, so the issuer, form and date must agree too.
+    Returns the issuer headers and filings, without moving the index cursor.
+    """
+    from usequity.datasets.issuers.sec import parse_issuer
+
+    keys = ["cik", "accession", "form", "filed"]
+    wanted = missing.select(keys).drop_nulls().unique()
+    wanted_ids = set(wanted["accession"])
+    headers = {}
+    frames = []
+    for cik, body in sec.bulk_members(path, set(wanted["cik"]), pages=True):
+        doc = json.loads(body)
+        if "filings" in doc:
+            header = parse_issuer(doc)
+            if header["cik"] != cik:
+                raise ValueError(f"Incorrect issuer in submissions file for {cik}")
+            headers[cik] = header
+            doc = doc["filings"].get("recent", {})
+        if wanted_ids.isdisjoint(doc.get("accessionNumber") or []):
+            continue
+        frames.append(filings_sec.parse_filings(cik, doc))
+    filings = (
+        _sourced(frames, filings_sec.FILING_SCHEMA)
+        .join(wanted, on=keys, how="semi")
+        .drop_nulls("accepted_at")
+        .unique()
+        .sort(keys)
+    )
+    # SEC can list the same submission in two historical pages with a
+    # different document size or path. Only retain fields that agree.
+    submitted = filings.select("cik", "accession")
+    repeated = submitted.is_duplicated()
+    if repeated.any():
+        signature = [*keys, "accepted_at"]
+        repeated_rows = (
+            filings.filter(repeated)
+            .group_by(signature)
+            .agg(
+                pl.when(pl.col(c).n_unique() == 1).then(pl.col(c).first()).alias(c)
+                for c in filings.columns
+                if c not in signature
+            )
+        )
+        unambiguous = repeated_rows.filter(
+            ~repeated_rows.select("cik", "accession").is_duplicated()
+        )
+        filings = pl.concat([filings.filter(~repeated), unambiguous.select(filings.columns)]).sort(
+            keys
+        )
+    if cover is not None:
+        pending = wanted.join(submitted, on=["cik", "accession"], how="anti")
+        extra = cover_references(cover, pending)
+        filings = pl.concat([filings, extra.select(filings.columns)]).sort(keys)
+    issuers = _issuers([headers[c] for c in sorted(set(filings["cik"])) if c in headers])
+    return issuers, filings
+
+
+def cover_references(cover: pl.DataFrame, missing: pl.DataFrame) -> pl.DataFrame:
+    """Recover only fields actually published in the SEC cover-page package."""
+    keys = ["cik", "accession", "filed", "form"]
+    rows = (
+        cover.select(*keys, "accepted_at")
+        .drop_nulls()
+        .unique()
+        .join(missing.select(keys), on=keys, how="semi")
+    )
+    rows = rows.filter(~rows.select("cik", "accession").is_duplicated())
+    return rows.select(
+        [
+            pl.col(c) if c in rows.columns else pl.lit(None, dtype=d).alias(c)
+            for c, d in filings_sec.FILING_SCHEMA.items()
+        ]
+    ).with_columns(source=pl.lit(sec.NAME))
+
+
+def canonical_vintages(rows: pl.DataFrame) -> pl.DataFrame:
+    """Omit exact orphan copies when EDGAR has reissued a filing under a new accession.
+
+    Never impute acceptance. Keep distinct unknown values, and all raw companyfacts.
+    """
+    if not rows["accepted_at"].null_count():
+        return rows
+    known = rows.filter(pl.col("accepted_at").is_not_null())
+    keys = [c for c in rows.columns if c not in {"accession", "accepted_at"}]
+    unknown = rows.filter(pl.col("accepted_at").is_null())
+    peers = known.join(
+        unknown.select("cik", "filed", "form"), on=["cik", "filed", "form"], how="semi"
+    )
+    if peers.is_empty():
+        return rows
+    return pl.concat([known, unknown.join(peers, on=keys, how="anti", nulls_equal=True)])

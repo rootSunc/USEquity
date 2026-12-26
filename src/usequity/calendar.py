@@ -135,6 +135,11 @@ def _early_closes(year: int) -> set[date]:
     return (found - FULL_SESSIONS) | {day for day in EXTRA_EARLY_CLOSES if day.year == year}
 
 
+# SEC filing closures can be exchange sessions, including early closes.
+# https://www.sec.gov/submit-filings/edgar-news-announcements/edgar-will-be-closed-dec-24-2026-dec-25-2026
+EDGAR_CLOSURES = frozenset({date(2026, 12, 24)})
+
+
 def edgar_open(day: date) -> bool:
     """Whether EDGAR ordinarily processes filings on this Eastern calendar date."""
     year = day.year
@@ -153,7 +158,12 @@ def edgar_open(day: date) -> bool:
     }
     if year >= 2021:
         federal.add(_observed(date(year, 6, 19)))
-    return day.weekday() < SATURDAY and day not in federal and day not in UNSCHEDULED_CLOSURES
+    return (
+        day.weekday() < SATURDAY
+        and day not in federal
+        and day not in UNSCHEDULED_CLOSURES
+        and day not in EDGAR_CLOSURES
+    )
 
 
 def sessions(start: date, end: date) -> list[Session]:

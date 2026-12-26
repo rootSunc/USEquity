@@ -1636,7 +1636,7 @@
   },
   "format": "usequity-contract",
   "format_version": 1,
-  "macro_version": "4fd8d30f0f1df8dbd5c902700fd0353967f0f00990f53f946130dc50f4cf5a30",
+  "macro_version": "001f1c8664bee1e5a8cabcca54c93f6d7793d2c143db203985e51f1e48a9533e",
   "package_version": "0.2.0",
   "reads": {
     "adjust": [
@@ -1689,7 +1689,8 @@
           "securities",
           "trading_calendar",
           "daily_bars",
-          "shares_outstanding"
+          "shares_outstanding",
+          "adj_factors"
         ]
       }
     },
@@ -1702,6 +1703,15 @@
       "untracked": "isolated_symbol",
       "version": 2
     },
+    "market_cap": {
+      "count": 1000,
+      "group_by": "security_id",
+      "known_before": "selection_day_after_filing_and_acceptance_eastern",
+      "max_filing_age_days": 400,
+      "share_basis": "as_of_date_or_filed",
+      "share_units": "divide_by_recorded_share_factors_after_basis_through_previous_close",
+      "tie_break": "selection_day_symbol"
+    },
     "receipt_version": 2,
     "universe": [
       "listed_common",
@@ -1709,6 +1719,6 @@
       "liquid",
       "market_cap"
     ],
-    "version": 2
+    "version": 3
   }
 }

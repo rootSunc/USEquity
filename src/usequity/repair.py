@@ -47,6 +47,7 @@ __all__ = [
     "REMOVED",
     "Repair",
     "daily_bars",
+    "filing_references",
     "fundamentals",
     "keep_removed",
     "reverse_split_history",
@@ -249,8 +250,53 @@ def fundamentals(lake: Lake) -> Commit | None:
                     f"{missing} fundamentals lack source facts; finish the SEC fill first"
                 )
             query = pit.vintages("filings", keep_unknown=True)
-            rows = found.frame(f"SELECT * EXCLUDE (accepted_at) FROM ({query})")
+            from usequity.steps.sec import canonical_vintages
+
+            rows = canonical_vintages(found.frame(query)).drop("accepted_at")
         with lake.write("fundamentals-v2") as write:
             if write.replace("fundamentals", rows) != rows.height:
                 raise ValueError("fundamentals: derived rows were rejected")
             return write.commit(message="fundamentals v2: EDGAR acceptance order")
+
+
+def filing_references(lake: Lake, submissions: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Propose new issuer and filing rows for historical references in one snapshot.
+
+    Read only. Use SEC submissions.zip including its older filing pages.
+    A cover-page acceptance serves only for references missing from that archive.
+    Do not replace current issuer metadata or advance the daily filing cursor.
+    """
+    from usequity.steps.sec import referenced_filings
+
+    with sql.views(lake) as found:
+        present = set(found.datasets)
+        # An ownership report without any transactions can still have
+        # reporting owners and footnotes. Follow each acceptance lookup.
+        dependent = {
+            name
+            for name in present
+            if getattr(lake.registry[name].available, "dataset", None) == "filings"
+            and {"cik", "accession", "form", "filed"} <= set(lake.registry[name].columns)
+        }
+        dependent.update(present & {"cover_pages"})
+        if not dependent or not {"filings", "issuers"} <= present:
+            raise ValueError("filing repair requires SEC filings, issuers and a referencing table")
+        wanted = found.frame(
+            " UNION ".join(
+                f"SELECT DISTINCT cik,accession,form,filed FROM {name} ANTI JOIN filings USING(cik,accession)"
+                for name in sorted(dependent)
+            )
+        )
+        cover = (
+            found.frame(
+                "SELECT cik,accession,form,filed,accepted_at FROM cover_pages ANTI JOIN filings USING(cik,accession)"
+            )
+            if "cover_pages" in present
+            else None
+        )
+        existing = found.frame("SELECT cik FROM issuers")
+    headers, rows = referenced_filings(submissions, wanted, cover=cover)
+    all_issuers = pl.concat([existing, headers.select("cik")])
+    return headers.join(existing, on="cik", how="anti"), rows.join(
+        all_issuers, on="cik", how="semi"
+    )

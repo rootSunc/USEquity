@@ -84,11 +84,27 @@ def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFram
         return universe_spans(name, securities, history, bars=bars, sessions=days)
     shares = load(
         "shares_outstanding",
-        columns=["security_id", "filed", "as_of_date", "shares"],
+        columns=[
+            "security_id",
+            "filed",
+            "as_of_date",
+            "shares",
+            "accepted_at",
+            "accession",
+            "share_class",
+        ],
         where=pl.col("security_id").is_not_null()
         & (pl.lit(True) if first is None else pl.col("filed") >= first - timedelta(days=CAP_AGE)),
     )
-    return universe_spans(name, securities, history, bars=bars, sessions=sessions, shares=shares)
+    factors = load(
+        "adj_factors",
+        end=end,
+        columns=["symbol", "ex_date", "share_factor", "flags"],
+        where=pl.col("share_factor") != 1,
+    )
+    return universe_spans(
+        name, securities, history, bars=bars, sessions=sessions, shares=shares, factors=factors
+    )
 
 
 class USLake(Lake):

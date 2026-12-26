@@ -25,8 +25,17 @@ from usequity.datasets import fundamentals
 from usequity.identity import ISSUER_INPUTS
 from usequity.sql import macro_statements
 from usequity.steps.derivations import DERIVATIONS
+from usequity.universe import (
+    CAP_AGE,
+    CAP_COUNT,
+    LIQUID,
+    LIQUID_COUNT,
+    LISTED_COMMON,
+    LISTED_ETF,
+    MARKET_CAP,
+    TRAILING,
+)
 from usequity.universe import INPUTS as UNIVERSE_INPUTS
-from usequity.universe import LIQUID, LIQUID_COUNT, LISTED_COMMON, LISTED_ETF, MARKET_CAP, TRAILING
 
 __all__ = [
     "FORMAT",
@@ -44,7 +53,7 @@ __all__ = [
 FORMAT = "usequity-contract"
 FORMAT_VERSION = 1
 RECEIPT_VERSION = 2
-READ_VERSION = 2
+READ_VERSION = 3
 
 
 def _filename(version: str | None) -> str:
@@ -118,6 +127,15 @@ def build() -> dict[str, Any]:
             },
             "as_of": "available",
             "universe": [LISTED_COMMON, LISTED_ETF, LIQUID, MARKET_CAP],
+            "market_cap": {
+                "count": CAP_COUNT,
+                "max_filing_age_days": CAP_AGE,
+                "known_before": "selection_day_after_filing_and_acceptance_eastern",
+                "share_basis": "as_of_date_or_filed",
+                "share_units": "divide_by_recorded_share_factors_after_basis_through_previous_close",
+                "group_by": "security_id",
+                "tie_break": "selection_day_symbol",
+            },
             "liquid": {
                 "version": 2,
                 "previous_sessions": TRAILING,
