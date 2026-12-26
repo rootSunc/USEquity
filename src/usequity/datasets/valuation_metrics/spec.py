@@ -15,7 +15,10 @@ SPEC = DatasetSpec(
         "filings take effect on the following session). `shares_pit` restates the latest "
         "non-stale (`<= 400` days) class share count to the session's share units using "
         "`adj_factors.share_factor` (excluding inferred splits). `market_cap` is class "
-        "market value (`close * shares_pit`). `issuer_market_cap` aggregates listed common "
+        "market value (`close * shares_pit`). For ADRs `shares_pit` counts depositary shares: "
+        "the reported count over `shares_outstanding.shares_per_security`. Counts flagged "
+        "`unit_error` or `ads_ratio_unknown` are skipped, so an ADR whose filings state no "
+        "ratio has no `market_cap` or ratios. `issuer_market_cap` aggregates listed common "
         "classes plus any unlisted common class reported on the same cover page so "
         "`pe_ttm`, `pb` and `ps_ttm` remain consistent for multi-class issuers."
     ),

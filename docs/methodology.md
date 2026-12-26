@@ -375,6 +375,17 @@ Share counts appear as reported, without adjustment for later splits.
 Check flags for unmatched shares and use `useq check` to review the
 percentage linked to a security.
 
+Some covers tag the count in the wrong unit, such as 89.8 billion shares for
+89.8 million. These rows carry `unit_error`, judged against the counts filed
+before and after, so a later filing can add or clear the flag. A real change
+close to 1,000 times can be flagged by mistake.
+
+Depositary shares count the issuer's ordinary shares. Divide `shares` by
+`shares_per_security` to get listed securities. The ratio comes from the
+security title on the same cover, which most filings before 2020 lack. Rows
+without one carry `ads_ratio_unknown`. The `market_cap` pool and
+`valuation_metrics` skip both flags and use the ratio.
+
 ### `insider_transactions`, `insider_owners`, `insider_footnotes`
 
 Read Forms 3, 4 and 5. Quarterly SEC data from 2006 rounds prices and

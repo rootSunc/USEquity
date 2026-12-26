@@ -279,7 +279,9 @@ def _summaries(groups: dict[str, list[dict]]) -> list[Check]:
                 "shares tied",
                 "info",
                 f"{r['assigned']:,} of {r['records']:,} share counts tied to {r['securities']:,} securities, "
-                f"{r['no_acceptance']:,} rows without acceptance time",
+                f"{r['no_acceptance']:,} rows without acceptance time, "
+                f"{r['unit_errors']:,} in the wrong unit, "
+                f"{r['ads_ratio_unknown']:,} of depositary shares with no stated ratio",
             )
         )
     if "insiders" in groups:

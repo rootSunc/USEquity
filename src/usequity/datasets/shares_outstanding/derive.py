@@ -29,6 +29,10 @@ before a class letter read as ``.`` (``BRK-B`` → ``BRK.B``), and with a last
 class letter split off (``BFB`` → ``BF.B``). A rewritten symbol, or one that
 names a security other than a common stock, counts only when that security is
 the filing issuer's or has no known issuer.
+
+A tied count then gets ``shares_per_security``, from the ADS title on the same
+cover when the security is a depositary share (:mod:`.depositary`), and any count
+in the wrong unit is flagged (:mod:`.units`).
 """
 
 from __future__ import annotations
@@ -37,11 +41,13 @@ from datetime import timedelta
 
 import polars as pl
 
+from usequity.datasets.shares_outstanding import depositary, units
 from usequity.intervals import attach
 
 #: How far outside its first and last bar a security still counts as listed.
 LISTED_SLACK = timedelta(days=30)
 COMMON = ("CS",)
+DEPOSITARY = ("ADRC",)
 SCHEMA = {
     "cik": pl.String,
     "accession": pl.String,
@@ -52,6 +58,7 @@ SCHEMA = {
     "as_of_date": pl.Date,
     "shares": pl.Float64,
     "security_id": pl.String,
+    "shares_per_security": pl.Float64,
     "symbol": pl.String,
     "basis": pl.String,
     "source": pl.String,
@@ -193,14 +200,23 @@ def derive(
         .join(common_symbols, on="accession", how="left")
     )
 
+    named = _titles(cover)
+    foreign = named.filter(
+        pl.Series([depositary.american(title) for title in named["_title"]], dtype=pl.Boolean)
+    )["accession"].unique()
+
     def resolve(frame: pl.DataFrame, basis: str) -> pl.DataFrame:
-        return _resolved(frame, history, securities).with_columns(pl.lit(basis).alias("basis"))
+        return _resolved(frame, history, securities, foreign).with_columns(
+            pl.lit(basis).alias("basis")
+        )
 
     def untied(frame: pl.DataFrame, tied: pl.DataFrame) -> pl.DataFrame:
         return frame.filter(~pl.col("_row").is_in(tied["_row"].implode()))
 
     tied = resolve(
-        rows.filter(pl.col("symbols").list.len() > 0).select("_row", "cik", "filed", "symbols"),
+        rows.filter(pl.col("symbols").list.len() > 0).select(
+            "_row", "cik", "accession", "filed", "symbols"
+        ),
         "cover_symbol",
     )
     tied = pl.concat(
@@ -210,7 +226,9 @@ def derive(
                 untied(rows, tied)
                 .filter(pl.col("share_class") == "", ~pl.col("_classed"))
                 .drop_nulls("_common_symbols")
-                .select("_row", "cik", "filed", pl.col("_common_symbols").alias("symbols")),
+                .select(
+                    "_row", "cik", "accession", "filed", pl.col("_common_symbols").alias("symbols")
+                ),
                 "common_class",
             ),
         ]
@@ -231,7 +249,9 @@ def derive(
                     # A title without a letter fits a letterless class only when it is the only one.
                     title_letter.is_not_null() | (pl.col("_letterless") == 1),
                 )
-                .select("_row", "cik", "filed", pl.col("_plain_symbols").alias("symbols")),
+                .select(
+                    "_row", "cik", "accession", "filed", pl.col("_plain_symbols").alias("symbols")
+                ),
                 "title",
             ),
         ]
@@ -305,7 +325,76 @@ def derive(
         .otherwise(pl.lit(["no_listed_security"]))
         .alias("flags")
     )
+    out = _per_security(out, cover, history, securities)
+    wrong = pl.col("_row").is_in(units.errors(out).implode())
+    out = out.with_columns(
+        pl.when(pl.col("security_id").is_not_null() & pl.col("shares_per_security").is_null())
+        .then(pl.col("flags").list.concat(pl.lit(["ads_ratio_unknown"])))
+        .otherwise(pl.col("flags"))
+        .alias("flags")
+    ).with_columns(
+        pl.when(wrong)
+        .then(pl.col("flags").list.concat(pl.lit(["unit_error"])))
+        .otherwise(pl.col("flags"))
+        .alias("flags")
+    )
     return out.select(list(SCHEMA)).cast(SCHEMA).sort("cik", "filed", "accession", "share_class")
+
+
+def _titles(cover: pl.DataFrame) -> pl.DataFrame:
+    """Each 12(b) title a cover lists, with the ``symbols`` of its row."""
+    return (
+        cover.select("accession", "symbols", pl.col("titles").alias("_title"))
+        .explode("_title")
+        .drop_nulls("_title")
+    )
+
+
+def _per_security(
+    rows: pl.DataFrame, cover: pl.DataFrame, history: pl.DataFrame, securities: pl.DataFrame
+) -> pl.DataFrame:
+    """Add ``shares_per_security``: what one tied security represents, null when not stated.
+
+    The title that counts is the one beside the security's own ticker: a cover can
+    list a sister company's depositary shares, or two classes with their own
+    ratios. All titles are read only when none is beside a ticker it ever had. A
+    security typed as common stock can still trade as depositary shares.
+    """
+    tied = (
+        rows.drop_nulls("security_id")
+        .select("_row", "accession", "security_id")
+        .join(
+            securities.select("security_id", pl.col("asset_type").alias("_type")).unique(
+                "security_id"
+            ),
+            on="security_id",
+            how="left",
+        )
+    )
+    titles = _titles(cover)
+    held = history.drop_nulls("security_id").select("security_id", pl.col("symbol")).unique()
+    own = (
+        titles.explode("symbols")
+        .drop_nulls("symbols")
+        .with_columns(variants(pl.col("symbols")).alias("symbol"))
+        .explode("symbol")
+        .join(held, on="symbol")
+        .group_by("accession", "security_id")
+        .agg(pl.col("_title").unique().alias("_own"))
+    )
+    every = titles.group_by("accession").agg(pl.col("_title").unique().alias("_every"))
+    tied = tied.join(own, on=["accession", "security_id"], how="left").join(
+        every, on="accession", how="left"
+    )
+    ratios = [
+        depositary.per_security(own, every, typed=kind in DEPOSITARY)
+        for own, every, kind in tied.select("_own", "_every", "_type").iter_rows()
+    ]
+    return rows.join(
+        tied.select("_row", pl.Series("shares_per_security", ratios, dtype=pl.Float64)),
+        on="_row",
+        how="left",
+    )
 
 
 def _one_count_per_security(tied: pl.DataFrame, rows: pl.DataFrame) -> pl.DataFrame:
@@ -324,12 +413,17 @@ def _one_count_per_security(tied: pl.DataFrame, rows: pl.DataFrame) -> pl.DataFr
     return alone.select(tied.columns)
 
 
-def _resolved(rows: pl.DataFrame, history: pl.DataFrame, securities: pl.DataFrame) -> pl.DataFrame:
+def _resolved(
+    rows: pl.DataFrame, history: pl.DataFrame, securities: pl.DataFrame, foreign: pl.Series
+) -> pl.DataFrame:
     """Per row, the first of its symbols (as written, then rewritten) a security held on its filing date.
 
     A symbol as written may name another issuer's common stock (a company that
     reincorporated files under a new CIK); a rewritten symbol, or any other kind
-    of security, must be the filing issuer's or have no known issuer. A common
+    of security, must be the filing issuer's or have no known issuer. So must any
+    symbol in a filing that lists depositary shares (*foreign* accessions): beside
+    them the ordinary shares carry their home ticker, which can be another
+    company's here (National Grid's ``NG``). A common
     stock is preferred over any other security the symbol named.
     """
     tried = (
@@ -353,7 +447,11 @@ def _resolved(rows: pl.DataFrame, history: pl.DataFrame, securities: pl.DataFram
             pl.col("_issuer").is_null()
             | (pl.col("_issuer") == pl.col("cik"))
             # An issuer that reincorporated files under a new CIK for the same stock.
-            | ((pl.col("_variant") == 0) & pl.col("asset_type").is_in(COMMON))
+            | (
+                (pl.col("_variant") == 0)
+                & pl.col("asset_type").is_in(COMMON)
+                & ~pl.col("accession").is_in(foreign.implode())
+            )
         )
     )
     return (

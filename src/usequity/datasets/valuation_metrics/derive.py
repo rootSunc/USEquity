@@ -8,6 +8,7 @@ from datetime import date, time
 import polars as pl
 
 from usequity.datasets.adj_factors.spec import SPLIT_INFERRED
+from usequity.datasets.shares_outstanding.usable import flagged, usable
 from usequity.datasets.valuation_metrics.spec import EQUITY_TYPES
 from usequity.intervals import attach
 
@@ -109,6 +110,7 @@ def _prepare_tied_shares(shares: pl.DataFrame) -> pl.DataFrame:
     )
     if shares.is_empty():
         return empty
+    shares = usable(shares)
     cols = set(shares.columns)
     has_acc = "accepted_at" in cols and shares.schema["accepted_at"] != pl.Null
     known_expr = _effective_known_date_expr("filed", "accepted_at") if has_acc else pl.col("filed")
@@ -138,7 +140,12 @@ def _prepare_tied_shares(shares: pl.DataFrame) -> pl.DataFrame:
 
 
 def _prepare_unlisted_shares(shares: pl.DataFrame) -> pl.DataFrame:
-    """Unlisted common classes (e.g. super-voting Class B) per issuer for issuer_market_cap."""
+    """Unlisted common classes (e.g. super-voting Class B) per issuer for issuer_market_cap.
+
+    They are valued at the listed security's price, so for depositary shares they
+    are counted in those. A filing with an unfit count is left out whole: a sum
+    without one of its classes would understate the issuer.
+    """
     empty = pl.DataFrame(
         schema={
             "cik": pl.String,
@@ -164,8 +171,23 @@ def _prepare_unlisted_shares(shares: pl.DataFrame) -> pl.DataFrame:
         & ~pl.col("flags").list.contains("total_of_classes").fill_null(False)
         & ~pl.col("flags").list.contains("classes_not_split").fill_null(False)
     )
+    unlisted = unlisted.join(shares.filter(flagged()), on=["cik", "accession"], how="anti")
     if unlisted.is_empty():
         return empty
+    if "shares_per_security" in cols:
+        ratios = (
+            shares.drop_nulls("shares_per_security")
+            .group_by("cik", "accession")
+            .agg(pl.col("shares_per_security").max().alias("_ratio"))
+        )
+        unlisted = unlisted.join(ratios, on=["cik", "accession"], how="left").with_columns(
+            pl.col("shares") / pl.col("_ratio").fill_null(1.0),
+            # As in usable(): the stated ratio already includes changes up to the filing.
+            pl.when(pl.col("_ratio").fill_null(1.0) != 1)
+            .then("filed")
+            .otherwise("as_of_date")
+            .alias("as_of_date"),
+        )
     per_filing = (
         unlisted.with_columns(
             unlisted_known=known_expr,

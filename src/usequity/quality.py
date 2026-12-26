@@ -71,13 +71,17 @@ _SHARES = f"""
 WITH counts AS (
   SELECT year(c.filed) yr, c.security_id, c.accepted_at,
          CASE WHEN c.security_id IS NULL THEN 'unresolved'
-              ELSE coalesce(s.asset_type, 'unknown') END AS kind
+              ELSE coalesce(s.asset_type, 'unknown') END AS kind,
+         coalesce(list_contains(c.flags, 'unit_error'), false) AS wrong_unit,
+         coalesce(list_contains(c.flags, 'ads_ratio_unknown'), false) AS no_ratio
   FROM shares_outstanding c LEFT JOIN securities s USING (security_id)
 )
 SELECT {_KEYS} count(*) AS records, count(security_id) AS assigned,
     count(DISTINCT security_id) AS securities,
     count(*) - count(security_id) AS unresolved,
-    count(*) - count(accepted_at) AS no_acceptance
+    count(*) - count(accepted_at) AS no_acceptance,
+    count(*) FILTER (WHERE wrong_unit) AS unit_errors,
+    count(*) FILTER (WHERE no_ratio) AS ads_ratio_unknown
 FROM counts {_GROUPS}
 """
 
@@ -300,6 +304,7 @@ def research_coverage(found: Views, holdings: pl.DataFrame) -> pl.DataFrame:
            SELECT DISTINCT h.trade_date,h.security_id
            FROM sample h JOIN shares_outstanding x USING(security_id)
            WHERE h.trade_date-x.filed BETWEEN 1 AND 400 AND x.shares IS NOT NULL
+             AND NOT coalesce(list_has_any(x.flags, ['unit_error', 'ads_ratio_unknown']), false)
              AND (x.accepted_at IS NULL OR CAST(x.accepted_at AT TIME ZONE 'America/New_York' AS DATE)<h.trade_date)
         ), observations AS (
            SELECT DISTINCT d.cik,d.period_end,d.item,CAST(f.accepted_at AT TIME ZONE 'America/New_York' AS DATE) AS known

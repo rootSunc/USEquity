@@ -149,6 +149,7 @@ share_factor|Split multiplier for earlier per-share amounts
 shares|Share count
 institutional_holdings.shares|Shares or principal per amount_type
 shares_after|Shares held after the transaction
+shares_per_security|Counted shares one listed security represents
 short_exempt_volume|Exempt short sale shares
 short_interest|Shares held short
 short_volume|Reported off-exchange short sale shares

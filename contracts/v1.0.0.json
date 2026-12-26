@@ -1589,10 +1589,11 @@
         "security_id": "VARCHAR",
         "share_class": "VARCHAR",
         "shares": "DOUBLE",
+        "shares_per_security": "DOUBLE",
         "source": "VARCHAR",
         "symbol": "VARCHAR"
       },
-      "contract_fingerprint": "a79ecd4101f936a46a2ab3fa6851052a773356efcc13c6b315e2f539bd6f9990",
+      "contract_fingerprint": "772e0fb0e534bddf78b991964411e3e83728f62819b53615dcd905cfc86c984c",
       "fact": [],
       "interval": null,
       "key": [
@@ -1608,7 +1609,7 @@
       ],
       "partition": "year",
       "prices": [],
-      "rule_version": 2,
+      "rule_version": 3,
       "rules": [
         {
           "name": "basis_known",
@@ -1623,11 +1624,15 @@
           "ok": "security_id IS NOT NULL OR len(flags) > 0"
         },
         {
+          "name": "ratio_positive",
+          "ok": "shares_per_security IS NULL OR shares_per_security > 0"
+        },
+        {
           "name": "flags_declared",
-          "ok": "list_has_all(['class_not_mapped', 'classes_not_split', 'no_listed_security', 'tie_ambiguous', 'total_of_classes']::VARCHAR[], flags)"
+          "ok": "list_has_all(['ads_ratio_unknown', 'class_not_mapped', 'classes_not_split', 'no_listed_security', 'tie_ambiguous', 'total_of_classes', 'unit_error']::VARCHAR[], flags)"
         }
       ],
-      "schema_version": 1,
+      "schema_version": 2,
       "sort": [
         "cik",
         "filed",
@@ -1838,7 +1843,7 @@
       ],
       "partition": "month",
       "prices": [],
-      "rule_version": 1,
+      "rule_version": 2,
       "rules": [
         {
           "name": "close_positive",
@@ -1872,7 +1877,7 @@
   },
   "format": "usequity-contract",
   "format_version": 1,
-  "macro_version": "2d100a510c4498044fa671e40d172c186e5ef3612ed0a96ee2ff7d2bdeff58b3",
+  "macro_version": "075082d03f8a82b3a90bcd0003d22cc1c07f2a57ba0049484b05330d0372c4ef",
   "package_version": "1.0.0",
   "reads": {
     "adjust": [
@@ -1945,6 +1950,7 @@
       "known_before": "selection_day_after_filing_and_acceptance_eastern",
       "max_filing_age_days": 400,
       "share_basis": "as_of_date_or_filed",
+      "share_counts": "over_shares_per_security_without_unit_error_or_ads_ratio_unknown",
       "share_units": "divide_by_recorded_share_factors_after_basis_through_previous_close",
       "tie_break": "selection_day_symbol"
     },

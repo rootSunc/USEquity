@@ -132,6 +132,7 @@ def build() -> dict[str, Any]:
                 "max_filing_age_days": CAP_AGE,
                 "known_before": "selection_day_after_filing_and_acceptance_eastern",
                 "share_basis": "as_of_date_or_filed",
+                "share_counts": "over_shares_per_security_without_unit_error_or_ads_ratio_unknown",
                 "share_units": "divide_by_recorded_share_factors_after_basis_through_previous_close",
                 "group_by": "security_id",
                 "tie_break": "selection_day_symbol",

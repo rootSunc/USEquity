@@ -35,6 +35,7 @@ from equitylake_core.sql import (
 
 from usequity.datasets.adj_factors.spec import SPLIT_INFERRED
 from usequity.datasets.fundamentals import pit
+from usequity.datasets.shares_outstanding.spec import UNUSABLE
 from usequity.universe import (
     CAP_AGE,
     CAP_COUNT,
@@ -194,10 +195,13 @@ def _cap_macro(count: int) -> str:
               AND (h.closed IS NULL OR d.prev <= h.closed)
             WHERE b.close IS NOT NULL
         ), counts AS (
-            SELECT security_id, filed, shares, coalesce(as_of_date, filed) AS base,
+            SELECT security_id, filed, shares / coalesce(shares_per_security, 1) AS shares,
+                   CASE WHEN shares_per_security <> 1 THEN filed
+                        ELSE coalesce(as_of_date, filed) END AS base,
                    greatest(filed, CAST(accepted_at AT TIME ZONE 'America/New_York' AS DATE)) AS known
             FROM shares_outstanding
             WHERE security_id IS NOT NULL AND filed IS NOT NULL AND shares IS NOT NULL
+              AND NOT coalesce(list_has_any(flags, {list(UNUSABLE)}), false)
             QUALIFY row_number() OVER (
                 PARTITION BY security_id, known
                 ORDER BY filed DESC, as_of_date DESC NULLS LAST, accepted_at DESC NULLS LAST,

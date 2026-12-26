@@ -164,7 +164,7 @@ def test_quality_matches_terminal_date_and_counts_unique_identities(tmp_path):
             CREATE TABLE returns AS SELECT 'WIN' symbol, DATE '2024-01-03' trade_date,
               0.3 delisting_return, []::VARCHAR[] flags;
             CREATE TABLE shares_outstanding AS SELECT 'S' security_id, DATE '2023-01-01' filed,
-              NULL::TIMESTAMP accepted_at;
+              NULL::TIMESTAMP accepted_at, ['unit_error', 'ads_ratio_unknown'] flags;
             CREATE TABLE insider_transactions AS SELECT * FROM (VALUES
                 ('A','1','4', DATE '2024-01-01'),('A','1','4', DATE '2024-01-01'),
                 ('B','2','4', DATE '2024-01-01')
@@ -177,7 +177,12 @@ def test_quality_matches_terminal_date_and_counts_unique_identities(tmp_path):
     assert event["missing"] == event["unmarked"] == 1 and not event["unestimated"]
     bars = groups["bars"][0]
     assert (bars["records"], bars["unresolved"], bars["securities"]) == (4, 1, 1)
-    assert groups["shares"][0]["no_acceptance"] == 1
+    shares = groups["shares"][0]
+    assert (shares["no_acceptance"], shares["unit_errors"], shares["ads_ratio_unknown"]) == (
+        1,
+        1,
+        1,
+    )
     xml = groups["insiders"][0]
     assert (xml["filings"], xml["no_filing"], xml["no_acceptance"], xml["hidden_records"]) == (
         2,
@@ -263,7 +268,8 @@ def test_sample_coverage_requires_same_period_prior_acceptance_and_keeps_unknown
         con.execute("""
             CREATE TABLE securities AS SELECT 'A' security_id,'11' cik;
             CREATE TABLE shares_outstanding AS SELECT 'A' security_id, DATE '2024-04-04' filed,
-                12 shares,TIMESTAMPTZ '2024-04-05 13:00:00+00' accepted_at;
+                12 shares,TIMESTAMPTZ '2024-04-05 13:00:00+00' accepted_at,
+                []::VARCHAR[] flags;
             CREATE TABLE filings AS SELECT '11' cik,'1' accession,TIMESTAMPTZ '2024-04-04 13:00:00+00' accepted_at;
             CREATE TABLE fundamentals AS SELECT '11' cik,'1' accession, date '2024-04-04' filed,
                item,1 AS value,'quarter' period_type,IF(item='revenue',date '2023-12-31',date '2024-03-31') AS period_end
@@ -285,6 +291,8 @@ def test_sample_coverage_requires_same_period_prior_acceptance_and_keeps_unknown
         assert totals() == (2, 1, 1, 1, 0.7)
         con.execute("UPDATE filings SET accepted_at=TIMESTAMPTZ '2024-05-01 05:00:00+00'")
         assert totals() == (2, 1, 0, 0, 0.0)
+        con.execute("UPDATE shares_outstanding SET flags=['unit_error']")
+        assert totals() == (2, 0, 0, 0, 0.0)
         with pytest.raises(ValueError, match="one dated"):
             quality.research_coverage(found, pl.concat([sample, sample]))
 

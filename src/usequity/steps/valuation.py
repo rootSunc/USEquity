@@ -90,6 +90,7 @@ def compute(lake: Lake) -> pl.DataFrame:
                 "share_class": pl.String,
                 "as_of_date": pl.Date,
                 "shares": pl.Float64,
+                "shares_per_security": pl.Float64,
                 "security_id": pl.String,
                 "flags": pl.List(pl.String),
             },

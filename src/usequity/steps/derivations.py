@@ -108,7 +108,7 @@ DERIVATIONS: dict[str, Derivation] = {
         ),
         _derivation(
             "shares_outstanding",
-            2,
+            3,
             {
                 "cover_pages",
                 "financial_facts",
@@ -118,7 +118,12 @@ DERIVATIONS: dict[str, Derivation] = {
                 "daily_bars",
             },
             {"security_attributes"},
-            ("usequity.datasets.shares_outstanding.derive", "usequity.steps.shares"),
+            (
+                "usequity.datasets.shares_outstanding.derive",
+                "usequity.datasets.shares_outstanding.depositary",
+                "usequity.datasets.shares_outstanding.units",
+                "usequity.steps.shares",
+            ),
         ),
         _derivation(
             "filing_events",
@@ -150,7 +155,7 @@ DERIVATIONS: dict[str, Derivation] = {
         ),
         _derivation(
             "valuation_metrics",
-            1,
+            2,
             {
                 "daily_bars",
                 "adj_factors",
@@ -161,7 +166,11 @@ DERIVATIONS: dict[str, Derivation] = {
                 "filings",
             },
             {"daily_bars", "securities", "security_attributes"},
-            ("usequity.datasets.valuation_metrics.derive", "usequity.steps.valuation"),
+            (
+                "usequity.datasets.valuation_metrics.derive",
+                "usequity.datasets.shares_outstanding.usable",
+                "usequity.steps.valuation",
+            ),
         ),
     )
 }

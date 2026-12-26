@@ -437,7 +437,12 @@ def test_market_cap_compounds_changes_across_rename_without_passing_them_to_a_ne
         con.register("securities", securities)
         con.register("_universe_identity", history)
         con.register("daily_bars", bars)
-        con.register("shares_outstanding", shares)
+        con.register(
+            "shares_outstanding",
+            shares.with_columns(
+                shares_per_security=pl.lit(1.0), flags=pl.lit([], dtype=pl.List(pl.String))
+            ),
+        )
         con.register("adj_factors", factors)
         con.execute(sql._cap_macro(1))
         assert (

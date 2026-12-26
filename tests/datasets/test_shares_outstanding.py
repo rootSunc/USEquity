@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import zipfile
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import polars as pl
 import pytest
@@ -12,10 +12,17 @@ from equitylake_core.source import Fetcher, Policy, Response
 
 from usequity import REGISTRY, USLake
 from usequity.datasets.cover_pages import sec as notes
-from usequity.datasets.shares_outstanding import derive
+from usequity.datasets.shares_outstanding import derive, usable
+from usequity.datasets.shares_outstanding.depositary import american, per_security, ratio
+from usequity.datasets.shares_outstanding.units import errors
+from usequity.datasets.valuation_metrics.derive import (
+    _prepare_tied_shares,
+    _prepare_unlisted_shares,
+)
 from usequity.health import Report
 from usequity.steps import cover
 from usequity.steps.shares import rederive
+from usequity.universe import _counts
 
 NUM = ["adsh", "tag", "version", "ddate", "qtrs", "uom", "dimh", "iprx", "value", "coreg"]
 TXT = ["adsh", "tag", "version", "ddate", "qtrs", "dimh", "coreg", "value"]
@@ -346,3 +353,219 @@ def test_packages_are_read_once_and_counts_derived_once_per_change(lake, tmp_pat
     ]
     rederive(lake, report)
     assert len(report.commits) == 1
+
+
+@pytest.mark.parametrize(
+    ("title", "shares"),
+    [
+        ("American Depositary Shares, each representingone ordinary share, nominal value", 1),
+        ("American Depositary Shares, each representing tenordinary shares", 10),
+        ("ADSs, each representing ten thousand (10,000) Ordinary Shares", 10_000),
+        ("ADSs, each representing eight hundred Ordinary Shares", 800),
+        ("ADSs, each representing one hundred and fifty ordinary shares", 150),
+        ("AmericanDepositaryShares,eachrepresenting five-hundred Ordinary Shares*", 500),
+        ("American depositary shares, each representing 4,800 Class A ordinary shares", 4800),
+        ("ADSs, each ADS represents four and one half (4.5) Class A ordinary shares", 4.5),
+        ("American Depositary Shares (each representing 1/2 of a share of Common Stock)", 0.5),
+        ("American Depositary Shares, each representing one-half of one ordinary share", 0.5),
+        ("ADSs, every two (2) ADSs representing one (1) Class A Ordinary Share", 0.5),
+        ("American depositary shares, every two ADSs representing three shares", 1.5),
+        ("American Depositary Shares, each representing five", 5),
+        ("American Depositary Shares, each representing four 25p ordinary shares", 4),
+        # The word and the numeral disagree, two ratios, or none.
+        ("ADSs, each representing five (6) ordinary shares", None),
+        ("ADSs, each representing 200 shares (each representing 10 shares before)", None),
+        ("American Depositary Shares representing Ordinary Shares", None),
+        ("American Depositary Shares", None),
+    ],
+)
+def test_a_title_gives_the_shares_one_ads_represents(title, shares):
+    assert american(title)
+    assert ratio(title) == shares
+
+
+def test_a_bank_preferred_in_depositary_form_is_not_an_american_depositary_share():
+    assert not american("Depositary Shares, each representing a 1/1,000th interest in a share")
+
+
+def test_the_title_beside_the_ticker_decides():
+    plc = "Ordinary Shares each represented by American Depositary Shares"
+    # Carnival Corporation's cover also lists the plc's ADSs.
+    assert per_security(["Common Stock ($0.01 par value)"], [plc], typed=False) == 1
+    assert per_security(["American Depositary Shares"], ["Common Stock"], typed=False) is None
+    assert per_security(None, None, typed=False) == 1
+    assert per_security(None, None, typed=True) is None
+    assert per_security(["Common Stock"], ["ADSs, each representing 5 shares"], typed=True) == 5
+
+
+FOREIGN_LISTED = [
+    ("TSM", "TS", "c-tsm", "ADRC"),
+    ("OLDA", "OL", "c-old", "ADRC"),
+    ("OPRA", "OP", "c-op", "CS"),
+    ("CCL", "CC", "c-ccl", "CS"),
+    ("NG", "NO", "c-nova", "CS"),
+]
+FOREIGN_HISTORY = pl.DataFrame(
+    [(symbol, None, None, sid, None) for symbol, sid, _, _ in FOREIGN_LISTED],
+    schema={
+        "symbol": pl.String,
+        "start_date": pl.Date,
+        "end_date": pl.Date,
+        "security_id": pl.String,
+        "line": pl.String,
+    },
+    orient="row",
+)
+FOREIGN_SECURITIES = pl.DataFrame(
+    [(sid, cik, kind, symbol) for symbol, sid, cik, kind in FOREIGN_LISTED],
+    schema=["security_id", "cik", "asset_type", "name"],
+    orient="row",
+)
+FOREIGN_SPANS = pl.DataFrame(
+    {
+        "security_id": [row[1] for row in FOREIGN_LISTED],
+        "first_bar": [date(2016, 1, 4)] * len(FOREIGN_LISTED),
+        "last_bar": [date(2026, 11, 30)] * len(FOREIGN_LISTED),
+    }
+)
+
+
+def _derive_foreign(rows):
+    return derive(
+        _cover(rows), NO_FACTS, NO_FILINGS, FOREIGN_HISTORY, FOREIGN_SECURITIES, FOREIGN_SPANS
+    )
+
+
+def test_depositary_shares_get_their_covers_ratio_or_a_flag():
+    ads = "American Depositary Shares, each representing "
+    found = _derive_foreign(
+        [
+            ("c-tsm", "t1", D, "", 25e9, ["TSM"], [ads + "five common shares"]),
+            ("c-old", "o1", D, "", 1e9, ["OLDA"], ["American Depositary Shares"]),
+            ("c-op", "p1", D, "", 2e8, ["OPRA"], [ads + "two ordinary shares"]),
+            ("c-ccl", "k1", D, "", 1.2e9, [], []),
+            ("c-ccl", "k1", D, "ClassOfStock=CommonStock", None, ["CCL"], ["Common Stock"]),
+            ("c-ccl", "k1", D, "LegalEntity=Plc", None, ["CUK"], [ads.split(",")[0]]),
+            # National Grid: its London ticker is NovaGold's here.
+            ("c-grid", "g1", D, "ClassOfStock=Ads", None, ["NGG"], [ads + "five shares"]),
+            ("c-grid", "g1", D, "ClassOfStock=OrdinaryShares", 5e9, ["NG"], ["Ordinary Shares"]),
+        ]
+    )
+    counted = found.filter(pl.col("shares").is_not_null())
+    got = {
+        r["accession"]: (r["security_id"], r["shares_per_security"], r["flags"])
+        for r in counted.iter_rows(named=True)
+    }
+    assert got == {
+        "t1": ("TS", 5.0, []),
+        "o1": ("OL", None, ["ads_ratio_unknown"]),
+        "p1": ("OP", 2.0, []),
+        "k1": ("CC", 1.0, []),
+        "g1": (None, None, ["class_not_mapped"]),
+    }
+    assert counted.filter(pl.col("accession") == "t1")["shares"].item() == 25e9  # as reported
+    fit = _counts(counted.with_columns(as_of_date=pl.lit(date(2023, 12, 31))))
+    assert dict(fit.select("security_id", "shares").rows()) == {"TS": 5e9, "OP": 1e8, "CC": 1.2e9}
+    # The ratio is as of the filing, so ADS splits before it are already in it.
+    assert dict(fit.select("security_id", "base").rows()) == {
+        "TS": D,
+        "OP": D,
+        "CC": date(2023, 12, 31),
+    }
+    assert _prepare_tied_shares(counted).select("security_id", "shares_raw").rows() == [
+        ("CC", 1.2e9),
+        ("OP", 1e8),
+        ("TS", 5e9),
+    ]
+
+
+def _series(*counts, security="S", start=0):
+    return pl.DataFrame(
+        [
+            (start + i, "c", "", security, D + timedelta(days=90 * i), None, f"a{i:03}", float(n))
+            for i, n in enumerate(counts)
+        ],
+        schema={
+            "_row": pl.UInt32,
+            "cik": pl.String,
+            "share_class": pl.String,
+            "security_id": pl.String,
+            "filed": pl.Date,
+            "accepted_at": pl.Datetime("us", "UTC"),
+            "accession": pl.String,
+            "shares": pl.Float64,
+        },
+        orient="row",
+    )
+
+
+@pytest.mark.parametrize(
+    ("counts", "wrong"),
+    [
+        # One filing in the wrong unit (PKG, SNDX), first, last, and a run of them (CCRN).
+        ([89.9e6, 89.8e6, 89.8e9, 89.8e6, 89.8e6], [2]),
+        ([60.2e6, 68442.572, 68.8e6], [1]),
+        ([112.7e9, 110.9e6, 111.2e6, 111.5e6], [0]),
+        ([89.9e6, 89.8e6, 89.8e6, 89.2e9], [3]),
+        ([37.4e6, 37.5e6, 37.5e9, 37.6e9, 38.0e9, 38.1e6, 38.2e6, 38.3e6], [2, 3, 4]),
+        # Good and wrong filings in turn (LTRX): the good one between is kept.
+        ([35.0e6, 35.1e6, 34.8e9, 35.1e6, 36.2e9, 36.5e6, 36.6e6], [2, 4]),
+        # Two counts cannot say which is right.
+        ([34604.0, 58.1e6], [0, 1]),
+        # Real changes: a split, a merger's 100 shares, a listing that grew the count 1,786 times.
+        ([10e6, 10e6, 40e6, 41e6], []),
+        ([147e6, 148e6, 100.0, 100.0], []),
+        ([1.31e6, 1.31e6, 1.31e6, 2.34e9, 2.34e9], []),
+        # A reverse split hides the round factor (BIOL).
+        ([153e6, 6.2e6, 6.9e6, 7.2e6, 26.3e9, 27.7e6, 1.04e6, 2.3e6], [4]),
+        ([0.0, 5e6, 5.1e6], []),
+    ],
+)
+def test_counts_in_the_wrong_unit_are_told_from_real_changes(counts, wrong):
+    assert sorted(errors(_series(*counts)).to_list()) == wrong
+
+
+def test_each_security_is_judged_by_its_own_counts():
+    mixed = pl.concat([_series(5e6, 5e6, 5e6), _series(5e9, 5e9, 5e9, security="T", start=10)])
+    assert errors(mixed).is_empty()
+
+
+def test_a_wrong_unit_falls_back_to_the_last_good_count():
+    quarters = [date(2023, 5, 1), date(2023, 8, 1), date(2023, 11, 1), date(2024, 2, 1)]
+    counts = [1.20e9, 1.21e12, 1.22e9, 1.23e9]
+    found = _derive_foreign(
+        [
+            ("c-ccl", f"q{i}", day, "", n, ["CCL"], ["Common Stock"])
+            for i, (day, n) in enumerate(zip(quarters, counts, strict=True))
+        ]
+    )
+    assert found["flags"].to_list() == [[], ["unit_error"], [], []]
+    assert found["shares"].to_list() == counts
+    assert usable(found)["filed"].to_list() == [quarters[0], *quarters[2:]]
+
+
+def test_unlisted_classes_are_counted_in_depositary_shares_or_not_at_all():
+    title = "American Depositary Shares, each representing two Class A shares"
+    a, b = "ClassOfStock=CommonClassA", "ClassOfStock=CommonClassB"
+    found = _derive_foreign(
+        [
+            ("c-tsm", "t1", D, a, 6e8, ["TSM"], [title]),
+            ("c-tsm", "t1", D, b, 2e8, [], []),
+            ("c-old", "o1", D, a, 6e8, ["OLDA"], ["American Depositary Shares"]),
+            ("c-old", "o1", D, b, 2e8, [], []),
+        ]
+    )
+    unlisted = _prepare_unlisted_shares(found)
+    assert unlisted.select("cik", "unlisted_raw", "unlisted_base").rows() == [("c-tsm", 1e8, D)]
+
+
+def test_rows_from_before_the_ratio_column_read_as_one_share_each():
+    old = pl.DataFrame(
+        {"shares": [7.0], "flags": [[]], "shares_per_security": [None]},
+        schema={
+            "shares": pl.Float64,
+            "flags": pl.List(pl.String),
+            "shares_per_security": pl.Float64,
+        },
+    )
+    assert usable(old)["shares"].to_list() == [7.0]

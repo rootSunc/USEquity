@@ -45,6 +45,7 @@ import polars as pl
 from equitylake_core.realtime import RealtimeUnavailable, Session, UnknownSymbol
 
 from usequity.calendar import EASTERN, sessions
+from usequity.datasets.shares_outstanding.usable import usable
 from usequity.universe import CAP_AGE
 
 logger = logging.getLogger(__name__)
@@ -302,13 +303,21 @@ class USMarket:
         ratios = _ratios(actions)
         counts = self._read(
             "shares_outstanding",
-            columns=["security_id", "filed", "as_of_date", "shares"],
+            columns=[
+                "security_id",
+                "filed",
+                "as_of_date",
+                "shares",
+                "shares_per_security",
+                "flags",
+            ],
             where=(pl.col("filed") < day) & (pl.col("filed") >= day - timedelta(days=CAP_AGE)),
         )
         counts = (
             pl.DataFrame(schema={"security_id": pl.Utf8, "_shares": pl.Float64})
             if counts is None
-            else counts.drop_nulls(["security_id", "shares"])
+            else usable(counts)
+            .drop_nulls(["security_id", "shares"])
             .sort("filed", "as_of_date")
             .group_by("security_id")
             .last()

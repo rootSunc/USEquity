@@ -10,12 +10,17 @@ FLAGS = {
     "class_not_mapped": "a class no listed security could be tied to (often an unlisted class)",
     "no_listed_security": "the issuer had no listed common stock around the filing",
     "tie_ambiguous": "another count of the same filing was tied to the same security as directly",
+    "unit_error": "about 10^3, 10^6 or 10^9 times off the counts filed around it: a units mistake",
+    "ads_ratio_unknown": "tied to depositary shares whose cover does not say what one represents",
 }
+#: Flags of a count that must not be multiplied by a price.
+UNUSABLE = ("unit_error", "ads_ratio_unknown")
 #: How a count was tied to its security, most direct first.
 BASES = ("cover_symbol", "common_class", "title", "class_map", "sole_listed")
 
 SPEC = DatasetSpec(
     name="shares_outstanding",
+    schema_version=2,
     description=(
         "Common shares outstanding from filing cover pages, tied to the security they count. "
         "One row per filing and share class: the count from `cover_pages` (SEC Notes data "
@@ -29,7 +34,12 @@ SPEC = DatasetSpec(
         "filing of the issuer tied the class to; `sole_listed` the issuer's only listed "
         "common stock. A row with no security is kept and flagged: an issuer total, an "
         "unlisted class, or a count that cannot be split. Counts are as reported; a split "
-        "after `as_of_date` is not applied."
+        "after `as_of_date` is not applied. `shares_per_security` is how many counted shares "
+        "one listed security represents: 1, or for depositary shares the number the same "
+        "filing's cover states, as of `filed`. Divide by it to get listed securities, and when "
+        "it is not 1 apply only splits after `filed`. Skip rows flagged "
+        "`unit_error` or `ads_ratio_unknown` when valuing. A `unit_error` is judged against "
+        "the counts before and after it, so a later filing can add or clear one."
     ),
     columns={
         "cik": "VARCHAR",
@@ -41,6 +51,8 @@ SPEC = DatasetSpec(
         "as_of_date": "DATE",
         "shares": "DOUBLE",
         "security_id": "VARCHAR",
+        # Counted shares one listed security represents; null when untied or unknown.
+        "shares_per_security": "DOUBLE",
         # The trading symbol the cover named for the class, when it named one.
         "symbol": "VARCHAR",
         "basis": "VARCHAR",
@@ -56,6 +68,7 @@ SPEC = DatasetSpec(
         Rule("basis_known", f"basis IS NULL OR basis IN {BASES}"),
         Rule("security_has_a_basis", "(security_id IS NULL) = (basis IS NULL)"),
         Rule("unassigned_is_flagged", "security_id IS NOT NULL OR len(flags) > 0"),
+        Rule("ratio_positive", "shares_per_security IS NULL OR shares_per_security > 0"),
         flags.declared(FLAGS),
     ),
     available="accepted_at",

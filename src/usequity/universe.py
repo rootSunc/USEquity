@@ -35,6 +35,7 @@ import polars as pl
 
 from usequity.calendar import EASTERN
 from usequity.datasets.adj_factors.spec import SPLIT_INFERRED
+from usequity.datasets.shares_outstanding.usable import usable
 
 LISTED_COMMON = "listed_common"
 LISTED_ETF = "listed_etf"
@@ -297,7 +298,12 @@ def _covers(day: str) -> pl.Expr:
 
 
 def _counts(shares: pl.DataFrame) -> pl.DataFrame:
-    """Make a count usable after both filing and acceptance, keeping its original basis."""
+    """Make a count usable after both filing and acceptance, keeping its original basis.
+
+    Counts in the wrong unit and depositary shares of an unknown ratio are left
+    out, so an earlier good count stays in use (:mod:`usequity.datasets.shares_outstanding`).
+    """
+    shares = usable(shares)
     known = pl.col("filed")
     if "accepted_at" in shares.columns and shares.schema["accepted_at"] != pl.Null:
         accepted = pl.col("accepted_at").dt.convert_time_zone(str(EASTERN)).dt.date()
