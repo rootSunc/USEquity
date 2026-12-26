@@ -20,17 +20,19 @@ so it counts in ``ret`` and not ``retx``. A dividend the factors left out
 The delisting return sits on a delisted security's last bar, so a security
 has at most one. Its value, first that applies:
 
-1. an Alpaca cash or stock merger of the last ticker from three days before
+1. a cash or stock merger of the last ticker from three days before
    the last bar to ``MERGER_DAYS`` after the delisting: the cash, plus the
-   shares at the acquirer's first close on or after the merger day (within
-   ``ACQUIRER_DAYS``); an acquirer with no close leaves it missing;
-2. an Alpaca worthless removal in the same window: nothing;
-3. a merger whose target filed no 425 around it (so no stock part is
+   shares at the acquirer's first traded close on or after the merger day (within
+   ``ACQUIRER_DAYS``); an acquirer with no trade leaves it missing;
+2. a worthless removal in that window or a verified later cancellation: nothing;
+3. a documented continuation into a specific line at its first traded close;
+4. an issuer estimate of redemption proceeds from a full SPAC wind-down;
+5. a merger whose target filed no 425 around it (so no stock part is
    known), a SPAC liquidation, or an exchange-traded fund or note (``FUNDS``)
    closing: the last close, flagged estimated. E1: a cash merger's last
    close is within 2% of its price 94% of the time; a SPAC returns its trust
    and a fund its net asset value, both near the last close;
-4. anything else: missing, flagged.
+6. anything else: missing, flagged.
 
 The ``continues`` reason's successor is not a value: it is another security
 of the same CIK and type, which for a fund trust is a different fund (PASS
@@ -40,10 +42,13 @@ to EDZ) and for a stock may be a class at another ratio. Valued 1:1, only
 
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import timedelta
 
 import polars as pl
 
+from usequity.datasets.corporate_actions.disclosures import RECEIPTS
+from usequity.datasets.corporate_actions.settlements import ACQUIRER_DAYS, TERMINAL
 from usequity.datasets.returns.spec import (
     DELISTING_RETURN_ESTIMATED,
     DELISTING_RETURN_MISSING,
@@ -69,8 +74,6 @@ SCHEMA = {
 MERGER_DAYS = timedelta(days=30)
 #: How long before the last bar it may (Alpaca dates some on the last trading day).
 MERGER_BEFORE = timedelta(days=3)
-#: How long after the merger day the acquirer's first close may come.
-ACQUIRER_DAYS = 10
 #: Exchange-traded funds and notes, which close at about their last price.
 FUNDS = ("ETF", "ETN", "ETS", "ETV")
 #: The window around the delisting in which a 425 by the target means a stock part.
@@ -79,6 +82,9 @@ ESTIMATED_REASONS = ("spac_liquidation",)
 #: Bars without a trade before a bar after which its previous close is too old (measured
 #: 2026-12-09: before a jump over 10x there are either 0-4 such bars or 20 and more).
 STALE_BARS = 20
+# With no bars at all, a month without a post-consolidation price also
+# breaks the daily chain. Keep the action and the previous date for audit.
+SPLIT_GAP = timedelta(days=30)
 #: A bar's close this many times the previous one (either way), split-adjusted, is a jump.
 JUMP = 10.0
 #: A jump the next bar takes back to within this share of it, in logs, is a bad print.
@@ -101,7 +107,8 @@ def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> p
 
     *bars* has ``symbol``, ``trade_date``, ``close`` and may have ``volume``; *factors* is
     ``adj_factors``. ``_flags`` lists what empties or marks a return: ``stale_prev`` where
-    :data:`STALE_BARS` or more bars without a trade come right before the bar, a bad print
+    :data:`STALE_BARS` or more bars without a trade come right before the bar
+    or a reverse split has waited longer than :data:`SPLIT_GAP` for a bar, a bad print
     (:data:`JUMP`, :data:`BOUNCE`) on it and the bar after, and the flags of
     :data:`CARRIED` of the factors due on it.
     """
@@ -146,9 +153,18 @@ def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> p
     )
     prev = pl.col("_prev_close")
     priced = prev.is_not_null() & (prev > 0)
+    gap = pl.col("trade_date") - pl.col("prev_date")
+    # No intervening rows at all can be an even longer break than a run
+    # of frozen closes. Never bridge a half-year hole, or a gap over a
+    # month with a tenfold discontinuity, even if a ticker is unchanged.
+    interrupted = (
+        pl.col("_split_gap").fill_null(False)
+        | (gap >= timedelta(days=180))
+        | ((gap > SPLIT_GAP) & _jump(pl.col("close") / (prev * pl.col("_sf"))))
+    ).fill_null(False)
     rows = rows.with_columns(
-        pl.when(priced).then(pl.col("close") / (prev * pl.col("_sf"))).alias("_x"),
-        (priced & pl.col("_stale")).alias("_stale"),
+        pl.when(priced & ~interrupted).then(pl.col("close") / (prev * pl.col("_sf"))).alias("_x"),
+        (priced & (pl.col("_stale") | interrupted)).alias("_stale"),
         pl.col("_carried").list.contains(SPLIT_INFERRED).alias("_inferred"),
     )
     rows = _bad_prints(rows)
@@ -163,6 +179,7 @@ def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> p
         "symbol",
         "security_id",
         "close",
+        "_traded",
         "_entity",
         "_x",
         pl.when(priced).then(pl.col("prev_date")).alias("prev_date"),
@@ -208,6 +225,7 @@ def _due(factors: pl.DataFrame, days: pl.DataFrame, history: pl.DataFrame) -> pl
         "_pf": pl.Float64,
         "_sf": pl.Float64,
         "_df": pl.Float64,
+        "_split_gap": pl.Boolean,
         "_carried": pl.List(pl.String),
     }
     if factors.is_empty():
@@ -228,6 +246,9 @@ def _due(factors: pl.DataFrame, days: pl.DataFrame, history: pl.DataFrame) -> pl
             pl.col("price_factor").product().alias("_pf"),
             pl.col("share_factor").product().alias("_sf"),
             pl.col("dividend_factor").product().alias("_df"),
+            ((pl.col("share_factor") > 1) & (pl.col("trade_date") - pl.col("ex_date") > SPLIT_GAP))
+            .any()
+            .alias("_split_gap"),
             pl.col("flags")
             .list.explode(keep_nulls=False, empty_as_null=False)
             .unique()
@@ -316,7 +337,7 @@ def delisting_returns(
     flags = (
         pl.when(pl.col("delisting_return").is_null())
         .then(pl.lit([DELISTING_RETURN_MISSING]))
-        .when(pl.col("delisting_basis") == "last_close")
+        .when(pl.col("delisting_basis").is_in(["last_close", "redemption_estimate"]))
         .then(pl.lit([DELISTING_RETURN_ESTIMATED]))
         .otherwise(pl.lit([], dtype=pl.List(pl.String)))
     )
@@ -326,55 +347,127 @@ def delisting_returns(
 
 
 def _terms(last: pl.DataFrame, actions: pl.DataFrame, rows: pl.DataFrame) -> pl.DataFrame:
-    """``security_id``, ``_basis``, ``_value`` from the first Alpaca merger or worthless removal."""
+    """Match the outgoing class before looking up any consideration."""
     schema = {"security_id": pl.String, "_basis": pl.String, "_value": pl.Float64}
-    wanted = actions.filter(
-        pl.col("action_type").is_in(["cash_merger", "stock_merger", "worthless"])
-    )
-    if wanted.is_empty():
+    by_symbol = defaultdict(list)
+    for row in actions.filter(pl.col("action_type").is_in(TERMINAL)).iter_rows(named=True):
+        by_symbol[row["symbol"]].append(row)
+
+    # A filing names a single outgoing class. Neither its delayed cancellation
+    # nor a change of ticker is transferable to the next holder of the symbol.
+    disclosed = {(r.symbol, r.effective): r for r in RECEIPTS if r.basis in TERMINAL}
+    other = {
+        (r.security_id, r.last_trade, r.symbol): r for r in RECEIPTS if r.basis not in TERMINAL
+    }
+    selected = []
+    for sid, ticker, final, day, removed in last.select(
+        "security_id", "symbol", "_last_symbol", "trade_date", "_delisted"
+    ).iter_rows():
+        choices = []
+        for symbol in dict.fromkeys((ticker, final)):
+            for event in by_symbol[symbol]:
+                ex = event["ex_date"]
+                kind = event["action_type"]
+                receipt = disclosed.get((symbol, ex))
+                if receipt and (receipt.security_id != sid or receipt.last_trade != day):
+                    continue
+                confirmed = receipt and kind == receipt.basis and event.get("source") == "sec"
+                if ex < day - MERGER_BEFORE or (ex > removed + MERGER_DAYS and not confirmed):
+                    continue
+                if receipt and (
+                    kind != receipt.basis
+                    or event["cash"] != receipt.cash
+                    or event["new_shares"] != receipt.units
+                    or event["new_symbol"] not in (None, receipt.recipient)
+                ):
+                    raise ValueError(f"Conflicting settlement terms for {symbol} on {ex}")
+                rank = (kind == "worthless", ex, kind, event["seq"])
+                choices.append((rank, event, receipt))
+        if choices:
+            _, event, receipt = min(choices, key=lambda c: c[0])
+            selected.append(
+                (
+                    sid,
+                    event["action_type"],
+                    event["ex_date"],
+                    (receipt.quote_from if receipt else None) or event["ex_date"],
+                    receipt.recipient if receipt else event["new_symbol"],
+                    receipt.recipient_id if receipt else None,
+                    event["new_shares"],
+                    (event["cash"] or 0) + (receipt.distribution if receipt else 0)
+                    if event["action_type"] == "stock_merger"
+                    else event["cash"],
+                )
+            )
+        elif r := other.get((sid, day, ticker)):
+            selected.append(
+                (
+                    sid,
+                    r.basis,
+                    r.effective,
+                    r.effective,
+                    r.recipient,
+                    r.recipient_id,
+                    r.units,
+                    r.cash,
+                )
+            )
+    if not selected:
         return pl.DataFrame(schema=schema)
-    keys = pl.concat(
-        [
-            last.select(
-                "security_id", pl.col("symbol").alias("_ticker"), "trade_date", "_delisted"
-            ),
-            last.select(
-                "security_id", pl.col("_last_symbol").alias("_ticker"), "trade_date", "_delisted"
-            ).drop_nulls("_ticker"),
-        ]
-    ).unique()
-    matched = (
-        keys.join(wanted, left_on="_ticker", right_on="symbol")
-        .filter(
-            pl.col("ex_date") >= pl.col("trade_date") - MERGER_BEFORE,
-            pl.col("ex_date") <= pl.col("_delisted") + MERGER_DAYS,
-        )
-        .sort("security_id", pl.col("action_type") == "worthless", "ex_date", "action_type", "seq")
-        .unique("security_id", keep="first")
+    matched = pl.DataFrame(
+        selected,
+        schema={
+            "security_id": pl.String,
+            "action_type": pl.String,
+            "ex_date": pl.Date,
+            "_from": pl.Date,
+            "new_symbol": pl.String,
+            "_target": pl.String,
+            "new_shares": pl.Float64,
+            "cash": pl.Float64,
+        },
+        orient="row",
     )
+    # Price the units actually delivered. A consolidation at closing can
+    # make the last pre-consolidation print unusable (TYME/SYRS).
     closes = (
-        rows.select(
-            pl.col("symbol").alias("new_symbol"), pl.col("trade_date").alias("_on"), "close"
+        rows.filter(pl.col("_traded"), pl.col("close") > 0)
+        .select(
+            pl.col("symbol").alias("new_symbol"),
+            pl.col("trade_date").alias("_on"),
+            pl.col("security_id").alias("_owner"),
+            "close",
         )
-        .drop_nulls()
         .sort("new_symbol", "_on")
     )
-    priced = matched.sort("new_symbol", "ex_date").join_asof(
+    priced = matched.sort("new_symbol", "_from").join_asof(
         closes,
-        left_on="ex_date",
+        left_on="_from",
         right_on="_on",
         by="new_symbol",
         strategy="forward",
         tolerance=f"{ACQUIRER_DAYS}d",
         check_sortedness=False,
     )
-    cash = pl.col("cash").fill_null(0.0)
+    # Do not silently skip a conflicting owner or wait indefinitely for a quote.
+    # Some new listings first appear in the directory weeks after trading
+    # begins. A dated issuer notice can identify that specific opening print
+    # only. An explicit different owner must always veto the match.
+    opening = (
+        pl.col("_owner").is_null()
+        & (pl.col("_from") > pl.col("ex_date"))
+        & (pl.col("_on") == pl.col("_from"))
+    )
+    received = (pl.col("_target").is_null() | (pl.col("_target") == pl.col("_owner")) | opening) & (
+        pl.col("_on") <= pl.col("ex_date") + timedelta(days=ACQUIRER_DAYS)
+    )
     value = (
-        pl.when(pl.col("action_type") == "cash_merger")
+        pl.when(pl.col("action_type").is_in(["cash_merger", "redemption_estimate"]))
         .then(pl.col("cash"))
-        .when(pl.col("action_type") == "stock_merger")
-        .then(pl.col("new_shares") * pl.col("close") + cash)
-        .otherwise(pl.lit(0.0))
+        .when(pl.col("action_type") == "worthless")
+        .then(0.0)
+        .when(received)
+        .then(pl.col("new_shares") * pl.col("close") + pl.col("cash").fill_null(0.0))
     )
     return priced.select(
         "security_id", pl.col("action_type").alias("_basis"), value.alias("_value")

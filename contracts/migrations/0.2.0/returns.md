@@ -1,18 +1,47 @@
-# Returns rule v3 and contract v2
+# Refresh return coverage
 
-The versioned builder includes the coverage statistics it reports after
-writing. Rule v3 counts terminal values and explicit missing terminal flags
-only, then separates estimates from other values. The return formula,
-columns and row keys are unchanged. The dataset contract advances to v2
-because it records the new derivation version.
+If you see `returns inputs` pending after upgrading, check that daily bars
+and security history are available. Run `useq sync` and allow space for a
+second copy of the table and temporary files. With no sources configured,
+the refresh runs offline. A sync with sources enabled can also change the
+input data.
 
-A lake built under rule v2 reports `returns inputs` pending until the next
-`useq sync` with daily bars and security history present. Allow space for
-another full returns table and temporary files. With no sources configured
-the same command runs the local price derivations offline. A configured
-sync also updates the inputs, which can change the stored returns.
+Check the coverage report for estimated and missing delisting returns.
+Rule version 4 keeps the same keys. When the first bar after a reverse
+split arrives more than 30 calendar days later, the row keeps its previous
+date and receives `stale_prev`. Both daily returns are empty. The next bar
+can use the new close normally.
 
-With unchanged inputs compare the row count and digest across the two
-snapshots. The second sync should leave the returns revision unchanged.
-Original snapshots retain their historical build record. Replay a freeze
-with its recorded reader and rule versions.
+## Historical ticker and settlement corrections
+
+Rebuild security identities before recomputing returns. An absence of bars
+for 180 calendar days, or a gap longer than 30 days with a tenfold price
+discontinuity after splits, now produces `stale_prev` and a missing return.
+A confirmed cancellation can settle a specific class after the usual merger
+window. The loss is recorded on the final bar for retrospective return
+measurement. The holder could only learn the final terms when disclosed.
+An unconfirmed bankruptcy or a missing acquirer price still has no valuation.
+
+For stock consideration, use the first positive-volume close on or after the
+event within ten calendar days. Zero-volume quotes can be carried from a
+previous holder of the acquirer's ticker. Keep the valuation missing when
+no traded price is available in that window.
+
+## Class-specific proceeds
+
+Rule version 6 uses reviewed issuer filings to bind a receipt to the outgoing
+security, ticker and final bar. Refresh corporate actions before rebuilding
+returns for historical mergers and cancellations. The price must be in the
+units shareholders received. An issuer-confirmed opening date can precede
+the receiving class's first directory entry. A conflicting owner still prevents
+valuation. A cancellation without recovery may take effect long after trading
+stops. Bankruptcy or an exchange deletion alone is insufficient.
+
+Include two further values when reading `delisting_basis`. A `continuation`
+bridges two security IDs at the first traded close of the receiving line.
+Apply it once when tracking the holding across the change. It is not a
+liquidation. A `redemption_estimate` uses the issuer's approximate per-share
+proceeds for a full wind-down. It carries `delisting_return_estimated` and
+can be nonzero. Filter on the flag to exclude both types of estimate.
+None of these retrospective returns should be used as information available
+on the last trading day.

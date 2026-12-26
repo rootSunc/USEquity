@@ -288,15 +288,16 @@ def test_terminal_counts_exclude_nonterminal_flags_and_split_estimates():
     assert counts["estimated"] == counts["unestimated"] == counts["missing"] == 1
 
 
-def test_v2_to_v3_rebuild_is_once_and_preserves_return_rows(lake, monkeypatch):
+@pytest.mark.parametrize("prior", [2, 3, 4, 5])
+def test_v6_rebuild_runs_once_and_preserves_unaffected_returns(lake, monkeypatch, prior):
     from dataclasses import replace
 
     from usequity.steps import derivations
 
     rule = derivations.DERIVATIONS["returns"]
-    assert rule.version == 3
+    assert rule.version == 6
     with monkeypatch.context() as old:
-        old.setitem(derivations.DERIVATIONS, "returns", replace(rule, version=2))
+        old.setitem(derivations.DERIVATIONS, "returns", replace(rule, version=prior))
         test_the_step_writes_returns_once_per_change_of_its_inputs(lake)
     original = lake.snapshot()
     assert derivations.due(lake, "returns")
@@ -307,3 +308,321 @@ def test_v2_to_v3_rebuild_is_once_and_preserves_return_rows(lake, monkeypatch):
     assert len(report.commits) == 1 and len(report.notes) == 1
     assert "1 terminal rows, 0 unestimated, 0 estimated, 1 missing" in report.notes[0]
     assert lake.load("returns").equals(lake.load("returns", snapshot=original))
+
+
+@pytest.mark.parametrize("delay, stale", [(30, False), (31, True)])
+def test_reverse_split_waiting_for_a_price_does_not_bridge_a_long_gap(delay, stale):
+    from datetime import timedelta
+
+    from usequity.datasets.returns import chain
+
+    first = D[2] + timedelta(days=delay)
+    bars = pl.DataFrame(
+        {
+            "symbol": ["OLD", "NEW", "NEW"],
+            "trade_date": [D[1], first, first + timedelta(days=1)],
+            "close": [1.0, 12.0, 13.2],
+        }
+    )
+    factors = pl.DataFrame(
+        [(D[2], "NEW", 10.0, 10.0, 1.0, [])], schema=FACTORS_SCHEMA, orient="row"
+    )
+    found = chain(bars, factors, HISTORY).sort("trade_date")
+    assert found["prev_date"][1] == D[1]
+    assert found["_flags"][1].to_list() == (["stale_prev"] if stale else [])
+    for col in ("ret", "retx"):
+        assert found[col][1] == (None if stale else pytest.approx(0.2))
+        assert found[col][2] == pytest.approx(0.1)
+
+
+def test_batches_preserve_complete_rename_and_acquirer_chains():
+    from usequity.datasets.returns import batches
+
+    bars = _bars(
+        [
+            ("OLD", D[1], 20.0),
+            ("NEW", D[2], 11.0),
+            ("T", D[1], 16.0),
+            ("ACQ", D[2], 44.0),
+            ("FREE", D[0], 3.0),
+        ]
+    )
+    actions = _actions([(D[2], "T", "stock_merger", 1.0, "ACQ", 0.5)])
+    args = (
+        bars,
+        _factors([(D[2], "NEW", 0.5, 0.5, 1.0)]),
+        HISTORY,
+        _gone([("ST", "T", D[1], "merger")]),
+        actions,
+        NO_FILINGS,
+        TYPES,
+    )
+    expected = derive(*args)
+    assert batches.compute(*args, limit=1).equals(expected)
+    assert expected.filter(pl.col("symbol") == "T")["delisting_return"].item() == pytest.approx(
+        23 / 16 - 1
+    )
+
+
+@pytest.mark.parametrize(
+    ("gap", "price", "stale"),
+    [(30, 12.0, False), (31, 12.0, True), (179, 1.1, False), (180, 1.1, True)],
+)
+def test_gaps_without_a_single_frozen_bar(gap, price, stale):
+    from datetime import timedelta
+
+    bars = _bars([("T", D[0], 1.0), ("T", D[0] + timedelta(days=gap), price)])
+    row = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, NO_FILINGS, TYPES).row(
+        -1, named=True
+    )
+    assert ("stale_prev" in row["flags"]) == stale
+    assert (row["retx"] is None) == stale
+
+
+def test_cancellation_after_suspension_requires_the_actual_security_and_notice():
+    from usequity.datasets.corporate_actions import settlements
+    from usequity.datasets.corporate_actions.source import SCHEMA
+
+    last = date(2023, 5, 2)
+    sid = "BBG001S720V4"
+    bars = _bars([("BBBY", last, 0.1)])
+    history = HISTORY.head(1).with_columns(
+        symbol=pl.lit("BBBY"), security_id=pl.lit(sid), end_date=pl.lit(last)
+    )
+    actions = settlements.supplement(pl.DataFrame(schema=SCHEMA), history)
+    assert actions.height == 1 and settlements.supplement(actions, history).equals(actions)
+    with pytest.raises(ValueError, match="Conflicting"):
+        settlements.supplement(actions.with_columns(cash=pl.lit(1.0)), history)
+    for owner, source, answer in [
+        (sid, "sec", -1.0),
+        ("REUSED", "sec", None),
+        (sid, "alpaca", None),
+    ]:
+        events = _gone([(owner, "BBBY", last, "bankruptcy")]).with_columns(
+            event_date=pl.lit(date(2023, 5, 3))
+        )
+        out = derive(
+            bars,
+            _factors([]),
+            history.with_columns(security_id=pl.lit(owner)),
+            events,
+            actions.with_columns(source=pl.lit(source)),
+            NO_FILINGS,
+            TYPES,
+        )
+        assert out["delisting_return"].item() == answer
+
+
+@pytest.mark.parametrize("volume,expected", [(10, 1.29 * 7.65 / 10.05 - 1), (0, None)])
+def test_acquirer_price_skips_a_frozen_quote_from_a_previous_owner(volume, expected):
+    bars = _bars([("T", D[1], 10.05), ("ACQ", D[1], 140.52), ("ACQ", D[2], 7.65)]).with_columns(
+        volume=pl.Series([20, 0, volume])
+    )
+    events = _gone([("ST", "T", D[1], "merger")])
+    actions = _actions([(D[1], "T", "stock_merger", None, "ACQ", 1.29)])
+    row = (
+        derive(bars, _factors([]), HISTORY, events, actions, NO_FILINGS, TYPES)
+        .filter(pl.col("symbol") == "T")
+        .row(0, named=True)
+    )
+    if expected is None:
+        assert row["delisting_return"] is None
+        assert "delisting_return_missing" in row["flags"]
+    else:
+        assert row["delisting_return"] == pytest.approx(expected)
+
+
+def test_incremental_write_keeps_flag_only_corrections_and_falls_back_on_deletion(lake):
+    from usequity.steps.returns import changes
+
+    bars = _bars([("T", D[0], 10.0), ("T", D[1], 11.0), ("T", D[2], 11.0)])
+    rows = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, NO_FILINGS, TYPES)
+    assert changes(lake, rows) is None
+    with lake.write("seed") as write:
+        assert write.put("returns", rows.head(2)) == 2
+        write.commit()
+    assert changes(lake, rows.head(2)).is_empty()
+    revise = rows.with_columns(
+        flags=pl.when(pl.col("trade_date") == D[1])
+        .then(pl.lit(["delisting_return_missing"]))
+        .otherwise(pl.col("flags"))
+    )
+    assert changes(lake, revise).equals(revise.tail(2))
+    assert changes(lake, rows.tail(2)) is None
+    assert (
+        changes(lake, rows.with_columns(trade_date=pl.col("trade_date").dt.offset_by("1y"))) is None
+    )
+
+
+def test_receipts_identify_unique_exits_and_complete_terms():
+    import re
+
+    from usequity.datasets.corporate_actions.disclosures import RECEIPTS
+    from usequity.datasets.corporate_actions.settlements import TERMINAL
+
+    keys = [(r.security_id, r.last_trade) for r in RECEIPTS]
+    assert len(set(keys)) == len(keys)
+    actions = [(r.symbol, r.effective) for r in RECEIPTS if r.basis in TERMINAL]
+    assert len(set(actions)) == len(actions)
+    for r in RECEIPTS:
+        assert re.fullmatch(r"\d{10}-\d{2}-\d{6}", r.accession)
+        assert r.effective.toordinal() >= r.last_trade.toordinal() - 3
+        assert r.basis in (*TERMINAL, "continuation", "redemption_estimate")
+        if r.basis in ("stock_merger", "continuation"):
+            assert (
+                r.recipient and r.recipient_id and r.recipient_id != r.security_id and r.units > 0
+            )
+            if r.quote_from:
+                assert 0 < (r.quote_from - r.effective).days <= 10
+        else:
+            assert r.recipient is r.recipient_id is r.units is r.quote_from is None
+            if r.basis == "worthless":
+                assert r.cash is None
+            else:
+                assert r.cash > 0
+
+
+def _receipt_case(symbol, price, *, owner=None, opening=None, old=None, shift=0):
+    from datetime import timedelta
+
+    from usequity.datasets.corporate_actions.disclosures import RECEIPTS
+    from usequity.datasets.corporate_actions.settlements import supplement
+    from usequity.datasets.corporate_actions.source import SCHEMA
+    from usequity.datasets.returns import batches
+
+    r = next(r for r in RECEIPTS if r.symbol == symbol)
+    sid = old or r.security_id
+    day = r.last_trade + timedelta(days=shift)
+    bars = [(symbol, day, price, 10)]
+    spans = [(symbol, None, day, sid, "regular")]
+    if r.recipient:
+        if owner != "unmapped":
+            spans.append((r.recipient, None, None, owner or r.recipient_id, "regular"))
+        for when, close, volume in opening or ():
+            bars.append((r.recipient, when, close, volume))
+    history = pl.DataFrame(spans, schema={**HISTORY.schema, "line": pl.String}, orient="row")
+    events = _gone([(sid, symbol, day, "continues")]).with_columns(event_date=pl.lit(day))
+    actions = supplement(pl.DataFrame(schema=SCHEMA), history)
+    data = pl.DataFrame(bars, schema=["symbol", "trade_date", "close", "volume"], orient="row")
+    args = (data, _factors([]), history, events, actions, NO_FILINGS, TYPES)
+    full = derive(*args)
+    assert batches.compute(*args, limit=1).equals(full)
+    return full.filter(symbol=symbol).select("delisting_return", "delisting_basis", "flags").row(0)
+
+
+def test_delayed_plan_does_not_follow_the_ticker_or_another_exit():
+    assert _receipt_case("SIVB", 106.04) == (-1.0, "worthless", [])
+    for changes in (dict(old="another"), dict(shift=-1)):
+        assert _receipt_case("SIVB", 106.04, **changes) == (
+            None,
+            None,
+            ["delisting_return_missing"],
+        )
+
+
+def test_same_class_handover_uses_consolidated_shares_and_verified_successor():
+    price = [(date(2016, 1, 5), 125.84, 500)]
+    assert _receipt_case("WSH", 47.18, opening=price) == (
+        pytest.approx(125.84 / 2.649 / 47.18 - 1),
+        "continuation",
+        [],
+    )
+    for owner in ("unmapped", "unrelated"):
+        assert _receipt_case("WSH", 47.18, opening=price, owner=owner) == (
+            None,
+            "continuation",
+            ["delisting_return_missing"],
+        )
+
+
+def test_issuer_redemption_estimate_is_flagged_even_if_nonzero():
+    assert _receipt_case("FOXW", 10.12) == (
+        pytest.approx(10.175 / 10.12 - 1),
+        "redemption_estimate",
+        ["delisting_return_estimated"],
+    )
+
+
+def test_quoted_units_must_match_the_shares_delivered():
+    price = [(date(2022, 9, 16), 0.7349, 500), (date(2022, 9, 19), 6.08, 500)]
+    assert _receipt_case("TYME", 0.3107, opening=price) == (
+        pytest.approx(0.04382 * 6.08 / 0.3107 - 1),
+        "stock_merger",
+        [],
+    )
+    assert _receipt_case("TYME", 0.3107, opening=price[:1])[0] is None
+
+
+def test_new_listing_before_directory_coverage_needs_exact_trade_and_no_conflict():
+    first = [(date(2021, 10, 1), 9.35, 20)]
+    assert _receipt_case("MAAC", 9.35, owner="unmapped", opening=first) == (0.0, "stock_merger", [])
+    for owner, price in [
+        ("other", first),
+        ("unmapped", [(date(2021, 10, 4), 9.35, 20)]),
+        ("unmapped", [(date(2021, 10, 1), 9.35, 0)]),
+    ]:
+        assert _receipt_case("MAAC", 9.35, owner=owner, opening=price)[0] is None
+
+
+def test_filing_fills_only_matching_incomplete_exchange_and_is_repeatable():
+    from usequity.datasets.corporate_actions.settlements import supplement
+    from usequity.datasets.corporate_actions.source import SCHEMA
+
+    day = date(2022, 9, 16)
+    history = pl.DataFrame(
+        [("TYME", None, day, "BBG002H2VCQ3", "regular")],
+        schema={**HISTORY.schema, "line": pl.String},
+        orient="row",
+    )
+    terms = dict(ex_date=day, symbol="TYME", source="alpaca", seq=0)
+    actions = pl.DataFrame(
+        [
+            dict(**terms, action_type="stock_merger", new_shares=0.04382),
+            dict(**terms, action_type="cash_dividend", cash=1.0),
+        ],
+        schema=SCHEMA,
+    )
+    filled = supplement(actions, history)
+    assert filled["new_symbol"].to_list() == ["SYRS", None]
+    assert filled.equals(supplement(filled, history))
+    for changes in (dict(new_shares=pl.lit(0.4382)), dict(new_symbol=pl.lit("OTHER"))):
+        with pytest.raises(ValueError, match="Conflicting"):
+            supplement(actions.with_columns(**changes), history)
+
+
+def test_closing_distribution_does_not_duplicate_a_merger_cash_leg():
+    from usequity.datasets.corporate_actions.settlements import supplement
+    from usequity.datasets.corporate_actions.source import SCHEMA
+
+    last = date(2016, 11, 3)
+    distribution = pl.DataFrame(
+        [
+            dict(
+                symbol="FULL",
+                ex_date=date(2016, 11, 4),
+                action_type="cash_dividend",
+                cash=0.24,
+                seq=0,
+            )
+        ],
+        schema=SCHEMA,
+    )
+    spans = pl.DataFrame(
+        [("FULL", None, last, "BBG001T8L8R8", None)], schema=HISTORY.schema, orient="row"
+    )
+    applied = supplement(distribution, spans)
+    assert applied.filter(action_type="stock_merger")["cash"].item() is None
+    assert applied["cash"].sum() == 0.24
+    with pytest.raises(ValueError, match="dividend"):
+        supplement(distribution.with_columns(ex_date=pl.lit(last)), spans)
+    assert _receipt_case("FULL", 2.67, opening=[(date(2016, 11, 4), 12.36, 110)]) == (
+        pytest.approx((0.2219 * 12.36 + 0.24) / 2.67 - 1),
+        "stock_merger",
+        [],
+    )
+
+
+def test_same_ticker_changes_owner_at_the_close():
+    assert _receipt_case(
+        "ROVI", 22.42, opening=[(date(2016, 9, 7), 11.34, 345), (date(2016, 9, 8), 22.59, 224)]
+    ) == (pytest.approx(22.59 / 22.42 - 1), "stock_merger", [])

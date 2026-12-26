@@ -86,7 +86,7 @@ DERIVATIONS: dict[str, Derivation] = {
         ),
         _derivation(
             "returns",
-            3,
+            6,
             {
                 "securities",
                 "daily_bars",
@@ -97,7 +97,13 @@ DERIVATIONS: dict[str, Derivation] = {
                 "filings",
             },
             {"daily_bars", "security_attributes"},
-            ("usequity.datasets.returns.derive", "usequity.steps.returns"),
+            (
+                "usequity.datasets.returns.derive",
+                "usequity.datasets.returns.batches",
+                "usequity.datasets.corporate_actions.settlements",
+                "usequity.datasets.corporate_actions.disclosures",
+                "usequity.steps.returns",
+            ),
         ),
         _derivation(
             "shares_outstanding",

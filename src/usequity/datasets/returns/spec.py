@@ -15,12 +15,13 @@ SUSPECTED_REVERSE_MERGER = "suspected_reverse_merger"
 NO_RETURN = (STALE_PREV, SUSPECTED_BAD_PRINT, SPLIT_INFERRED)
 FLAGS = {
     STALE_PREV: (
-        "the bars before this one had no trades for 20 sessions or more (the vendor repeats the "
-        "last price): the previous close is too old for a daily return, so ret and retx are empty"
+        "at least 20 preceding bars without trades or more than 30 calendar days from a "
+        "reverse split to its next bar, a gap of at least 180 days or a tenfold jump "
+        "across more than 30 days make the prior close stale"
     ),
     DELISTING_RETURN_ESTIMATED: (
-        "the delisting value is the last close (a merger without known terms that looks like "
-        "cash, a SPAC returning its trust, or a fund closing): the delisting return is 0"
+        "the delisting value is an issuer redemption estimate or the last close (a merger that looks like "
+        "cash, a SPAC returning its trust, or a fund closing); only the last-close estimate forces a zero return"
     ),
     DELISTING_RETURN_MISSING: (
         "the security left with no known value after its last bar: the delisting return is empty"
@@ -44,11 +45,18 @@ FLAGS = {
     ),
 }
 #: Where a delisting return's value comes from.
-BASES = ("cash_merger", "stock_merger", "worthless", "last_close")
+BASES = (
+    "cash_merger",
+    "stock_merger",
+    "worthless",
+    "last_close",
+    "continuation",
+    "redemption_estimate",
+)
 
 SPEC = DatasetSpec(
     name="returns",
-    schema_version=2,
+    schema_version=4,
     description=(
         "One row per row of `daily_bars`, like CRSP's daily RET and RETX, derived from the "
         "bars, `adj_factors`, `corporate_actions`, `security_events` and `filings` and "
@@ -57,11 +65,19 @@ SPEC = DatasetSpec(
         "dividends and spin-offs included: (close + dividend + distribution) / previous close "
         "- 1, in post-split shares. `retx` leaves the distributions out. Both are empty on a "
         "security's first bar, and flagged `stale_prev` after 20 or more bars without a trade "
-        "(the vendor repeats the last price on a day nothing trades). Also empty on a tenfold "
+        "or when a reverse split precedes its first subsequent bar by over 30 calendar days. "
+        "Also empty after a gap of 180 calendar days, a tenfold move across more than 30 "
+        "days or a tenfold "
         "print the next bar takes back, and on a bar where `adj_factors` infers a split. "
         "On a delisted security's last bar, `delisting_return` is the "
-        "return from that close to what a holder got: an Alpaca merger's cash, or its shares at "
-        "the acquirer's close (plus cash); nothing for a worthless removal. A merger without "
+        "return from that close to what a holder got: a reported merger’s cash, or its shares at "
+        "the first traded close in the delivered units within ten days (plus cash); nothing "
+        "for a worthless removal or confirmed cancellation without recovery. A documented "
+        "change of trading line across two security IDs uses the first traded close of the "
+        "identified receiving class, adjusted for the exchange ratio (`continuation`). This "
+        "bridges the two lines and is not a cash exit. Values are retrospective. An issuer's "
+        "approximate per-share amount for full liquidation uses `redemption_estimate` and "
+        "carries `delisting_return_estimated`. A merger without "
         "Alpaca's terms where the target filed no 425 (cash-like), a SPAC that liquidated, or "
         "an exchange-traded fund or note that closed is valued at the last close and flagged "
         "`delisting_return_estimated`; an unknown terminal value is flagged "

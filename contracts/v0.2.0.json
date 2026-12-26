@@ -1096,7 +1096,7 @@
         "symbol": "VARCHAR",
         "trade_date": "DATE"
       },
-      "contract_fingerprint": "7e203e16fcbc70f1c0c5b816896c9f931ccf50ccd31ddc16e251e231f9270693",
+      "contract_fingerprint": "9d10071a02179b15edd01cd438764d1ec5fb9ccee3218abfb71fad3bbc66ff93",
       "fact": [],
       "interval": null,
       "key": [
@@ -1109,7 +1109,7 @@
       ],
       "partition": "month",
       "prices": [],
-      "rule_version": 3,
+      "rule_version": 6,
       "rules": [
         {
           "name": "returns_have_a_previous_close",
@@ -1121,7 +1121,7 @@
         },
         {
           "name": "basis_known",
-          "ok": "delisting_basis IS NULL OR delisting_basis IN ('cash_merger', 'stock_merger', 'worthless', 'last_close')"
+          "ok": "delisting_basis IS NULL OR delisting_basis IN ('cash_merger', 'stock_merger', 'worthless', 'last_close', 'continuation', 'redemption_estimate')"
         },
         {
           "name": "delisting_return_has_a_basis",
@@ -1136,7 +1136,7 @@
           "ok": "list_has_all(['delisting_return_estimated', 'delisting_return_missing', 'split_inferred', 'stale_prev', 'suspected_bad_print', 'suspected_reverse_merger', 'suspected_unrecorded_split']::VARCHAR[], flags)"
         }
       ],
-      "schema_version": 2,
+      "schema_version": 4,
       "sort": [
         "trade_date",
         "symbol"
