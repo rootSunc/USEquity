@@ -100,3 +100,32 @@ def test_a_fractional_volume_stops_the_rename_before_it_writes(old_lake):
     with pytest.raises(ValueError, match="volume is not whole"):
         shared_names.migrate(Lake(old_lake, REGISTRY), apply=True)
     assert shared_names.owes_names(Lake(old_lake, REGISTRY))
+
+
+def test_legacy_action_classes_survive_column_rename_before_factor_upgrade(tmp_path):
+    old = _old("corporate_actions", {"action_type": "action"})
+    lake = Lake.init(tmp_path / "actions", Registry([old]))
+    rows = pl.DataFrame(
+        {
+            "ex_date": [date(2019, 2, 6)] * 3,
+            "symbol": ["PULM", "AAA", "BBB"],
+            "action": ["split", "dividend", "split"],
+            "kind": ["split", "CD", "split"],
+            "seq": [0] * 3,
+            "split_from": [10.0, None, 1.0],
+            "split_to": [1.0, None, 3.0],
+            "cash": [None, 0.25, None],
+            "source": ["massive"] * 3,
+        }
+    )
+    with lake.write() as write:
+        assert write.put("corporate_actions", rows) == 3
+        write.commit()
+    current = Lake(lake.root, REGISTRY)
+    assert shared_names.migrate(current, apply=True)["corporate_actions"] == 3
+    stored = current.load("corporate_actions").sort("symbol")
+    assert stored.select("symbol", "action_type", "kind").rows() == [
+        ("AAA", "cash_dividend", "regular"),
+        ("BBB", "split", "split"),
+        ("PULM", "reverse_split", "reverse_split"),
+    ]

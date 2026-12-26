@@ -99,7 +99,8 @@ def rederive(lake: Lake, report: Report) -> None:
             return
         frame = compute(lake)
         with lake.write("shares-outstanding") as write:
-            write.replace("shares_outstanding", frame)
+            if write.replace("shares_outstanding", frame) != frame.height:
+                raise ValueError("shares_outstanding: derived rows were rejected")
             derivations.built(write, "shares_outstanding")
             commit = write.commit(message="shares outstanding")
     if commit is not None:

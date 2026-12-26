@@ -58,7 +58,8 @@ def rederive(lake: Lake, report: Report) -> None:
             return
         events = compute(lake)
         with lake.write("security-events") as write:
-            write.replace("security_events", events)
+            if write.replace("security_events", events) != events.height:
+                raise ValueError("security_events: derived rows were rejected")
             derivations.built(write, "security_events")
             commit = write.commit(message="security_events")
     if commit is not None:

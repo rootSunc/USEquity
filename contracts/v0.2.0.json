@@ -1373,7 +1373,7 @@
       ],
       "partition": "none",
       "prices": [],
-      "rule_version": 1,
+      "rule_version": 2,
       "rules": [
         {
           "name": "event_known",
@@ -1434,7 +1434,7 @@
       ],
       "partition": "year",
       "prices": [],
-      "rule_version": 1,
+      "rule_version": 2,
       "rules": [
         {
           "name": "basis_known",

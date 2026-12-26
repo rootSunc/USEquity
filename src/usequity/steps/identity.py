@@ -45,10 +45,15 @@ def refresh(
         progress=progress,
         notes=notes,
     )
+    found, history, aliases = reconcile(lake, found, history, aliases, moment.date())
     with lake.write(f"identity-{moment:%Y%m%d}") as write:
-        write.replace("securities", found)
-        write.replace("security_attributes", history)
-        write.replace(securities.ALIASES.name, aliases)
+        for table, rows in [
+            ("securities", found),
+            ("security_attributes", history),
+            (securities.ALIASES.name, aliases),
+        ]:
+            if write.replace(table, rows) != rows.height:
+                raise ValueError(f"{table}: rejected identity rows")
         # Recorded even when nothing changed: the weekly rebuild was done.
         write.empty("securities", [refreshed_label(moment.date())])
         write.empty("security_attributes", [refreshed_label(moment.date())])
@@ -116,3 +121,56 @@ def _refiner(
         return found, history
 
     return refine
+
+
+def traded_runs(lake: Lake) -> pl.DataFrame:
+    """Bound dated evidence by positive-volume runs separated by at least six months."""
+    with lake.catalog() as catalog:
+        if not catalog.has_table("daily_bars"):
+            return pl.DataFrame(
+                schema={
+                    "symbol": pl.String,
+                    "first": pl.Date,
+                    "last": pl.Date,
+                    "following": pl.Date,
+                }
+            )
+        return pl.from_arrow(
+            catalog.con.sql("""
+        WITH trades AS (
+           SELECT symbol, trade_date,
+                  trade_date - lag(trade_date) OVER (PARTITION BY symbol ORDER BY trade_date) AS gap
+           FROM lake.daily_bars WHERE volume > 0
+        ), numbered AS (
+           SELECT *, countif(coalesce(gap,0) >= 180) OVER (PARTITION BY symbol ORDER BY trade_date) AS block
+           FROM trades
+        ), runs AS (
+           SELECT symbol,block,min(trade_date) AS first_day,max(trade_date) AS last_day,count(*) AS n
+           FROM numbered GROUP BY 1,2
+        )
+        SELECT symbol, first_day AS "first",last_day AS "last",
+               lead(first_day) OVER (PARTITION BY symbol ORDER BY block) AS following
+        FROM runs QUALIFY n >= 5
+        """).to_arrow_table()
+        )
+
+
+def reconcile(
+    lake: Lake, found: pl.DataFrame, history: pl.DataFrame, aliases: pl.DataFrame, today
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """Use the same refinement for a weekly refresh and a historical replay."""
+    from equitylake_core.raw import RawArchive
+
+    from usequity.datasets.securities import history as dated
+    from usequity.datasets.securities import ids
+    from usequity.steps.listings import dated_classes
+
+    observed = traded_runs(lake)
+    if observed.is_empty():
+        return found, history, aliases
+    first = dict(observed.group_by("symbol").agg(pl.col("first").min()).iter_rows())
+    records = dated_classes(RawArchive(lake.root))
+    revised, spans = dated.reconcile(
+        found, history, first=first, observed=observed, listings=records
+    )
+    return ids.assign(revised, spans, previous=history, aliases=aliases, today=today)

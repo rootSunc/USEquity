@@ -193,3 +193,68 @@ def test_refile_moves_actions_filed_under_a_later_ticker():
         (date(2018, 5, 1), "SYMC"),
         (date(2020, 1, 2), "NLOK"),
     ]
+    distinct = actions.with_columns(
+        cash=pl.when(pl.col("symbol") == "SYMC").then(0.5).otherwise(pl.col("cash"))
+    )
+    out, moved, copies = refile(distinct, attributes)
+    assert (moved, copies) == (2, 0)
+    same_day = out.filter(pl.col("ex_date") == date(2018, 5, 1))
+    assert same_day["seq"].n_unique() == 2
+    assert sorted(same_day["cash"]) == [0.075, 0.5]
+
+
+@pytest.mark.parametrize("bad", [False, True])
+def test_refiling_legacy_actions_is_lossless_or_rolls_back(tmp_path, bad):
+    from dataclasses import replace
+
+    from equitylake_core.lake import Lake
+    from equitylake_core.spec import Registry
+
+    legacy = replace(REGISTRY["corporate_actions"], rules=())
+    registry = Registry([*(s for s in REGISTRY if s.name != legacy.name), legacy, OLD])
+    old = Lake.init(tmp_path / "old", registry)
+    history = pl.DataFrame(
+        {
+            "symbol": ["OLD", "NEW"],
+            "security_id": ["S1", "S1"],
+            "start_date": [FLOOR, date(2020, 1, 2)],
+            "end_date": [date(2020, 1, 1), None],
+            "basis": ["name_change", "name_change"],
+        }
+    )
+    rows = pl.DataFrame(
+        {
+            "ex_date": [date(2019, 2, 6)] * 2,
+            "symbol": ["NEW", "NEW"],
+            "action_type": ["split", "dividend"],
+            "kind": ["split", "CD"],
+            "split_from": [10.0, None],
+            "split_to": [1.0, None],
+            "cash": [None, -1.0 if bad else 0.25],
+            "source": ["massive", "massive"],
+            "seq": [0, 0],
+        }
+    )
+    with old.write() as write:
+        write.put("securities", pl.DataFrame({"security_id": ["S1"], "symbol": ["NEW"]}))
+        write.put("symbol_history", history)
+        write.put(
+            "daily_bars", pl.DataFrame({"trade_date": [SINCE], "symbol": ["OLD"], "close": [2.0]})
+        )
+        assert write.put("corporate_actions", rows) == 2
+        write.commit()
+    lake = Lake(old.root, REGISTRY)
+    before = lake.snapshot()
+    assert migrate(lake, apply=False)["actions_refiled"] == 2
+    assert lake.snapshot() == before
+    if bad:
+        with pytest.raises(ValueError, match="migrated actions were rejected"):
+            migrate(lake, apply=True)
+        assert lake.snapshot() == before and owes_attributes(lake)
+        assert old.load("corporate_actions").height == 2
+    else:
+        migrate(lake, apply=True)
+        assert not owes_attributes(lake)
+        assert lake.load("corporate_actions").sort("action_type").select(
+            "symbol", "action_type", "kind"
+        ).rows() == [("OLD", "cash_dividend", "regular"), ("OLD", "reverse_split", "reverse_split")]

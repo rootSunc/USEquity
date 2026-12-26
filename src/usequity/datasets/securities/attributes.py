@@ -22,6 +22,7 @@ from equitylake_core.read import load as read
 from equitylake_core.spec import DatasetSpec
 
 from usequity.datasets import corporate_actions
+from usequity.datasets.corporate_actions.classes import before_rewrite
 from usequity.datasets.securities import when_issued
 from usequity.datasets.securities.build import FLOOR, listing_start
 from usequity.datasets.securities.source import ATTRIBUTES_SCHEMA, first_bars
@@ -135,17 +136,19 @@ def migrate(lake: Lake, *, apply: bool) -> dict[str, int]:
         for value, count in frame.group_by(column).len().iter_rows():
             report[f"{column}:{value}"] = count
     if actions is not None:
-        actions, moved, copies = corporate_actions.refile(actions, frame)
+        actions, moved, copies = corporate_actions.refile(before_rewrite(actions), frame)
         report["actions_refiled"], report["action_copies_dropped"] = moved, copies
     if apply:
         with lake.write(MIGRATION) as write:
             if write.replace(ATTRIBUTES.name, frame) != frame.height:
                 raise ValueError("security_attributes: migrated intervals were rejected")
-            write.replace("securities", securities)
+            if write.replace("securities", securities) != securities.height:
+                raise ValueError("securities: migrated securities were rejected")
             if actions is not None and (
                 report["actions_refiled"] or report["action_copies_dropped"]
             ):
-                write.replace("corporate_actions", actions)
+                if write.replace("corporate_actions", actions) != actions.height:
+                    raise ValueError("corporate_actions: migrated actions were rejected")
             write.retire(OLD.name)
             if refreshed:
                 write.empty(ATTRIBUTES.name, [max(refreshed)])

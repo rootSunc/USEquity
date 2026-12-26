@@ -49,6 +49,18 @@ def owes_classes(lake: Lake) -> bool:
     return bool(old and old[0]) or "split_factor" in factors
 
 
+def before_rewrite(actions: pl.DataFrame) -> pl.DataFrame:
+    """Earlier migrations also write through today's action rules.
+
+    Leave modern rows (including their sequence numbers) untouched. The
+    separate factor migration can still be due when the old columns remain.
+    """
+    legacy = (pl.col("action_type") == "dividend") | (
+        (pl.col("action_type") == "split") & (pl.col("split_to") < pl.col("split_from"))
+    )
+    return relabel(actions) if actions.select(legacy.any()).item() else actions
+
+
 def relabel(actions: pl.DataFrame) -> pl.DataFrame:
     """*actions* under the new class names, numbered again."""
     is_split = pl.col("action_type") == "split"

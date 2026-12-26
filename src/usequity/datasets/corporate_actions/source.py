@@ -146,8 +146,8 @@ def refile(actions: pl.DataFrame, history: pl.DataFrame) -> tuple[pl.DataFrame, 
     security used on the ex-date (:func:`tickers_on`), as a fetch files it.
 
     Rows filed under a security's later ticker stay unidentified once
-    intervals start when the ticker did. A moved row whose key is already
-    stored under the right ticker is a copy of it and is dropped. Returns the
+    intervals start when the ticker did. Drop copies only when the source
+    and terms agree. Sequence numbers are local to the old ticker. Returns the
     actions, how many rows moved and how many copies were dropped.
     """
     key = ["ex_date", "symbol", "action_type", "seq"]
@@ -164,8 +164,29 @@ def refile(actions: pl.DataFrame, history: pl.DataFrame) -> tuple[pl.DataFrame, 
     )
     staying = actions.join(leaving, on=key, how="anti")
     arriving = moved.drop("vendor_symbol").select(actions.columns)
-    copies = arriving.join(staying, on=key, how="semi").height
-    arriving = arriving.join(staying, on=key, how="anti").unique(key, keep="first")
+    terms = [c for c in actions.columns if c not in {"seq", "cross_check"}]
+    arriving = arriving.unique(terms, keep="first", maintain_order=True).join(
+        staying, on=terms, how="anti", nulls_equal=True
+    )
+    copies = moved.height - arriving.height
+    # Two distinct events can both have seq=0 under their old tickers.
+    # Append arrivals after the last stored number of each affected group.
+    group = key[:-1]
+    last = (
+        staying.join(arriving.select(group), on=group, how="semi")
+        .group_by(group)
+        .agg(pl.col("seq").max().alias("_last"))
+    )
+    arriving = (
+        arriving.join(last, on=group, how="left")
+        .sort(key)
+        .with_columns(
+            seq=(pl.col("_last").fill_null(-1) + pl.int_range(1, pl.len() + 1).over(group)).cast(
+                actions.schema["seq"]
+            )
+        )
+        .drop("_last")
+    )
     result = pl.concat([staying, arriving]).sort(key)
     return result, arriving.height, copies
 

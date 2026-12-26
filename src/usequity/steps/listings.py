@@ -150,3 +150,36 @@ def replay_listing(
         # Contradictory session evidence cannot establish a primary venue.
         listing[symbol] = next(iter(choices)) if len(choices) == 1 else None
     return listing
+
+
+def dated_classes(archive: RawArchive) -> dict[str, list[tuple[date, dict]]]:
+    """Identity evidence from complete dated directories, in trading date order."""
+    pages = defaultdict(list)
+    for _, entry in archive.store.sidecars("listings", massive.NAME):
+        key = entry.get("request_key", "").partition("#")[0]
+        if not key.startswith("listings/"):
+            continue
+        try:
+            day = date.fromisoformat(key.removeprefix("listings/"))
+        except ValueError:
+            continue
+        pages[day].append(entry)
+    records = defaultdict(list)
+    for day in sorted(pages):
+        for ticker, record in _directory(archive, listings_request(day), pages[day]).items():
+            records[ticker].append((day, record))
+    for _, entry in archive.store.sidecars("listing", massive.NAME):
+        params = entry.get("request_params") or {}
+        symbol = params.get("ticker")
+        if not symbol:
+            continue
+        try:
+            day = date.fromisoformat(params["date"])
+            if not _matches(entry, listing_request(day, symbol)):
+                continue
+            body = archive.body(massive.NAME, entry)
+            if parse_listing(body, symbol):
+                records[symbol].append((day, json.loads(body)["results"][0]))
+        except (OSError, RawArchiveError, ValueError, KeyError, TypeError):
+            continue
+    return {s: sorted(xs, key=lambda item: item[0]) for s, xs in records.items()}

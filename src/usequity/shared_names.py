@@ -14,6 +14,8 @@ from equitylake_core.lake import Lake
 from equitylake_core.read import load as read
 from equitylake_core.spec import DatasetSpec
 
+from usequity.datasets.corporate_actions.classes import before_rewrite
+
 MIGRATION = "shared-column-names"
 
 #: Each dataset's columns by their old name.
@@ -100,6 +102,8 @@ def migrate(lake: Lake, *, apply: bool) -> dict[str, int]:
             rows = read(catalog, old)
         renamed = {old: new for old, new in RENAMED.get(dataset, {}).items() if old in rows.columns}
         rows = rows.rename(renamed)
+        if dataset == "corporate_actions":
+            rows = before_rewrite(rows)
         retyped = RETYPED.get(dataset, {})
         if retyped:
             whole = pl.all_horizontal(
