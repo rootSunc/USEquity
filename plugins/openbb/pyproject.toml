@@ -45,8 +45,23 @@ usequity = { workspace = true }
 exclude = ["**/[pP][rR][iI][vV][aA][tT][eE]/**"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src/openbb_usequity/**/*.py", "/tests/**/*.py"]
+include = [
+    "/src/openbb_usequity/__init__.py",
+    "/src/openbb_usequity/lake.py",
+    "/src/openbb_usequity/models/__init__.py",
+    "/src/openbb_usequity/models/equity_historical.py",
+    "/src/openbb_usequity/provider.py",
+    "/src/openbb_usequity/router.py",
+    "/tests/test_lake.py",
+]
 
 [tool.hatch.build.targets.wheel]
-include = ["/src/openbb_usequity/**/*.py"]
+include = [
+    "/src/openbb_usequity/__init__.py",
+    "/src/openbb_usequity/lake.py",
+    "/src/openbb_usequity/models/__init__.py",
+    "/src/openbb_usequity/models/equity_historical.py",
+    "/src/openbb_usequity/provider.py",
+    "/src/openbb_usequity/router.py",
+]
 sources = ["src"]

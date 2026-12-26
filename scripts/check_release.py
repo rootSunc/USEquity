@@ -34,9 +34,8 @@ FORBIDDEN_PARTS = {
     "sources.local.toml",
     ".env",
 }
-FORBIDDEN_SUFFIXES = (".sqlite", ".sqlite-wal", ".sqlite-shm", ".db")
+FORBIDDEN_SUFFIXES = (".sqlite", ".sqlite-wal", ".sqlite-shm", ".db", ".parquet", ".duckdb")
 HOME_PATH_RE = re.compile(r"(?:/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|C:\\Users\\)")
-TEXT_SCAN_SUFFIXES = (".py", ".toml", ".json", ".md", ".yml", ".yaml", ".sh", ".txt")
 
 
 def _load_toml(path: Path) -> dict:
@@ -124,80 +123,114 @@ def release_notes(root: Path, version: str) -> str:
     return found[1].strip() + "\n"
 
 
-def _archive_members(archive: Path) -> list[tuple[str, bytes | None]]:
-    """Return (member_path, content_bytes_if_text_else_None) for a wheel or sdist."""
-    members: list[tuple[str, bytes | None]] = []
+def _inputs(project: Path, target: str, tracked: set[Path] | None) -> set[Path]:
+    """Only Python source can use patterns. List every data file in the package configuration."""
+    build = _load_toml(project)["tool"]["hatch"]["build"]
+    paths = set()
+    for entry in build["targets"][target]["include"]:
+        pattern = entry.removeprefix("/")
+        if ".." in Path(pattern).parts or Path(pattern).is_absolute():
+            raise ValueError(f"invalid package path: {entry}")
+        if any(c in pattern for c in "*?["):
+            if not pattern.endswith(".py"):
+                raise ValueError(f"list each package resource explicitly: {entry}")
+            paths.update(p for p in project.parent.glob(pattern) if tracked is None or p in tracked)
+        else:
+            paths.add(project.parent / pattern)
+    if target == "sdist":
+        paths.update(project.parent / name for name in ("pyproject.toml", "README.md", "LICENSE"))
+    for path in paths:
+        if (
+            not path.is_file()
+            or path.resolve() != path
+            or (tracked is not None and path not in tracked)
+        ):
+            raise ValueError(f"missing, linked or untracked package input: {path.name}")
+    return paths
+
+
+def archive_plan(versions: dict[str, str]) -> dict[str, dict[str, Path | None]]:
+    """Map each expected archive member to its source, or None for generated metadata."""
+    tracked = None
+    if (ROOT / ".git").exists():
+        files = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+        tracked = {ROOT / n.decode() for n in files.split(b"\0") if n}
+
+    plan = {}
+    for package, project in PACKAGES:
+        base = f"{package.replace('-', '_')}-{versions[package]}"
+        # Hatchling also includes the workspace ignore file in each plugin sdist.
+        source = {f"{base}/PKG-INFO": None, f"{base}/.gitignore": ROOT / ".gitignore"}
+        for path in _inputs(project, "sdist", tracked):
+            source[f"{base}/{path.relative_to(project.parent).as_posix()}"] = path
+        plan[f"{base}.tar.gz"] = source
+
+        info = f"{base}.dist-info"
+        wheel = {
+            f"{info}/{name}": None for name in ("METADATA", "WHEEL", "entry_points.txt", "RECORD")
+        }
+        wheel[f"{info}/licenses/LICENSE"] = project.parent / "LICENSE"
+        for path in _inputs(project, "wheel", tracked):
+            name = path.relative_to(project.parent).as_posix()
+            if name.startswith("contracts/"):
+                name = "usequity/_contracts/" + name.removeprefix("contracts/")
+            else:
+                name = name.removeprefix("src/")
+            wheel[name] = path
+        plan[f"{base}-py3-none-any.whl"] = wheel
+    return plan
+
+
+def _archive_members(archive: Path) -> list[tuple[str, bytes]]:
     if archive.suffix == ".whl":
         with zipfile.ZipFile(archive) as zf:
-            for info in zf.infolist():
-                if info.is_dir():
-                    continue
-                data = zf.read(info) if info.filename.endswith(TEXT_SCAN_SUFFIXES) else None
-                members.append((info.filename, data))
-    elif archive.name.endswith(".tar.gz"):
-        with tarfile.open(archive, "r:gz") as tf:
-            for info in tf.getmembers():
-                if not info.isfile():
-                    continue
-                handle = tf.extractfile(info) if info.name.endswith(TEXT_SCAN_SUFFIXES) else None
-                data = handle.read() if handle is not None else None
-                members.append((info.name, data))
-    else:
-        raise ValueError(f"unsupported archive format: {archive.name}")
+            return [(info.filename, zf.read(info)) for info in zf.infolist() if not info.is_dir()]
+    members = []
+    with tarfile.open(archive, "r:gz") as tf:
+        for info in tf:
+            if info.isdir():
+                continue
+            if not info.isfile():
+                raise ValueError(f"unexpected archive entry: {info.name}")
+            members.append((info.name, tf.extractfile(info).read()))
     return members
 
 
 def inspect_archives(dist_dir: Path, versions: dict[str, str]) -> list[Path]:
-    """Check every built sdist and wheel for required files and boundary leaks."""
-    expected_names = set()
-    for pkg, ver in versions.items():
-        norm = pkg.replace("-", "_")
-        expected_names.add(f"{norm}-{ver}.tar.gz")
-        expected_names.add(f"{norm}-{ver}-py3-none-any.whl")
-
+    """Require the planned file set and compare packaged bytes with the input files."""
+    plan = archive_plan(versions)
     archives = sorted(
         p
         for p in dist_dir.iterdir()
         if p.is_file() and p.name not in {"SHA256SUMS.txt", ".gitignore"}
     )
-    actual_names = {p.name for p in archives}
-    if actual_names != expected_names:
-        missing = sorted(expected_names - actual_names)
-        extra = sorted(actual_names - expected_names)
-        raise ValueError(f"unexpected dist files (missing={missing}, extra={extra})")
+    actual = {p.name for p in archives}
+    if actual != set(plan):
+        raise ValueError(f"unexpected dist files: {sorted(actual ^ set(plan))}")
 
-    errors: list[str] = []
-    main_ver = versions["usequity"]
+    errors = []
     for archive in archives:
-        members = _archive_members(archive)
-        names = [member for member, _ in members]
-        for member, data in members:
+        expected = plan[archive.name]
+        seen = set()
+        for member, data in _archive_members(archive):
+            if member in seen:
+                errors.append(f"{archive.name}: duplicate member {member}")
+            seen.add(member)
             parts = {part.casefold() for part in Path(member).parts}
-            bad_parts = parts & FORBIDDEN_PARTS
-            if bad_parts:
+            if bad_parts := parts & FORBIDDEN_PARTS:
                 errors.append(
                     f"{archive.name}: forbidden path component {sorted(bad_parts)} in {member}"
                 )
-            if member.endswith(FORBIDDEN_SUFFIXES):
+            if member.casefold().endswith(FORBIDDEN_SUFFIXES):
                 errors.append(f"{archive.name}: forbidden database file {member}")
-            if data is not None and "tests/fixtures/" not in member:
-                text = data.decode("utf-8", errors="ignore")
-                if HOME_PATH_RE.search(text):
-                    errors.append(f"{archive.name}: local user home path in {member}")
-
-        if archive.name == f"usequity-{main_ver}-py3-none-any.whl":
-            required = (
-                f"usequity/_contracts/v{main_ver}.json",
-                "usequity/console_assets/ops.js",
-                "usequity/console_assets/ops.css",
-                "usequity/console_assets/guides.json",
-            )
-            for req in required:
-                if req not in names:
-                    errors.append(f"{archive.name}: missing required package resource {req}")
-            if not any(name.endswith("/licenses/LICENSE") for name in names):
-                errors.append(f"{archive.name}: missing LICENSE in dist-info")
-
+            if member not in expected:
+                errors.append(f"{archive.name}: unexpected member {member}")
+            elif (source := expected[member]) is not None and source.read_bytes() != data:
+                errors.append(f"{archive.name}: contents differ from source for {member}")
+            if HOME_PATH_RE.search(data.decode("utf-8", errors="ignore")):
+                errors.append(f"{archive.name}: local user home path in {member}")
+        if missing := expected.keys() - seen:
+            errors.append(f"{archive.name}: missing files {sorted(missing)}")
     if errors:
         raise ValueError("archive inspection failed:\n  " + "\n  ".join(errors))
     return archives
@@ -273,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
         "--out-dir",
         type=Path,
         default=None,
-        help="Directory to write built distributions and SHA256SUMS.txt (default: temp dir).",
+        help="Empty directory for verified distributions and checksums (default: temp dir).",
     )
     parser.add_argument(
         "--expect-tag",
@@ -284,13 +317,18 @@ def main(argv: list[str] | None = None) -> int:
 
     versions = check_metadata(ROOT, expect_tag=args.expect_tag)
 
-    def _run(dist_dir: Path) -> None:
-        if dist_dir.exists():
-            shutil.rmtree(dist_dir)
-        dist_dir.mkdir(parents=True, exist_ok=True)
+    # Build in a fresh directory, so untracked source and local exports cannot reach a builder.
+    with TemporaryDirectory(prefix="usequity-release-") as temp:
+        workspace, dist_dir = Path(temp) / "workspace", Path(temp) / "dist"
+        source = archive_plan(versions)[f"usequity-{versions['usequity']}.tar.gz"]
+        for path in source.values():
+            if path is not None:
+                dest = workspace / path.relative_to(ROOT)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, dest)
         subprocess.run(
             ["uv", "build", "--offline", "--all-packages", "--out-dir", str(dist_dir)],
-            cwd=ROOT,
+            cwd=workspace,
             check=True,
         )
         archives = inspect_archives(dist_dir, versions)
@@ -299,13 +337,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.expect_tag:
             notes = release_notes(ROOT, versions["usequity"])
             (dist_dir / "NOTES.md").write_text(notes, encoding="utf-8")
+        if args.out_dir is not None:
+            args.out_dir.mkdir(parents=True, exist_ok=True)
+            if any(p.name != ".gitignore" for p in args.out_dir.iterdir()):
+                raise ValueError("choose an empty output directory for the verified release")
+            for path in dist_dir.iterdir():
+                if path.name != ".gitignore":
+                    shutil.copy2(path, args.out_dir / path.name)
         print(checksums.read_text(encoding="utf-8"), end="")
-
-    if args.out_dir is None:
-        with TemporaryDirectory(prefix="usequity-dist-") as temp:
-            _run(Path(temp))
-    else:
-        _run(args.out_dir)
     return 0
 
 

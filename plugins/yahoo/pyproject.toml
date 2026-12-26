@@ -44,8 +44,18 @@ usequity = { workspace = true }
 exclude = ["**/[pP][rR][iI][vV][aA][tT][eE]/**"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src/usequity_yahoo/**/*.py", "/tests/**/*.py", "/tests/fixtures/*.json"]
+include = [
+    "/src/usequity_yahoo/__init__.py",
+    "/src/usequity_yahoo/chart.py",
+    "/tests/conftest.py",
+    "/tests/fixtures/chart.json",
+    "/tests/test_replay.py",
+    "/tests/test_yahoo.py",
+]
 
 [tool.hatch.build.targets.wheel]
-include = ["/src/usequity_yahoo/**/*.py"]
+include = [
+    "/src/usequity_yahoo/__init__.py",
+    "/src/usequity_yahoo/chart.py",
+]
 sources = ["src"]
