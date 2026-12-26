@@ -34,8 +34,8 @@ classifiers = [
 dependencies = [
     "click>=8.1",
     "duckdb>=2.0",
-    # Pin the Core API used by this release.
-    "equitylake-core[serve]==0.3.4",
+    # Bounded Core range compatible with CNEquity so both markets co-install.
+    "equitylake-core[serve]>=0.4.0,<0.5",
     # The market adds routes to the Core console and starts its ASGI server.
     "fastapi>=0.110",
     "packaging>=23",

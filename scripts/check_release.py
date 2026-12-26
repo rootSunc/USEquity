@@ -69,13 +69,23 @@ def check_metadata(root: Path = ROOT, expect_tag: str | None = None) -> dict[str
                 f"!= {main_version!r}"
             )
 
-    core_pin = next(
+    core_spec = next(
         (dep for dep in root_doc["project"]["dependencies"] if dep.startswith("equitylake-core")),
         None,
     )
-    if not core_pin or "==" not in core_pin:
-        errors.append("root pyproject.toml must pin equitylake-core==<version>")
-    core_version = core_pin.split("==", 1)[1] if core_pin and "==" in core_pin else ""
+    core_range = ""
+    if not core_spec:
+        errors.append("root pyproject.toml must declare an equitylake-core dependency")
+    else:
+        stripped = re.sub(r"^equitylake-core(\[[^\]]+\])?", "", core_spec).strip()
+        has_exact = "==" in stripped
+        has_bounded_range = ">=" in stripped and "<" in stripped
+        if not (has_exact or has_bounded_range):
+            errors.append(
+                "root pyproject.toml must constrain equitylake-core with ==<ver> or >=<floor>,<<next>"
+            )
+        else:
+            core_range = stripped
 
     for name, rel in (
         ("usequity", "pyproject.toml"),
@@ -104,10 +114,8 @@ def check_metadata(root: Path = ROOT, expect_tag: str | None = None) -> dict[str
             if expected_dep not in project.get("dependencies", []):
                 errors.append(f"{rel}: dependencies must pin {expected_dep!r}")
             for dep in project.get("dependencies", []):
-                if dep.startswith("equitylake-core") and dep != f"equitylake-core=={core_version}":
-                    errors.append(
-                        f"{rel}: {dep!r} does not match root equitylake-core=={core_version}"
-                    )
+                if dep.startswith("equitylake-core") and dep != f"equitylake-core{core_range}":
+                    errors.append(f"{rel}: {dep!r} does not match root equitylake-core{core_range}")
 
     if errors:
         raise ValueError("release metadata check failed:\n  " + "\n  ".join(errors))
