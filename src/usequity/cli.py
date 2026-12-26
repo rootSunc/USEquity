@@ -1146,7 +1146,7 @@ def query_command(ctx: click.Context, **options: object) -> int:
 @click.option(
     "--docs-dir",
     type=click.Path(exists=True, file_okay=False, path_type=Path),
-    help="also serve the built bilingual documentation directory under /docs/",
+    help="also serve the built documentation directory under /docs/",
 )
 @click.option("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
 @click.option("--port", type=int, default=8765, help="port to listen on (default: 8765)")

@@ -1,4 +1,4 @@
-"""MkDocs hooks shared by the English and Chinese builds."""
+"""Build the catalog, field dictionary and troubleshooting guide from project data."""
 
 from __future__ import annotations
 
@@ -15,11 +15,12 @@ GUIDES = PROJECT / "src/usequity/console_assets/guides.json"
 def on_config(config):
     version = tomllib.loads((PROJECT / "pyproject.toml").read_text(encoding="utf-8"))
     config.extra["doc_version"] = version["project"]["version"]
+    config.site_name = f"{config.site_name} v{config.extra['doc_version']}"
     return config
 
 
-def reference(version, zh):
-    """Use stable dataset IDs in both languages and link to the original research notes."""
+def reference(version):
+    """Use stable dataset IDs and link to the original research notes."""
     contract = PROJECT / f"contracts/v{version}.json"
     document = json.loads(contract.read_text(encoding="utf-8"))
     if document["package_version"] != version:
@@ -27,20 +28,18 @@ def reference(version, zh):
     datasets = document["datasets"]
     fields = {}
     for line in (DOCS / "fields.txt").read_text(encoding="utf-8").splitlines():
-        key, english, chinese = line.split("|")
-        if key in fields or not (english and chinese):
+        key, meaning = line.split("|")
+        if key in fields or not meaning:
             raise ValueError(f"Check the field description for {key}")
-        fields[key] = chinese if zh else english
+        fields[key] = meaning
 
-    catalog = ["# 数据集目录" if zh else "# Dataset catalog"]
+    catalog = ["# Dataset catalog"]
     total = sum(len(d["columns"]) for d in datasets.values())
     schema = [
-        "# 字段字典" if zh else "# Field dictionary",
-        f"版本 {version} · {len(datasets)} 个数据集 · {total} 个字段。PK 表示主键中的顺序。"
-        if zh
-        else f"Version {version} · {len(datasets)} datasets · {total} fields. PK gives key order.",
+        "# Field dictionary",
+        f"Version {version} · {len(datasets)} datasets · {total} fields. PK gives key order.",
     ]
-    method = DOCS / ("methodology.zh-CN.md" if zh else "methodology.md")
+    method = DOCS / "methodology.md"
     notes = []
     seen = set()
     for line in method.read_text(encoding="utf-8").splitlines():
@@ -53,17 +52,16 @@ def reference(version, zh):
                 anchor = f"notes-{names[0]}"
                 line += " {#" + anchor + "}"
                 links = ", ".join(f"[`{n}`](datasets/schema.md#{n})" for n in names)
-                notes.extend([line, "", ("字段字典 · " if zh else "Fields · ") + links])
-                label = "研究口径" if zh else "Research notes"
+                notes.extend([line, "", "Fields · " + links])
                 catalog.append(
                     ", ".join(f"[`{n}`](schema.md#{n})" for n in names)
-                    + f" · [{label}](../methodology.md#{anchor})"
+                    + f" · [Research notes](../methodology.md#{anchor})"
                 )
                 for name in names:
                     if name in seen:
                         raise ValueError(f"Duplicate dataset in {method.name}: {name}")
                     seen.add(name)
-                    schema.extend(dataset(name, datasets[name], fields, zh, anchor))
+                    schema.extend(dataset(name, datasets[name], fields, anchor))
                 continue
         notes.append(line)
     if missing := datasets.keys() - seen:
@@ -75,12 +73,11 @@ def reference(version, zh):
     }
 
 
-def dataset(name, spec, fields, zh, anchor):
+def dataset(name, spec, fields, anchor):
     yield f"### `{name}` {{#{name}}}"
-    label = "研究口径" if zh else "Research notes"
-    parts = [f"[{label}](../methodology.md#{anchor})", f"schema v{spec['schema_version']}"]
+    parts = [f"[Research notes](../methodology.md#{anchor})", f"schema v{spec['schema_version']}"]
     if spec["time"]:
-        parts.append(("时间列 " if zh else "Time ") + f"`{spec['time']}`")
+        parts.append(f"Time `{spec['time']}`")
     available = spec["available"]
     if isinstance(available, dict):
         available = f"{available['dataset']}.{available['column']} ({', '.join(available['on'])})"
@@ -88,7 +85,7 @@ def dataset(name, spec, fields, zh, anchor):
         parts.append(f"as_of → `{available}`")
     yield " · ".join(parts)
     rows = [
-        "| 字段 | 类型 | PK | 含义 |" if zh else "| Field | Type | PK | Meaning |",
+        "| Field | Type | PK | Meaning |",
         "| --- | --- | --- | --- |",
     ]
     keys = spec["key"]
@@ -99,26 +96,38 @@ def dataset(name, spec, fields, zh, anchor):
     yield "\n".join(rows)
 
 
-def troubleshooting(language):
+def troubleshooting():
     """The wheel carries the same instructions and topic IDs as the documentation."""
     guides = json.loads(GUIDES.read_text(encoding="utf-8"))
-    parts = ["# 故障排查" if language == "zh" else "# Troubleshooting"]
+    parts = ["# Troubleshooting"]
     for topic, guide in guides.items():
-        title, action = guide[language]
+        title, action = guide["title"], guide["action"]
         parts += [f"## {title} {{#{topic}}}", action, f"```sh\n{guide['command']}\n```"]
     return "\n\n".join(parts)
+
+
+def _nav_paths(items):
+    if isinstance(items, str):
+        yield items
+    else:
+        for item in items.values() if isinstance(items, dict) else items:
+            yield from _nav_paths(item)
 
 
 def on_files(files, config):
     from mkdocs.structure.files import File
 
-    language = config.theme["language"]
-    pages = reference(config.extra["doc_version"], language == "zh")
-    pages["operations/troubleshooting.md"] = troubleshooting(language)
-    if language == "en":
-        pages["operations/cross-source-monitor.md"] = (DOCS / "cross-source-monitor.md").read_text(
-            encoding="utf-8"
-        )
+    # MkDocs copies unlisted source files into the site by default.
+    published = set(_nav_paths(config.nav))
+    for file in list(files):
+        if file.src_dir == config.docs_dir and file.src_uri not in published:
+            files.remove(file)
+
+    pages = reference(config.extra["doc_version"])
+    pages["operations/troubleshooting.md"] = troubleshooting()
+    pages["operations/cross-source-monitor.md"] = (DOCS / "cross-source-monitor.md").read_text(
+        encoding="utf-8"
+    )
     pages["assets/site.css"] = (DOCS / "assets/site.css").read_text(encoding="utf-8")
     for path, content in pages.items():
         files.append(File.generated(config, path, content=content))

@@ -29,7 +29,7 @@ FORBIDDEN_PARTS = {
     "private",
     "sample-lake",
     "__pycache__",
-    ".DS_Store",
+    ".ds_store",
     "credentials.toml",
     "sources.local.toml",
     ".env",
@@ -172,7 +172,7 @@ def inspect_archives(dist_dir: Path, versions: dict[str, str]) -> list[Path]:
         members = _archive_members(archive)
         names = [member for member, _ in members]
         for member, data in members:
-            parts = set(Path(member).parts)
+            parts = {part.casefold() for part in Path(member).parts}
             bad_parts = parts & FORBIDDEN_PARTS
             if bad_parts:
                 errors.append(

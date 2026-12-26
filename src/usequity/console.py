@@ -12,6 +12,7 @@ from datetime import date, datetime
 from html import escape
 from importlib.resources import files
 from pathlib import Path
+from urllib.parse import quote
 
 from equitylake_core.app import serve as core
 from equitylake_core.app.serve import Check, Console, Report
@@ -125,31 +126,30 @@ def _shell() -> str:
     )
 
 
-def _guide(language: str) -> str:
+def _guide() -> str:
     """Offline fallback when the optional MkDocs build is not mounted."""
     guides = json.loads((ASSETS / "guides.json").read_text(encoding="utf-8"))
-    title = "故障排查" if language == "zh" else "Troubleshooting"
-    back = "返回运维" if language == "zh" else "Back to Operations"
+    title = "Troubleshooting"
     sections = []
     for topic, guide in guides.items():
-        name, instructions = guide[language]
+        name, instructions = guide["title"], guide["action"]
         sections.append(
             f'<section id="{escape(topic)}"><h2>{escape(name)}</h2>'
             f'<p>{escape(instructions)}</p><pre class="card">{escape(guide["command"])}</pre></section>'
         )
     return (
-        f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<title>{title} · USEquity</title><link rel="stylesheet" href="/static/styles.css">'
         '<link rel="stylesheet" href="/ops-assets/ops.css"></head><body><div class="viz-root">'
-        f'<header class="bar"><a href="/ops">← {back}</a></header>'
+        '<header class="bar"><a href="/ops">← Back to Operations</a></header>'
         f'<main class="guide"><h1>{title}</h1>{"".join(sections)}</main></div></body></html>'
     )
 
 
 def create_app(console: Console, *, allow_remote: bool = False, docs_dir: Path | None = None):
     """Add local GET routes inside Core's host and read-only middleware."""
-    from fastapi.responses import HTMLResponse
+    from fastapi.responses import HTMLResponse, RedirectResponse
     from fastapi.routing import APIRoute
     from fastapi.staticfiles import StaticFiles
 
@@ -177,10 +177,14 @@ def create_app(console: Console, *, allow_remote: bool = False, docs_dir: Path |
     def cross_source():
         return operations.monitor_details(console.lake.root)
 
+    @app.get("/docs/zh/{path:path}")
+    def legacy_docs(path: str):
+        """Keep old documentation bookmarks working after the switch to English."""
+        return RedirectResponse("/docs/" + quote(path), status_code=308)
+
     if docs_dir is not None:
-        for prefix in ("", "zh"):
-            if not (docs_dir / prefix / "operations/troubleshooting/index.html").is_file():
-                raise ValueError("expected a bilingual site built by scripts/check_docs.py")
+        if not (docs_dir / "operations/troubleshooting/index.html").is_file():
+            raise ValueError("expected a documentation site built by scripts/check_docs.py")
         ops = ops.replace(
             '<span class="meta" id="meta"></span>',
             '<a class="meta" id="docs" href="/docs/" data-zh="文档" data-en="Docs">Docs</a>',
@@ -189,12 +193,8 @@ def create_app(console: Console, *, allow_remote: bool = False, docs_dir: Path |
     else:
 
         @app.get("/docs/operations/troubleshooting/", response_class=HTMLResponse)
-        def english():
-            return _guide("en")
-
-        @app.get("/docs/zh/operations/troubleshooting/", response_class=HTMLResponse)
-        def chinese():
-            return _guide("zh")
+        def troubleshooting():
+            return _guide()
 
     return app
 

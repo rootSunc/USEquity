@@ -79,27 +79,45 @@ usequity-yahoo = { workspace = true }
 openbb-usequity = { workspace = true }
 
 # Ship the public workspace, including both plugins, without local lake or credential files.
+[tool.hatch.build]
+exclude = ["**/[pP][rR][iI][vV][aA][tT][eE]/**"]
+
 [tool.hatch.build.targets.sdist]
 include = [
     "/src/usequity/**/*.py",
     "/src/usequity/console_assets/*.css", "/src/usequity/console_assets/*.js",
     "/src/usequity/console_assets/guides.json",
-    "/contracts/v*.json", "/contracts/migrations/**/*.md",
+    "/contracts/v[0-9]*.json", "/contracts/migrations/README.md",
+    "/contracts/migrations/*/adj_factors.md", "/contracts/migrations/*/fundamentals.md",
+    "/contracts/migrations/*/receipts.md", "/contracts/migrations/*/returns.md",
     "/configs/credentials.example.toml",
     "/plugins/*/src/**/*.py", "/plugins/*/tests/**/*.py", "/plugins/*/tests/fixtures/*.json",
     "/plugins/*/pyproject.toml", "/plugins/*/README.md", "/plugins/*/LICENSE",
-    "/docs/**/*.md", "/docs/*.txt", "/docs/site.py",
-    "/docs/assets/*.css", "/docs/overrides/**/*.html",
+    "/docs/fields.txt", "/docs/requirements.txt", "/docs/site.py",
+    "/docs/cross-source-monitor.md", "/docs/methodology.md", "/docs/en/index.md",
+    "/docs/en/getting-started/configuration.md", "/docs/en/getting-started/quickstart.md",
+    "/docs/en/operations/runbook.md", "/docs/en/query/guide.md", "/docs/en/query/integrations.md",
+    "/docs/assets/*.css", "/docs/assets/*.svg", "/docs/assets/*.png",
     "/examples/*.py", "/examples/README.md", "/scripts/*.py", "/scripts/*.sh",
-    "/tests/**/*.py", "/tests/fixtures", "/tests/**/*.txt",
-    "/mkdocs*.yml", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/README.zh-CN.md",
+    "/tests/**/*.py", "/tests/arch/public_surface.txt", "/tests/derivations.txt",
+    "/tests/fixtures/**/*.json", "/tests/fixtures/**/*.csv", "/tests/fixtures/**/*.xml",
+    "/tests/fixtures/**/*.idx", "/tests/fixtures/sec/cnsfails.txt", "/tests/fixtures/finra/CNMSshvol*.txt",
+    "/mkdocs.yml", "/CHANGELOG.md", "/SECURITY.md", "/README.??.md", "/README.??-??.md",
     "/uv.lock", "/.gitattributes", "/.gitignore", "/.github/**/*.yml",
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/usequity"]
+include = [
+    "/src/usequity/**/*.py",
+    "/src/usequity/console_assets/*.css", "/src/usequity/console_assets/*.js",
+    "/src/usequity/console_assets/guides.json",
+    "/contracts/v[0-9]*.json", "/contracts/migrations/README.md",
+    "/contracts/migrations/*/adj_factors.md", "/contracts/migrations/*/fundamentals.md",
+    "/contracts/migrations/*/receipts.md", "/contracts/migrations/*/returns.md",
+]
 
-[tool.hatch.build.targets.wheel.force-include]
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""
 "contracts" = "usequity/_contracts"
 
 [tool.pytest.ini_options]

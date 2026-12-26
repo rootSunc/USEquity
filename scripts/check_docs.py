@@ -1,4 +1,4 @@
-"""Build both languages and check links across the two rendered sites."""
+"""Build the English documentation and check the site and localized READMEs."""
 
 from __future__ import annotations
 
@@ -58,42 +58,39 @@ def check_links(site: Path, site_url: str) -> list[str]:
 
 
 def check_readmes(root: Path) -> list[str]:
-    """Links from the two READMEs to files in this repository, relative or on GitHub."""
+    """Check repository links and images, including the fallback used on PyPI."""
     ours = "https://github.com/rootSunc/USEquity/blob/main/"
+    raw = "https://raw.githubusercontent.com/rootSunc/USEquity/main/"
     broken = []
-    for name in ("README.md", "README.zh-CN.md"):
-        text = (root / name).read_text(encoding="utf-8")
-        for url in re.findall(r"\]\(([^)\s]+)\)", text):
-            path = url.removeprefix(ours).partition("#")[0]
+    for readme in sorted(root.glob("README*.md")):
+        text = readme.read_text(encoding="utf-8")
+        urls = re.findall(r"\]\(([^)\s]+)\)", text)
+        urls.extend(re.findall(r'\b(?:src|srcset)="([^"]+)"', text))
+        for url in urls:
+            path = url.removeprefix(ours).removeprefix(raw).partition("#")[0]
             if path and "://" not in path and not (root / unquote(path)).exists():
-                broken.append(f"{name}: {url}")
+                broken.append(f"{readme.name}: {url}")
     return broken
 
 
 def check_search(site: Path) -> None:
-    """Keep both search indexes usable for direct dataset and troubleshooting lookups."""
+    """Keep all datasets and troubleshooting topics in the search index."""
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     version = project["project"]["version"]
     contract = json.loads((ROOT / f"contracts/v{version}.json").read_bytes())
     guides = json.loads((ROOT / "src/usequity/console_assets/guides.json").read_bytes())
     expected = {f"datasets/schema/#{name}" for name in contract["datasets"]}
     expected.update(f"operations/troubleshooting/#{topic}" for topic in guides)
-    for prefix in ("", "zh"):
-        index = json.loads((site / prefix / "search/search_index.json").read_bytes())
-        locations = {item["location"] for item in index["docs"] if item["title"]}
-        if missing := expected - locations:
-            raise SystemExit(f"Missing from {prefix or 'English'} search index: {sorted(missing)}")
+    index = json.loads((site / "search/search_index.json").read_bytes())
+    locations = {item["location"] for item in index["docs"] if item["title"]}
+    if missing := expected - locations:
+        raise SystemExit(f"Missing from search index: {sorted(missing)}")
 
 
 if __name__ == "__main__":
     if broken := check_readmes(ROOT):
         raise SystemExit("Broken README links\n" + "\n".join(broken))
-    for config in ("mkdocs.yml", "mkdocs.zh.yml"):
-        subprocess.run(
-            [sys.executable, "-m", "mkdocs", "build", "--strict", "-f", config],
-            cwd=ROOT,
-            check=True,
-        )
+    subprocess.run([sys.executable, "-m", "mkdocs", "build", "--strict"], cwd=ROOT, check=True)
     check_search(SITE)
     if broken := check_links(SITE, "http://localhost/"):
         raise SystemExit("Broken documentation links\n" + "\n".join(broken))

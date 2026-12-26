@@ -69,9 +69,10 @@ async def test_console_reuses_core_and_serves_both_offline_guides(dashboard):
         ):
             assert (await client.post(path)).status_code == 405
             assert (await client.get(path, headers={"Host": "invalid.example"})).status_code == 403
-        for prefix, title in (("", "A FINRA file"), ("zh/", "卖空量缺一天")):
-            guide = (await client.get(f"/docs/{prefix}operations/troubleshooting/")).text
-            assert title in guide and 'id="short-volume"' in guide
+        guide = (await client.get("/docs/operations/troubleshooting/")).text
+        assert "A FINRA file" in guide and 'id="short-volume"' in guide
+        legacy = await client.get("/docs/zh/operations/troubleshooting/", follow_redirects=True)
+        assert legacy.text == guide
     assert dashboard.lake.snapshot() == before
     for path in (health.RUNS, schedule.CLAIMS, verify.REPORT, DIRECTORY):
         assert not (root / path).exists()
@@ -558,27 +559,26 @@ async def test_alert_details_match_attempt_and_never_serve_full_reports(dashboar
         assert (await client.get(url)).json()["state"] == "incomplete"
 
 
-def test_docs_mount_requires_both_languages(tmp_path: Path):
-    with pytest.raises(ValueError, match="bilingual"):
+def test_docs_mount_requires_troubleshooting(tmp_path: Path):
+    with pytest.raises(ValueError, match="documentation site"):
         console.create_app(SimpleNamespace(title="USEquity"), docs_dir=tmp_path)
 
 
 @pytest.mark.anyio
-async def test_bilingual_site_uses_core_guard_and_replaces_offline_pages(tmp_path):
-    for prefix in ("", "zh/"):
-        path = tmp_path / prefix / "operations/troubleshooting"
-        path.mkdir(parents=True)
-        (path / "index.html").write_text(f"guide {prefix}")
-        (tmp_path / prefix / "index.html").write_text(f"home {prefix}")
+async def test_english_site_uses_core_guard_and_replaces_offline_pages(tmp_path):
+    path = tmp_path / "operations/troubleshooting"
+    path.mkdir(parents=True)
+    (path / "index.html").write_text("guide")
+    (tmp_path / "index.html").write_text("home")
     app = console.create_app(SimpleNamespace(title="USEquity"), docs_dir=tmp_path)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://localhost") as client:
         assert 'id="docs"' in (await client.get("/ops")).text
-        for prefix in ("", "zh/"):
-            assert (await client.get(f"/docs/{prefix}")).text == f"home {prefix}"
-            url = f"/docs/{prefix}operations/troubleshooting/"
-            assert (await client.get(url)).text == f"guide {prefix}"
-            assert (await client.post(url)).status_code == 405
-            assert (await client.get(url, headers={"Host": "invalid.example"})).status_code == 403
+        assert (await client.get("/docs/")).text == "home"
+        assert (await client.get("/docs/zh/", follow_redirects=True)).text == "home"
+        url = "/docs/operations/troubleshooting/"
+        assert (await client.get(url)).text == "guide"
+        assert (await client.post(url)).status_code == 405
+        assert (await client.get(url, headers={"Host": "invalid.example"})).status_code == 403
 
 
 def test_bad_queue_does_not_hide_recent_sync(dashboard):

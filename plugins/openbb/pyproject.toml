@@ -41,8 +41,12 @@ usequity = "openbb_usequity.router:router"
 [tool.uv.sources]
 usequity = { workspace = true }
 
+[tool.hatch.build]
+exclude = ["**/[pP][rR][iI][vV][aA][tT][eE]/**"]
+
 [tool.hatch.build.targets.sdist]
 include = ["/src/openbb_usequity/**/*.py", "/tests/**/*.py"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/openbb_usequity"]
+include = ["/src/openbb_usequity/**/*.py"]
+sources = ["src"]

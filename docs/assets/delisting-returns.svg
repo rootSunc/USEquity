@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420"
+     role="img" aria-labelledby="title description">
+  <title id="title">How a cash merger changes a $10,000 portfolio</title>
+  <desc id="description">In the January 2024 sample, DEAD exits on January 12 for half its last
+    closing price. A portfolio valued at last closes finishes at $11,159. Accounting for
+    delisting proceeds gives $9,759, a difference of $1,400 rounded to the nearest dollar.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1">
+      <stop stop-color="#132c43"/>
+      <stop offset="1" stop-color="#0b1829"/>
+    </linearGradient>
+    <linearGradient id="gap" x2="0" y2="1">
+      <stop stop-color="#59c6f7" stop-opacity=".16"/>
+      <stop offset=".52" stop-color="#779bc5" stop-opacity=".05"/>
+      <stop offset="1" stop-color="#ff8978" stop-opacity=".15"/>
+    </linearGradient>
+    <style>
+      text { font: 18px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums }
+      .headline { font-size: 32px; font-weight: 650; letter-spacing: -.6px }
+      .label { font-size: 16px; font-weight: 600; letter-spacing: 1.4px }
+      .value { font-size: 44px; font-weight: 680; letter-spacing: -1px }
+      .return { font-size: 23px; font-weight: 600 }
+      .case { font-size: 21px; font-weight: 560 }
+    </style>
+  </defs>
+  <rect width="1000" height="420" rx="18" fill="url(#bg)"/>
+  <text class="headline" x="30" y="52" fill="#fff">A $1,400 gap on a $10,000 portfolio</text>
+  <text class="label" x="966" y="48" text-anchor="end" fill="#a9c5dc">SAMPLE PORTFOLIO  /  JAN 2024</text>
+  <path d="M30 78H970 M700 101V386" stroke="#3a526a"/>
+  <path d="M100 133H660 M100 189H660 M100 301H660 M100 357H660" stroke="#2b445b"/>
+  <path d="M100 245H660" stroke="#7f9bb0" stroke-dasharray="3 5"/>
+  <g fill="#b9ccdc" text-anchor="end">
+    <text x="85" y="139">$11,000</text>
+    <text x="85" y="251" fill="white">$10,000</text>
+    <text x="85" y="363">$9,000</text>
+  </g>
+  <g text-anchor="middle" fill="#b9ccdc">
+    <text x="100" y="391">Jan 2</text>
+    <text x="324" y="391" fill="#ffb5a9">Jan 12</text>
+    <text x="520" y="391">Jan 24</text>
+    <text x="660" y="391">Jan 31</text>
+  </g>
+  <!-- examples/delisting_returns.py through each session, starting at $10,000.
+       Each session advances 28 units. Each percentage point rises 11.2. -->
+  <path d="M296 195.07L324 187.76 660 115.15V271.96L324 335.46Z" fill="url(#gap)"/>
+  <path d="M324 187.76V357" stroke="#ff9a89" stroke-dasharray="3 5"/>
+  <g fill="none" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <polyline stroke="#e1edfa"
+      points="100,245 128,238 156,230.96 184,223.87 212,216.74 240,209.56 268,202.34 296,195.07"/>
+    <polyline stroke="#7dd9ff" stroke-dasharray="8 8"
+      points="296,195.07 324,187.76 352,181.87 380,175.96 408,170.01 436,164.04 464,158.03
+              492,151.99 520,145.93 548,139.83 576,133.72 604,127.56 632,121.37 660,115.15"/>
+    <polyline stroke="#ff907e"
+      points="296,195.07 324,335.46 352,330.31 380,325.14 408,319.94 436,314.72 464,309.46
+              492,304.19 520,298.88 548,293.55 576,288.2 604,282.81 632,277.4 660,271.96"/>
+  </g>
+  <g fill="#ff907e">
+    <circle cx="324" cy="335.46" r="13" opacity=".22"/>
+    <circle cx="324" cy="335.46" r="6"/>
+    <circle cx="660" cy="271.96" r="6"/>
+    <path d="M234 299H265L314 330" fill="none" stroke="#ff907e" stroke-width="1.5"/>
+  </g>
+  <circle cx="660" cy="115.15" r="6" fill="#7dd9ff"/>
+  <circle cx="100" cy="245" r="5" fill="#e1edfa"/>
+  <text x="105" y="157" fill="#e1edfa">Four stocks</text>
+  <text x="105" y="180" fill="#e1edfa">Equal weights</text>
+  <text x="100" y="288" fill="#ffb5a9" font-weight="600">DEAD exits</text>
+  <text x="100" y="317" fill="white">Half the last close</text>
+  <g fill="#7dd9ff">
+    <text class="case" x="732" y="125">Last close only</text>
+    <text class="value" x="730" y="178" fill="white">$11,159</text>
+    <text class="return" x="732" y="213">+11.59%</text>
+  </g>
+  <path d="M732 238H965" stroke="#3a526a"/>
+  <g fill="#ff907e">
+    <text class="case" x="732" y="278">With delisting returns</text>
+    <text class="value" x="730" y="331" fill="white">$9,759</text>
+    <text class="return" x="732" y="366">−2.41%</text>
+  </g>
+</svg>

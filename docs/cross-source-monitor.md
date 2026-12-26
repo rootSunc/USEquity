@@ -1,6 +1,9 @@
 # Cross-source monitor
 
-An optional local timer reads a completed Alpaca daily session, compares it with fresh Massive unadjusted bars, and inspects the SIP. It uses the configured source permissions, credentials, retry policies and shared rate limits. It never writes a dataset, replaces a quality flag or claims a sync. The output is private market data. There is no notification to an external service.
+Use this optional monitor to compare Alpaca and Massive daily prices and
+inspect intraday trades. It shares your sync credentials and rate limits.
+Reports contain market data. Keep them local. An alert leaves your stored
+prices and quality flags unchanged.
 
 ## Operating the monitor
 
@@ -12,7 +15,10 @@ python -I -m usequity.monitor --root "$HOME/usequity" status
 python -I -m usequity.monitor --root "$HOME/usequity" remove
 ```
 
-At 07:30 New York time each preceding session becomes due. A tick also catches up after sleep, one session at a time. Early-close days skip 15:42 explicitly. Days with no session are skipped. The monitor has a separate lock, label and log. To check a due session once, use `tick --since YYYY-MM-DD` with the same interpreter and root. Completed dates are skipped. Removing the timer preserves all results.
+The timer checks the previous session from 07:30 New York time and
+catches up after sleep. Early-close days skip the 15:42 check. To check a
+due session once, use `tick --since YYYY-MM-DD` with the same interpreter
+and root. Removing the timer preserves your reports.
 
 Read `logs/cross-source/latest.json` for the latest attempt and `YYYY-MM-DD.json` in the same folder for each completed session. On macOS, the timer also writes a one-line summary to `monitor.log`. Use `status` for the timer state and outstanding dates.
 
@@ -20,18 +26,25 @@ Read `logs/cross-source/latest.json` for the latest attempt and `YYYY-MM-DD.json
 | --- | --- | --- |
 | clear | 0 | No discrepancy found. An idle tick also exits 0 without publishing a report. |
 | alert | 1 | Review the dated report. The monitor does not alter prices, counts or flags. |
-| incomplete | 2 | A source, coverage or consistency check failed. A dated `.retry` file preserves progress and schedules another attempt after 30 minutes. Other dates remain eligible. Status also returns 2 if the timer is missing, inactive or behind. |
+| incomplete | 2 | A source, coverage or consistency check failed. Check again in 30 minutes. Status also returns 2 if the timer is missing, inactive or behind. |
 
 ## Interpreting a report
 
 In **Operations**, select **Alert** on the latest cross-source check to expand the details. Search by ticker, switch between daily prices and 15:42 trades, or filter by price field. The tabs count matching symbols. A symbol can have several price discrepancies.
 
-Daily deltas are Alpaca minus Massive. First match is the first regular-session minute when the same Massive field matched its daily value, in New York time. Trade deltas are eligible Alpaca SIP totals minus the minute bar. Other issues list the symbol and type. Refresh Operations if the report changed while you were reading it.
+- **Prices** shows Alpaca minus Massive for each daily price. Compare
+  the last sale separately from the official close. For a discrepancy,
+  check the first matching minute and the 09:28–09:31 New York window.
+  The first match cannot confirm which trade a provider used.
+- **Volume** compares eligible Alpaca SIP trades with the 15:42 minute
+  bar across all daily symbols. Keep missing minutes separate from zero
+  trades. Check the [Alpaca conditions](https://docs.alpaca.markets/us/docs/market-data-faq)
+  and [Massive's aggregation notes](https://massive.com/knowledge-base/article/how-does-massive-create-aggregate-bars)
+  before comparing fractional volumes.
+- **Overlap** lists symbols with both kinds of discrepancies.
 
-- `prices` compares the entire daily universe, using the existing daily tick and relative tolerances. The close comparison uses the last trade, separate from the official close. Missing or stale flags are recorded. For the differing fields, the monitor fetches Massive minutes per symbol, identifies the first matching regular-session minute and inspects 09:28–09:29 and 09:30–09:31 New York separately. These windows cover symbols with a daily difference only. A null minute has no comparison. First occurrence does not establish which print the vendor used.
-- `volume` inspects 15:42 for all daily symbols, even when daily prices agree. Deltas are counted SIP trades minus Alpaca minute values. Bars without price-eligible trades and unpaired observations are reported separately. An absent bar is never assumed to represent zero trades. One-share venue D odd lots are a diagnostic count only. They are included under the [Alpaca conditions](https://docs.alpaca.markets/us/docs/market-data-faq). See also [Massive's aggregation notes](https://massive.com/knowledge-base/article/how-does-massive-create-aggregate-bars).
-- `overlap` identifies symbols in both groups. The volume details include Massive’s 15:42 counts and volume when available. Do not equate fractional volume across sources without verifying their precision.
-- A session with many differences may take several minutes or longer, especially at the default five Massive requests per minute. Intraday response bodies are transient. Review the dated JSON before considering a separate data repair.
+Refresh **Operations** if a report changed. Review the dated report before
+deciding whether to repair the lake.
 
 ## Auditing consecutive sessions
 

@@ -1,57 +1,57 @@
 {
   "schedule": {
-    "en": ["The daily job has not started", "Check that the timer is active and points to this lake. It uses New York time and a pinned installation. Compare its version with the CLI. A sleeping machine catches up when it wakes."],
-    "zh": ["日更尚未启动", "确认定时器已启用并指向当前湖。它按纽约时间运行，使用安装时固定的版本。核对定时任务和终端的版本。电脑休眠后会在唤醒时补跑。"],
+    "title": "The daily job has not started",
+    "action": "Check that the timer is active and points to this lake. It uses New York time and a pinned installation. Compare its version with the CLI. A sleeping machine catches up when it wakes.",
     "command": "useq schedule status\nuseq doctor"
   },
   "network": {
-    "en": ["Waiting for the network", "Before claiming the day, the timer waits for wake or DNS recovery. A partial outage gets five minutes. After a scheduled failure with DNS or network-unreachable evidence, retries become eligible after 10 and 30 minutes on the same New York day. Inspect logs/schedule.json and logs/update.log before starting another job."],
-    "zh": ["网络等待与重试", "领取日更前，调度器会等待唤醒或域名解析恢复。部分域名失败时最多等五分钟。定时执行因解析失败或网络不可达而失败，当天按纽约时间依次等待 10、30 分钟后可补试。手动操作前先核对 logs/schedule.json 和 logs/update.log。"],
+    "title": "Waiting for the network",
+    "action": "Before claiming the day, the timer waits for wake or DNS recovery. A partial outage gets five minutes. After a scheduled failure with DNS or network-unreachable evidence, retries become eligible after 10 and 30 minutes on the same New York day. Inspect logs/schedule.json and logs/update.log before starting another job.",
     "command": "useq schedule status\nuseq status"
   },
   "queue": {
-    "en": ["A writer is waiting", "Only one job writes at a time. Check which job holds the lake and which is queued. A maintenance job can delay a sync. Let it finish before submitting another write."],
-    "zh": ["写入任务排队中", "同一座湖的写入依次执行。先查正在运行和排队的任务，维护期间也可能暂停写入。等待当前任务结束后再决定是否需要重新提交。"],
+    "title": "A writer is waiting",
+    "action": "Only one job writes at a time. Check which job holds the lake and which is queued. A maintenance job can delay a sync. Let it finish before submitting another write.",
     "command": "useq status"
   },
   "sources": {
-    "en": ["A source is unavailable", "Inspect source assignments in this environment and the settings in lake.toml. The scheduled job can use a different environment. Keep keys outside the repository. An unavailable source can still have historical rows."],
-    "zh": ["数据源不可用", "检查当前环境的来源分配和 lake.toml。定时任务的运行环境可能不同。密钥放在仓库外。来源不可用时，湖中仍可能有过去写入的数据。"],
+    "title": "A source is unavailable",
+    "action": "Inspect source assignments in this environment and the settings in lake.toml. The scheduled job can use a different environment. Keep keys outside the repository. An unavailable source can still have historical rows.",
     "command": "useq sources\nuseq doctor"
   },
   "calendar": {
-    "en": ["Calendar missing or out of date", "The target is the latest US session at least 30 minutes past its close. A historical sample intentionally stops in January 2024. Keep that sample separate. For a live lake, confirm the root and review the most recent sync before scheduling a new one."],
-    "zh": ["交易日历缺失或落后", "目标交易日是美股收盘至少 30 分钟后的最近交易日。历史示例湖只覆盖到 2024 年 1 月，请将它和真实湖分开。使用真实湖时，先核对湖目录和最近同步结果，再决定是否重新同步。"],
+    "title": "Calendar missing or out of date",
+    "action": "The target is the latest US session at least 30 minutes past its close. A historical sample intentionally stops in January 2024. Keep that sample separate. For a live lake, confirm the root and review the most recent sync before scheduling a new one.",
     "command": "useq config\nuseq status"
   },
   "bars": {
-    "en": ["Prices or closes are incomplete", "Compare the target date with the last settled trading session. Unverified market coverage and known missing symbols both leave daily bars open. Inspect the run steps and source assignments before the next sync. Official closes depend on the session's bars."],
-    "zh": ["日线或官方收盘不完整", "核对目标日期和最近已结算的交易日。全市场代码尚待确认、已有证据表明缺少证券时，日线均会保留缺口。先查看运行步骤和来源分配。官方收盘依赖该日日线。"],
+    "title": "Prices or closes are incomplete",
+    "action": "Compare the target date with the last settled trading session. Unverified market coverage and known missing symbols both leave daily bars open. Inspect the run steps and source assignments before the next sync. Official closes depend on the session's bars.",
     "command": "useq status\nuseq sources"
   },
   "short-volume": {
-    "en": ["A FINRA file is missing", "Check the short volume step and logs/update.log for the date in question. A missing or truncated file remains due even if prices arrived. After FINRA provides a valid file, the next sync can fill the gap. Check the queue before starting a manual sync."],
-    "zh": ["卖空量缺一天", "查看卖空量步骤和 logs/update.log 中的交易日。日线已到时，FINRA 文件缺失或截断仍会留下缺口。来源文件恢复完整后，下一次同步可补齐。手动同步前先检查队列。"],
+    "title": "A FINRA file is missing",
+    "action": "Check the short volume step and logs/update.log for the date in question. A missing or truncated file remains due even if prices arrived. After FINRA provides a valid file, the next sync can fill the gap. Check the queue before starting a manual sync.",
     "command": "useq status"
   },
   "sec": {
-    "en": ["The SEC index is behind", "Check SEC_USER_AGENT and the SEC step in Runs. A missing issuer and accession pair can hold back the index even when some filings arrived. Check the last completed index day, including late disseminations."],
-    "zh": ["SEC 日索引滞后", "检查 SEC_USER_AGENT 和运行记录中的 SEC 步骤。已有部分申报入湖时，未匹配的发行人和申报编号仍可能阻止日索引推进。核对最后完成的索引日，包含延迟披露的申报。"],
+    "title": "The SEC index is behind",
+    "action": "Check SEC_USER_AGENT and the SEC step in Runs. A missing issuer and accession pair can hold back the index even when some filings arrived. Check the last completed index day, including late disseminations.",
     "command": "useq sources\nuseq status"
   },
   "run": {
-    "en": ["A sync did not finish cleanly", "Inspect the failed or incomplete steps in Runs. Exit 2 means sessions remain missing. Exit 3 means at least one step failed. A historical insider XML delay can also mark a run degraded with exit 0. Check remaining work before retrying."],
-    "zh": ["同步未完全成功", "查看运行页中的失败或未完成步骤。退出码 2 表示仍有交易日待补，3 表示至少一个步骤失败。历史内部人 XML 延期也可能让退出码为 0 的运行显示为部分完成。重试前先看剩余任务。"],
+    "title": "A sync did not finish cleanly",
+    "action": "Inspect the failed or incomplete steps in Runs. Exit 2 means sessions remain missing. Exit 3 means at least one step failed. A historical insider XML delay can also mark a run degraded with exit 0. Check remaining work before retrying.",
     "command": "useq status"
   },
   "check": {
-    "en": ["No current whole-lake check", "The daily sync checks the lake after the last attempt. Compare snapshot numbers and inspect the check in Runs. After an interruption or a manual write, wait for writers to finish before refreshing the report."],
-    "zh": ["全湖检查缺失、过期或未通过", "定时同步最后一次尝试结束后自动检查。对比快照编号，在运行页查看独立的 check 记录。检查中断或手动写入后，等写入结束再手动更新报告。"],
+    "title": "No current whole-lake check",
+    "action": "The daily sync checks the lake after the last attempt. Compare snapshot numbers and inspect the check in Runs. After an interruption or a manual write, wait for writers to finish before refreshing the report.",
     "command": "useq check\nuseq status"
   },
   "cross-source": {
-    "en": ["Review a cross-source discrepancy", "Select Alert in Operations to inspect daily prices and 15:42 trades by symbol. The local dated report is under logs/cross-source. Incomplete means the comparison could not finish. Distinguish last sale from official close. Early closes skip 15:42."],
-    "zh": ["复核跨源差异", "在运维页点击「有差异」，按代码查看日线价格和 15:42 成交。原报告保存在本机 logs/cross-source 下。未完成表示核对尚未结束。注意区分最后成交价与官方收盘，半日市跳过 15:42 核对。"],
+    "title": "Review a cross-source discrepancy",
+    "action": "Select Alert in Operations to inspect daily prices and 15:42 trades by symbol. The local dated report is under logs/cross-source. Incomplete means the comparison could not finish. Distinguish last sale from official close. Early closes skip 15:42.",
     "command": "python -I -m usequity.monitor --root \"$HOME/usequity\" status"
   }
 }

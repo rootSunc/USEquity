@@ -63,13 +63,14 @@ def test_archive_inspector_accepts_clean_distributions(tmp_path):
     assert len(lines) == 6
 
 
-def test_archive_inspector_rejects_private_files(tmp_path):
+@pytest.mark.parametrize("directory", ["private", "Private", "PRIVATE"])
+def test_archive_inspector_rejects_private_files(tmp_path, directory):
     versions = RELEASE["check_metadata"](ROOT)
     _make_valid_dist(tmp_path, versions)
     main_ver = versions["usequity"]
     wheel = tmp_path / f"usequity-{main_ver}-py3-none-any.whl"
     with zipfile.ZipFile(wheel, "a") as zf:
-        zf.writestr("private/secret.txt", "nope")
+        zf.writestr(f"usequity/{directory}/secret.txt", "nope")
     with pytest.raises(ValueError, match="forbidden path component.*private"):
         RELEASE["inspect_archives"](tmp_path, versions)
 

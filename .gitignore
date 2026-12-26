@@ -16,8 +16,45 @@ configs/*.local.toml
 # The lake and anything else generated locally
 data/
 
-# Internal design notes, experiments and journals
-private/
+# Local files
+[pP][rR][iI][vV][aA][tT][eE]/
+*.[dD][eE][sS][iI][gG][nN].*
+
+# Only publish user documentation and the text files needed by builds and tests.
+*.[mM][dD]
+*.[mM][dD].*
+*.[mM][dD]~
+*.[mM][dD][xX]
+*.[mM][aA][rR][kK][dD][oO][wW][nN]
+*.[aA][dD][oO][cC]
+*.[rR][sS][tT]
+*.[tT][xX][tT]
+!/README.md
+!/README.??.md
+!/README.??-??.md
+!/CHANGELOG.md
+!/SECURITY.md
+!/examples/README.md
+!/plugins/*/README.md
+!/contracts/migrations/README.md
+!/contracts/migrations/*/adj_factors.md
+!/contracts/migrations/*/fundamentals.md
+!/contracts/migrations/*/receipts.md
+!/contracts/migrations/*/returns.md
+!/docs/cross-source-monitor.md
+!/docs/methodology.md
+!/docs/en/index.md
+!/docs/en/getting-started/configuration.md
+!/docs/en/getting-started/quickstart.md
+!/docs/en/operations/runbook.md
+!/docs/en/query/guide.md
+!/docs/en/query/integrations.md
+!/docs/fields.txt
+!/docs/requirements.txt
+!/tests/arch/public_surface.txt
+!/tests/derivations.txt
+!/tests/fixtures/finra/CNMSshvol*.txt
+!/tests/fixtures/sec/cnsfails.txt
 
 # Local documentation builds and the quickstart lake
 /site/

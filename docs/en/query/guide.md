@@ -44,7 +44,7 @@ run `uv run useq sync --actions`.
 | `adjust="total_return"` | Include splits, USD cash dividends and spin-offs |
 | `universe="listed_common"` or `"listed_etf"` | Keep common stocks or ETFs listed on each session |
 | `universe="liquid"` | Select up to 1,000 securities by dollar volume over the prior 21 sessions |
-| `universe="market_cap"` | Select up to 1,000 common stocks by prior close times previously filed shares |
+| `universe="market_cap"` | Select up to 1,000 common stocks by prior close times previously filed shares, restated for recorded share changes through that close |
 
 ## Query or export from the shell
 

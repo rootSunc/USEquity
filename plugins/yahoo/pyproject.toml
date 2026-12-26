@@ -40,8 +40,12 @@ yahoo = "usequity_yahoo:PLUGIN"
 [tool.uv.sources]
 usequity = { workspace = true }
 
+[tool.hatch.build]
+exclude = ["**/[pP][rR][iI][vV][aA][tT][eE]/**"]
+
 [tool.hatch.build.targets.sdist]
 include = ["/src/usequity_yahoo/**/*.py", "/tests/**/*.py", "/tests/fixtures/*.json"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/usequity_yahoo"]
+include = ["/src/usequity_yahoo/**/*.py"]
+sources = ["src"]

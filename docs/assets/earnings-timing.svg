@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="292" viewBox="0 0 1000 292"
+     role="img" aria-labelledby="title description">
+  <title id="title">An earnings release five minutes after the close</title>
+  <desc id="description">In the sample, WIN announces earnings at 4:05 pm New York time on
+    January 17, 2024. The January 17 close is too early. January 18 is the first trading
+    session to close after the announcement.</desc>
+  <style>
+    text { font: 20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #132d45 }
+    .date { font-size: 17px; font-weight: 650; letter-spacing: 1.4px }
+    .time { font-size: 36px; font-weight: 670; font-variant-numeric: tabular-nums }
+    .event { font-size: 21px; font-weight: 600 }
+    .sub { font-size: 18px; fill: #495f76 }
+    .green { fill: #006a56 }
+    .amber { fill: #925000 }
+  </style>
+  <defs>
+    <clipPath id="frame"><rect width="1000" height="292" rx="16"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path d="M0 0H1000V292H0Z" fill="#f3f7fb"/>
+    <path d="M666 0H1000V292H666Z" fill="#e1f6ee"/>
+    <path d="M0 59H1000M666 0V292" stroke="#cfdee3"/>
+    <path d="M0 148H333" stroke="#8195a9" stroke-width="4"/>
+    <path d="M333 148H666" stroke="#d09230" stroke-width="4" stroke-dasharray="7 7"/>
+    <path d="M666 148H1000" stroke="#078365" stroke-width="4"/>
+  </g>
+  <rect x=".5" y=".5" width="999" height="291" rx="16" stroke="#c3d3de" fill="none"/>
+  <text class="date" x="30" y="37">JAN 17, 2024</text>
+  <text class="sub" x="634" y="37" text-anchor="end">New York time</text>
+  <text class="date green" x="696" y="37">JAN 18</text>
+  <g fill="#f3f7fb" stroke-width="4">
+    <circle cx="40" cy="148" r="10" stroke="#607a94"/>
+    <circle cx="362" cy="148" r="10" stroke="#b2720a"/>
+    <circle cx="707" cy="148" r="12" stroke="#078365" fill="#078365"/>
+    <path d="M701 148l4 4 8-9" stroke="#fff" stroke-width="2.7" fill="none" stroke-linecap="round"/>
+  </g>
+  <text class="time" x="29" y="116">16:00</text>
+  <text class="time amber" x="351" y="116">16:05</text>
+  <text class="time green" x="695" y="116">16:00</text>
+  <text class="event" x="30" y="201">Market closes</text>
+  <text class="sub" x="30" y="235">Earnings still unknown</text>
+  <text class="event" x="351" y="201">WIN reports earnings</text>
+  <text class="sub" x="351" y="235">Five minutes after the bell</text>
+  <text class="event green" x="696" y="201">First eligible close</text>
+  <text class="sub" x="696" y="235">Use Jan 18 for the reaction</text>
+</svg>

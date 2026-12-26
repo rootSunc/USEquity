@@ -17,24 +17,24 @@ Monitor alerts are independent of sync exit codes.
 
 ## Daily whole-lake check
 
-The timer runs one whole-lake check after the last sync attempt. It waits for pending network retries and checks what was written even if the final attempt reports gaps or failures. Other writes wait in the queue until the check finishes.
-
-**Today's schedule** and **Recent syncs** use the same sync completion time. The check has its own completion time. When the job cannot be matched to a unique sync, the timeline retains the job end time.
-
-Open **Runs** to inspect the separate `check` record. Findings appear in `logs/verify.json` and leave the sync exit code unchanged. If the check is interrupted, the previous complete report remains available. Check the snapshot number and `logs/update.log`.
+A scheduled sync runs a whole-lake check after the last attempt, even if some data is missing.
+In **Runs**, open the separate `check` record. Its findings appear in `logs/verify.json`.
+If the check stopped early, you may still see an older report. Compare its snapshot number
+with the current lake and check `logs/update.log`.
 
 ### Interpret replay results
 
-- Replay selects official closes independently from archived Alpaca prints. The largest closing auction determines the venue when present. Otherwise, replay prefers the complete Massive directory and individual listings for the session. Conflicting session records leave the venue unresolved.
-- If the session directory omits the venue, the ticker, share class FIGI and composite FIGI must all match the latest active directory captured by that date. Without a complete session directory, replay looks up the security valid on that day in the earlier directory, then falls back to the local map. An inactive listing must match both the share class and its last trading date.
-- An unpublished close means replay found an official close with no corresponding stored row. The daily bar may use the last sale even when the two prices agree. The check warns by default and leaves prices unchanged.
-- Daily bars report how many placeholders were excluded. Replay excludes an unpublished bar only when both volume and trade count are zero and a complete Massive session shows no trading for that symbol. Every stored zero-volume bar still has to match its source.
+- An unpublished close means the replay found an official price that is absent from
+  `official_closes`. The daily bar may use the last sale. A warning leaves the price unchanged.
+- For an unresolved listing venue, verify the ticker, exchange and trading date.
+- Check excluded placeholders separately from stored bars with zero volume.
 
 ### Verified last sales
 
-Expand **Closing price evidence** under **Whole-lake check** in Operations to compare the last sale and listing venue marker, their times and sizes, the cross-source evidence and the review time. Check that the report and the lake have the same snapshot number.
-
-The lake stores decisions by session and ticker in `reviews/official_closes.json`. Only an exact match to the reviewed evidence clears an unpublished-close warning. Checks continue offline after the session leaves the five-session window. A change to the daily bar, listing, reference close, closing prints or selected price triggers another review. Missing evidence and a newly published close also trigger review. Other dates and tickers follow the usual checks.
+In **Operations**, expand **Closing price evidence** under **Whole-lake check**.
+Confirm the snapshot number, then compare the closing marker with the last sale.
+Review their times, quantities and the cross-source evidence. If a previously
+reviewed warning returns, check the evidence again for that ticker and session.
 
 ## Awaiting sync and gaps
 
@@ -46,19 +46,15 @@ check **Today's schedule**.
 A morning sync can only process sessions that have already closed. A new target after the close usually
 waits until the next morning. Older gaps, confirmed partial coverage and marked losses remain visible.
 
-The whole-lake check lists daily bars, official closes and short volume as **Awaiting sync** until
-their first eligible sync finishes. Corporate actions are checked by whole-table refresh. The period
-is the calendar day before the last settled session. A new refresh can wait if the previous one was
-covered. Its date does not imply that individual events for that day are missing.
-
-The report records what was pending at check time. The automatic check after the sync warns about
-any remaining gaps. Without an active timer or readable scheduling records, gaps still trigger warnings.
+For corporate actions, the refresh date covers the whole table. A pending
+refresh does not tell you whether an individual action is missing. Check the
+latest report after the scheduled sync to see which gaps remain.
 
 ## Review repairs
 
-**Sync failed, now repaired** means successful later `repair` runs linked by `origin_run`
-together cover the failed and incomplete steps. Operations also checks the affected
-sessions and the SEC index where applicable. Partial or unlinked repairs leave the original status in place.
+**Sync failed, now repaired** means a later repair covered the failed or
+incomplete steps. If only some gaps were repaired, check the original run
+for outstanding issues.
 
 **Repair details** shows data dates, execution times, affected datasets and snapshot changes.
 Select a time to inspect the repair steps or **Original sync** for the original error and exit code.

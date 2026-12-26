@@ -1,27 +1,24 @@
 # USEquity
 
-**把美股行情、公司行动和 SEC 申报存进你自己电脑上的数据库，让回测结果经得起推敲。**
-
 [![CI](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml/badge.svg)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green)](LICENSE)
 
-[English](README.md) · 简体中文
+[English](README.md) · **简体中文** · [日本語](README.ja.md) · [Español](README.es.md) · [Français](README.fr.md)
 
-很多免费行情会悄悄漏掉已退市的公司，把先后用过同一代码的公司混在一起，还会让你提前看到当时尚未披露的财报。USEquity 会处理这三个问题。
+**USEquity 是面向美股回测的本地数据库。** 你可以跨交易代码追踪同一只股票，把退市收益计入组合，按 SEC 受理时间查询当时已披露的财报。
 
-| 回测需要 | USEquity 的做法 |
-| --- | --- |
-| 包含已经消失的公司 | 保留退市证券，记录持有人最终拿到多少；无法确定时会标记出来 |
-| 公司换代码后仍能连续追踪 | 用同一个 `security_id` 串起 `FB` 和 `META` |
-| 只用当天已知的信息 | 按 EDGAR 受理每份申报的时刻读取财务数据 |
-| 明年还能得到同样的结果 | 保存结果背后的数据，随时重放 |
+日线、公司行动和 SEC 申报以 Parquet 文件保存在本地，由 [DuckLake](https://ducklake.select/) 管理。支持 Python、SQL 和 `useq` 命令行查询。
 
-你可以用 Python、SQL 或 `useq` 命令查询。数据以 Parquet 文件存在本地，由 [DuckLake](https://ducklake.select/) 管理。
+[运行示例](#运行示例) · [接入数据源](#接入数据源) · [查询历史数据](#查询历史数据) · [数据覆盖](#数据覆盖) · [日常运维](docs/en/operations/runbook.md)
 
-## 几分钟试用
+## 运行示例
 
-不需要注册账号或申请密钥。先安装 [uv](https://docs.astral.sh/uv/)，再运行：
+2024 年 1 月，用 **10,000 美元**买入 4 只虚构股票，每个交易日等权调仓。如果只算到每只股票的最后收盘价，月末有 **11,159 美元**（+11.59%）。计入退市收益后，还剩 **9,759 美元**（−2.41%）。
+
+![1 月 12 日，DEAD 以最后收盘价的一半退市。期初同为 1 万美元的两条曲线从这天起分开，月末相差约 1,400 美元。](docs/assets/delisting-returns.svg)
+
+用 Python 3.11+ 和 [uv](https://docs.astral.sh/uv/) 复现这两种收益率，无需注册账号或申请密钥。
 
 ```sh
 git clone https://github.com/rootSunc/USEquity.git
@@ -30,112 +27,145 @@ uv sync --locked
 uv run python examples/delisting_returns.py
 ```
 
-脚本会建一个小型示例库，里面有 4 只虚构股票，然后把同一个组合算两遍：
+### 1,400 美元的差额从哪里来？
 
-| 如何处理退市股票 | 组合收益 |
-| --- | ---: |
-| 只算到最后收盘价 | +11.59% |
-| 计入持有人实际拿到的钱 | **−2.41%** |
+脚本会创建或复用 `sample-lake/`。运行 `uv run useq --root sample-lake serve --open`，打开 **returns**，把起止日期都设为 **2024 年 1 月 12 日**。第一行显示，`DEAD` 当天收盘涨了 1%，但现金收购价只有收盘价的一半。
 
-运行 `uv run useq --root sample-lake serve --open`，可以在浏览器里查看示例数据。示例只有 2024 年 1 月的数据，出现数据缺口或日历过期的提示属于正常现象。
+![1 月 12 日的控制台记录显示，DEAD 的 ret 为 0.01，delisting_return 为 −0.5，退市原因为现金收购。](docs/assets/console-returns.png)
 
-## 能做什么
+示例只覆盖一个月，控制台可能提示日历过期或数据有缺口。按 Ctrl+C 关闭控制台，再用 DuckDB SQL 查看两条退市记录。
 
-下面的例子需要先[搭建自己的数据库](#搭建自己的数据库)。
+```sh
+uv run useq --root sample-lake query "
+  SELECT trade_date, symbol,
+         delisting_return,
+         delisting_basis
+  FROM returns
+  WHERE delisting_return IS NOT NULL
+  ORDER BY trade_date"
+```
 
-**跨代码追踪一家公司**
+| 股票 | 退市收益率 | 兑付依据 |
+| --- | ---: | --- |
+| `DEAD` | −50% | 1 月 12 日，现金收购价只有最后收盘价的一半 |
+| `LATE` | 0% | 1 月 24 日，按最后收盘价估算 |
+
+### 盘后发布的财报，哪天才能用？
+
+`WIN` 在纽约时间 **1 月 17 日 16:05** 发布业绩，比收盘晚了 5 分钟。研究收盘价对公告的反应，首个可用的交易日是 1 月 18 日。
+
+![1 月 17 日 16:00 收盘，16:05 发布业绩，1 月 18 日收盘价才可能反映这条消息。](docs/assets/earnings-timing.svg)
+
+在同一目录运行 `uv run python`，查看 Polars 数据框中的 `reaction_date`。
+
+```python
+from usequity import open_lake
+
+lake = open_lake("sample-lake")
+events = lake.load(
+    "earnings_announcements",
+    columns=[
+        "event_date",
+        "timing",
+        "reaction_date",
+    ],
+)
+print(events)
+```
+
+还可以用同一份数据运行[财报后漂移和动量示例](examples/README.md)。
+
+## 接入数据源
+
+另建一个数据库存放真实数据。按需设置下表中的环境变量，也可以把密钥放在仓库外的[凭证文件](docs/en/getting-started/configuration.md)中。
+
+| 需要的数据 | 数据源与配置 |
+| --- | --- |
+| SEC 申报和财务数据 | 在 `SEC_USER_AGENT` 中填写姓名和联系邮箱 |
+| 全市场行情和公司行动 | 为 [Alpaca](https://alpaca.markets/) 设置 `APCA_API_KEY_ID` 和 `APCA_API_SECRET_KEY`，为 [Massive](https://massive.com/) 设置 `MASSIVE_API_KEY` |
+| 自选股行情 | 在 `lake.toml` 中配置非官方 [Yahoo 插件](plugins/yahoo/README.md)。无需密钥，缺少退市股票历史 |
+
+以下命令默认使用 `~/usequity`。要更换位置，请在初始化前设置 `USEQUITY_ROOT`。
+
+> **Windows 用户请先选好固定目录。** 请勿移动、重命名或复制数据库目录。移动或重命名后，数据库会找不到文件。副本仍指向原始文件，清理副本可能会删除原始数据。
+
+```sh
+uv run useq init      # 只需初始化一次
+uv run useq doctor    # 检查配置
+uv run useq sources   # 确认数据源
+uv run useq sync      # 首次 SEC 同步约 3 GB
+uv run useq status    # 查看覆盖范围和缺口
+```
+
+**回补历史行情。** 配好 Alpaca 和 Massive，并确认 `status` 中的 `security_attributes` 已有数据后，先下载 FB 更名为 META 当月的日线，再补齐官方收盘价。
+
+```sh
+uv run useq sync --start 2022-06-01 --end 2022-06-30
+uv run useq sync --official-closes --start 2022-06-01 --end 2022-06-30
+```
+
+运行 `uv run useq sync --start 2016-01-01 --detach` 可在后台回补 2016 年以来的日线。运行 `uv run useq schedule install` 可设置[每日更新](docs/en/operations/runbook.md)，默认在纽约时间 06:30 执行。
+
+## 查询历史数据
+
+**跨代码追踪同一只股票。** 加载 2022 年 6 月的行情后，查询 `META` 可以看到当月的代码从 `FB` 变成 `META`，而 `security_id` 保持不变。
+
+![2022 年 6 月 7 日和 8 日的代码为 FB，9 日和 10 日为 META，四个交易日的 security_id 相同。](docs/assets/ticker-history.svg)
 
 ```python
 from usequity import open_lake
 
 lake = open_lake()
-bars = lake.load("daily_bars", symbols=["META"], start="2022-06-01", end="2022-06-30",
-                 adjust="total_return")
-print(bars.select("trade_date", "security_id", "symbol", "close", "adj_close"))
+bars = lake.load(
+    "daily_bars",
+    symbols=["META"],
+    start="2022-06-01",
+    end="2022-06-30",
+    adjust="total_return",
+)
+prices = bars.select(
+    "trade_date", "security_id",
+    "symbol", "close", "adj_close",
+)
+print(prices)
 ```
 
-2022 年 6 月的结果先显示 `FB`，后显示 `META`，两者的 `security_id` 相同。
-
-**只看收盘时已经披露的财务数据**
+**按披露时间筛选财务数据。** 下载 SEC 数据后，用 `as_of` 只读取截至纽约时间 2024 年 5 月 2 日收盘时 EDGAR 已受理的申报。
 
 ```python
-facts = lake.load("fundamentals", symbols=["AAPL"], start="2023-01-01",
-                  as_of="2024-05-02T16:00:00-04:00")
+from usequity import open_lake
+
+facts = open_lake().load(
+    "fundamentals",
+    symbols=["AAPL"],
+    as_of="2024-05-02T16:00:00-04:00",
+)
+print(facts.head())
 ```
 
-**在命令行里用 SQL**
+**复现研究结果。** `snapshot` 指定读取哪个版本的数据，`as_of` 限定当时能看到哪些信息。长期研究请在例行清理旧快照前[保存查询所用的数据，以便重放](docs/en/query/guide.md#reproduce-a-result)。
 
-```sh
-uv run useq query "SELECT trade_date, symbol, close, adj_close
-  FROM daily_bars_qfq('2022-06-01', '2022-06-30', symbols := ['META'])"
-```
+## 数据覆盖
 
-更多用法见 [Python 与 SQL 指南](docs/zh/query/guide.md)和[动量、财报示例](examples/README.md)。
-
-## 搭建自己的数据库
-
-**1. 按需要选择数据源。**
-
-| 我想要 | 需要设置的环境变量 |
+| 主题 | 数据 |
 | --- | --- |
-| SEC 申报和财务数据 | `SEC_USER_AGENT`，按 SEC 的要求填姓名和邮箱 |
-| 再加上全市场行情 | 另设 `APCA_API_KEY_ID`、`APCA_API_SECRET_KEY`（[Alpaca](https://alpaca.markets/)）和 `MASSIVE_API_KEY`（[Massive](https://massive.com/)） |
-| 少量自选股的行情，不想申请密钥 | 无需设置。使用非官方的 [Yahoo 插件](plugins/yahoo/README.md)，不含退市股票 |
-
-密钥也可以写在文件里，见[数据源与密钥](docs/zh/getting-started/configuration.md)。
-
-**2. 创建数据库并下载。** 默认保存在 `~/usequity`，可用 `USEQUITY_ROOT` 更换位置。
-
-```sh
-uv run useq init      # 只需一次
-uv run useq doctor    # 检查环境和配置
-uv run useq sync      # 首次下载 SEC 数据约 3 GB
-uv run useq status    # 查看已有数据和缺口
-```
-
-**3. 补齐历史行情。** 先确认 `status` 中 `security_attributes` 已有数据。
-
-```sh
-uv run useq sync --start 2016-01-01 --detach
-```
-
-**4. 保持更新。** 运行 `uv run useq schedule install`，以后每天纽约时间 06:30 自动更新。
-
-## 包含哪些数据
-
-| 主题 | 内容 |
-| --- | --- |
-| 行情 | 2016 年以来的日线、官方收盘价、拆股、分红、复权因子、计入退市的收益 |
-| 公司 | 上市名录、历史代码、退市记录、行业代码 |
-| 财务 | SEC 申报、XBRL 数据、标准化财务指标、股数、财报日期 |
-| 持股 | 内部人交易（表格 3、4、5）、机构持仓（13F） |
-| 卖空 | 场外卖空成交量、空头持仓、交收失败 |
+| 行情与收益 | 2016 年以来的常规交易时段日线、官方收盘价、拆股、分红、复权因子和退市收益 |
+| 证券历史 | 上市名录、历史代码、退市记录和行业代码 |
+| 财务 | SEC 申报、XBRL 数据、部分美国会计准则下的标准化指标、股数和财报日期 |
+| 持股 | 内部人交易（表格 3、4、5）和机构持仓（13F） |
+| 卖空 | 场外卖空成交量、空头持仓和交收失败 |
 | 利率 | 每日美国国债收益率曲线 |
 
-所有表和字段见[数据契约](contracts/v0.2.0.json)。
+行情覆盖交易所上市的股票、ADR、ETF 和封闭式基金，不含场外交易（OTC）、期权和盘前盘后行情。
 
-## 使用前请了解
+计算收益前，先检查 `security_id` 是否为空。再查看 `returns.flags` 中的标记。`delisting_return_estimated` 表示按最后收盘价估算，`delisting_return_missing` 表示最终兑付金额未知，请保留为缺失值。
 
-- 行情覆盖交易所上市的股票、ADR、ETF 和封闭式基金，不含场外交易（OTC）、期权和盘前盘后。
-- 部分退市股票查不到最终兑付金额。请检查 `delisting_return_missing` 标记，不要直接当作零。
-- 部分证券无法确认身份。计算收益前，请先检查 `security_id` 是否为空。
-- 标准化财务指标只覆盖部分美国会计准则科目。
-- **在 Windows 上，请不要移动、重命名或复制数据库目录。** 移动后会找不到自己的文件；复制出来的目录仍在使用原目录的文件，清理副本时可能把原文件删掉。Linux 和 macOS 不受影响。
+[研究口径与已知缺口](docs/methodology.md) · [数据表与字段](contracts/v0.2.0.json) · [Python 与 SQL 指南](docs/en/query/guide.md)
 
-各表的起始日期、延迟和已知缺口见[研究口径](docs/methodology.zh-CN.md)。
+## 相关资源
 
-## 配合其他工具
+- **安装与维护** · [快速开始](docs/en/getting-started/quickstart.md) · [日常运维](docs/en/operations/runbook.md)
+- **工具接入** · [只读 MCP 服务](docs/en/query/integrations.md#mcp) · [OpenBB](plugins/openbb/README.md) · [Alpaca 行情](docs/en/query/integrations.md#quotes)
+- **项目** · [更新日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [A 股姊妹项目 CNEquity](https://github.com/rootSunc/CNEquity)
 
-- **AI 助手**：通过只读的 [MCP 服务](docs/zh/query/integrations.md#mcp)查询
-- **[OpenBB](plugins/openbb/README.md)**：读取日线
-- **[实时行情](docs/zh/query/integrations.md)**：使用你自己的 Alpaca 账户
-
-## 了解更多
-
-[快速开始](docs/zh/getting-started/quickstart.md) · [日常运维](docs/zh/operations/runbook.md) · [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md)
-
-想找 A 股数据？请看姊妹项目 [CNEquity](https://github.com/rootSunc/CNEquity)。
-
-## 许可证
-
-代码采用 [Apache 2.0](LICENSE)。数据不在此列：各数据源有自己的条款，分享数据或商用前请先核对。本项目不提供投资建议。
+代码采用 [Apache 2.0](LICENSE) 许可证。各数据源有独立的使用条款，分享数据或商用前请先核对。本项目不提供投资建议。

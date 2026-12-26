@@ -18,7 +18,6 @@
   box-shadow: none;
 }
 .md-header .md-logo { color: var(--md-primary-fg-color); }
-.md-header .language { font-size: .73rem; white-space: nowrap; }
 .md-search__form { background: var(--md-code-bg-color); }
 .md-search__input::placeholder, .md-search__icon { color: var(--md-default-fg-color--light) !important; }
 .md-typeset h1 { font-weight: 650; color: var(--md-default-fg-color); }
@@ -26,6 +25,3 @@
 .md-typeset td:first-child code { white-space: nowrap; }
 .md-typeset .md-button--primary { background: var(--md-primary-fg-color); border-color: var(--md-primary-fg-color); }
 .md-typeset .md-button--primary:hover { background: var(--md-typeset-a-color); border-color: var(--md-typeset-a-color); }
-
-.md-header .doc-version { font-size: .67rem; white-space: nowrap; }
-@media (max-width: 35em) { .md-header .doc-version { display: none; } }

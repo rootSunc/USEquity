@@ -4,7 +4,6 @@ docs_dir: docs/en
 site_dir: site
 theme:
   name: material
-  custom_dir: docs/overrides
   language: en
   font: false
   icon:
@@ -68,10 +67,3 @@ nav:
       - Cross-source monitor: operations/cross-source-monitor.md
 extra:
   generator: false
-  alternate:
-    - name: English
-      link: .
-      lang: en
-    - name: 中文
-      link: zh/
-      lang: zh

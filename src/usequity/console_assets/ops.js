@@ -18,7 +18,7 @@
   const when = stamp => stamp ? esc(day(stamp) + " " + clock(stamp)) : "–";
   const finished = run => tr("结束 ", "Finished ") +
     (day(run.started) === day(run.finished) ? clock(run.finished) : when(run.finished));
-  const help = topic => `/docs/${zh ? "zh/" : ""}operations/troubleshooting/#${topic}`;
+  const help = topic => `/docs/operations/troubleshooting/#${topic}`;
   const label = key => ({
     active: tr("已启用", "Active"), inactive: tr("未启用", "Inactive"),
     not_installed: tr("未安装", "Not installed"), unknown: tr("待确认", "Unknown"),
@@ -436,7 +436,6 @@
     document.documentElement.lang = zh ? "zh-CN" : "en";
     language.textContent = tr("EN", "中文");
     const docs = document.getElementById("docs");
-    if (docs) docs.href = tr("/docs/zh/", "/docs/");
     document.querySelectorAll("[data-zh]").forEach(el => { el.textContent = tr(el.dataset.zh, el.dataset.en); });
     const refresh = `<button id="refresh" type="button" ${loading ? "disabled" : ""}>${tr("刷新", "Refresh")}</button>`;
     if (!data) {
