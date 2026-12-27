@@ -92,6 +92,8 @@ def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFram
             "accepted_at",
             "accession",
             "share_class",
+            "flags",
+            "shares_per_security",
         ],
         where=pl.col("security_id").is_not_null()
         & (pl.lit(True) if first is None else pl.col("filed") >= first - timedelta(days=CAP_AGE)),

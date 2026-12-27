@@ -181,3 +181,72 @@ def test_universe_membership_uses_the_same_snapshot_as_the_facts(lake):
         snapshot=commit.snapshot - 1,
     )
     assert prior["close"].to_list() == [11.0]
+
+
+def test_market_cap_load_excludes_flagged_share_counts_and_matches_sql(lake):
+    """Python load(..., universe='market_cap') must apply flags & shares_per_security like SQL."""
+    from usequity.sql import views
+
+    symbols = [f"C{index:04}" for index in range(1001)]
+    sec_ids = [f"SEC{index:04}" for index in range(1001)]
+    bars = (
+        pl.DataFrame({"trade_date": [D1, D2]})
+        .join(pl.DataFrame({"symbol": symbols}), how="cross")
+        .with_columns(close=pl.lit(10.0), volume=pl.lit(1000.0))
+    )
+    # SEC0000 has a huge unit_error share count that would rank #1 if flags were dropped,
+    # while SEC0001..SEC1000 are valid common stocks (1000 names).
+    # SEC0001 uses shares_per_security=10 so its listed security count is scaled down.
+    shares_rows = {
+        "cik": [f"{index:010}" for index in range(len(sec_ids))],
+        "security_id": sec_ids,
+        "filed": [date(2023, 12, 15)] * len(sec_ids),
+        "as_of_date": [date(2023, 12, 1)] * len(sec_ids),
+        "shares": [1e15] + [1_000_000.0] * 1000,
+        "accepted_at": [datetime(2023, 12, 15, 22, 0, tzinfo=UTC)] * len(sec_ids),
+        "accession": [f"0000000000-23-{index:06}" for index in range(len(sec_ids))],
+        "share_class": [""] * len(sec_ids),
+        "basis": ["cover_symbol"] * len(sec_ids),
+        "flags": [["unit_error"]] + [[] for _ in range(1000)],
+        "shares_per_security": [None, 10.0] + [None] * 999,
+    }
+    with lake.write("market_cap_flags") as write:
+        write.put(
+            "securities",
+            pl.DataFrame(
+                {
+                    "security_id": sec_ids,
+                    "symbol": symbols,
+                    "asset_type": ["CS"] * len(sec_ids),
+                    "active": [True] * len(sec_ids),
+                }
+            ),
+        )
+        write.put(
+            "security_attributes",
+            pl.DataFrame(
+                {
+                    "symbol": symbols,
+                    "start_date": [D1] * len(sec_ids),
+                    "end_date": [None] * len(sec_ids),
+                    "security_id": sec_ids,
+                    "basis": ["directory"] * len(sec_ids),
+                }
+            ),
+        )
+        write.put("daily_bars", bars)
+        write.put("shares_outstanding", pl.DataFrame(shares_rows))
+        write.commit()
+
+    loaded = lake.load("daily_bars", universe="market_cap", start=D2, end=D2, columns=["symbol"])
+    py_syms = set(loaded["symbol"].to_list())
+    assert "C0000" not in py_syms
+    assert py_syms == set(symbols[1:])
+
+    with views(lake) as v:
+        sql_syms = set(
+            v.frame(f"SELECT entity FROM market_cap_members(DATE '{D2}', DATE '{D2}')")[
+                "entity"
+            ].to_list()
+        )
+    assert py_syms == sql_syms
