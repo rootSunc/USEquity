@@ -103,11 +103,25 @@ def test_total_return_reinvests_dividends_from_the_first_bar(lake):
     assert out["adj_volume"].to_list() == [100.0, 100.0, 100.0]
 
 
+def test_english_adjust_aliases_match_canonical_modes(lake):
+    qfq = lake.load("daily_bars", adjust="qfq")
+    hfq = lake.load("daily_bars", adjust="hfq")
+    assert lake.load("daily_bars", adjust="split").equals(qfq)
+    assert lake.load("daily_bars", adjust="forward").equals(qfq)
+    assert lake.load("daily_bars", adjust="backward").equals(hfq)
+
+    frame_alias, receipt_alias = lake.load_with_receipt("daily_bars", adjust="split", end=D2)
+    frame_canon, receipt_canon = lake.load_with_receipt("daily_bars", adjust="qfq", end=D2)
+    assert frame_alias.equals(frame_canon)
+    assert receipt_alias.same_rows(receipt_canon)
+    assert receipt_alias.options == {"adjust": "qfq", "end": D2}
+
+
 def test_only_datasets_with_prices_adjust(lake):
     with pytest.raises(ValueError, match="has no adjustment"):
         lake.load("adj_factors", adjust="hfq")
     with pytest.raises(ValueError, match="unsupported adjust type"):
-        lake.load("daily_bars", adjust="split")
+        lake.load("daily_bars", adjust="bogus")
 
 
 def test_the_sql_macros_return_what_load_does(lake):

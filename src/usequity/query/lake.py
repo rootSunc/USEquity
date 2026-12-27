@@ -17,7 +17,7 @@ from usequity.datasets import fundamentals
 from usequity.datasets.fundamentals.derive import QUARTER
 from usequity.intervals import IDENTITY, SPAN
 from usequity.market import REGISTRY
-from usequity.query.adjust import SplitAdjustment
+from usequity.query.adjust import SplitAdjustment, normalize_adjust
 from usequity.query.identity import ISSUER_INPUTS, ciks_for
 from usequity.query.universe import CAP_AGE, LIQUID, MARKET_CAP, TRAILING, bar_start
 from usequity.query.universe import INPUTS as UNIVERSE_INPUTS
@@ -174,9 +174,10 @@ class USLake(Lake):
 
         *adjust* adds adjusted ``daily_bars`` prices beside the stored ones
         (``adj_open`` … ``adj_vwap``, ``adj_volume``, ``adj_is_exact``):
-        ``hfq`` for splits, kept on the security's first bar's scale; ``qfq``
-        the same on the read's last bar's scale; ``total_return`` for splits,
-        USD cash dividends and spin-offs, on the first bar's scale.
+        ``split`` (or ``qfq`` / ``forward``) for splits on the read's last
+        bar's scale; ``backward`` (or ``hfq``) for splits kept on the
+        security's first bar's scale; ``total_return`` for splits, USD cash
+        dividends and spin-offs, on the first bar's scale.
 
         *universe* keeps rows whose ticker was in that pool on the row's day:
         ``listed_common``, ``listed_etf``, ``liquid`` (the 1,000 securities
@@ -196,6 +197,7 @@ class USLake(Lake):
         or historical vintages. It rejects *as_of* even with a snapshot.
         """
         spec = self.registry[dataset]
+        adjust = normalize_adjust(adjust)
         if adjust is not None and not spec.prices:
             raise ValueError(f"{dataset} has no adjustment")
         by_ticker = self.by_security(dataset)

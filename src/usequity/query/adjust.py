@@ -25,6 +25,23 @@ from equitylake_core.market import Read
 from usequity.intervals import attach
 from usequity.query.identity import OWNER
 
+#: English aliases mapped onto the canonical core adjustment modes.
+ADJUST_ALIASES: dict[str, str] = {
+    "split": "qfq",
+    "forward": "qfq",
+    "backward": "hfq",
+}
+
+#: All accepted ``adjust`` values (English aliases plus canonical core modes).
+ADJUST_MODES: tuple[str, ...] = ("split", "backward", "total_return", "qfq", "hfq", "forward")
+
+
+def normalize_adjust(mode: str | None) -> str | None:
+    """Map an English adjustment alias onto its canonical core mode."""
+    if mode is None:
+        return None
+    return ADJUST_ALIASES.get(mode, mode)
+
 
 def _owned(frame: pl.DataFrame) -> pl.DataFrame:
     if "security_id" not in frame.columns:

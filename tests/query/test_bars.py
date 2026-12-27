@@ -53,6 +53,17 @@ def test_hfq_uses_the_split():
     assert frame["adj_close"].to_list()[0] == pytest.approx(frame["close"].to_list()[0])
     assert frame["adj_close"].to_list()[-1] == pytest.approx(frame["close"].to_list()[-1] * 2)
 
+    # English aliases match the canonical split adjustments without a lake.
+    backward = bars(
+        "SPLT", start="2026-06-01", end="2026-06-04", adjust="backward", lake=False, fetch=fetch
+    )
+    assert backward.equals(frame)
+    split = bars(
+        "SPLT", start="2026-06-01", end="2026-06-04", adjust="split", lake=False, fetch=fetch
+    )
+    qfq = bars("SPLT", start="2026-06-01", end="2026-06-04", adjust="qfq", lake=False, fetch=fetch)
+    assert split.equals(qfq)
+
 
 def test_too_many_symbols_are_refused():
     with pytest.raises(BarsUnavailable, match="at most"):

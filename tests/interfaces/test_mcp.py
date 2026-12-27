@@ -157,3 +157,28 @@ def test_short_volume_looks_up_the_exact_ticker_case(lake):
         assert data["rows"][0][data["columns"].index("symbol")] == symbol
     failed, data = _call(lake, "query_dataset", dataset="daily_bars", symbols=["acme"])
     assert not failed and data["total"] == 2
+
+
+def test_query_bars_accepts_english_adjust_aliases(lake):
+    with lake.write("factors") as write:
+        write.put(
+            "adj_factors",
+            pl.DataFrame(
+                {
+                    "ex_date": [D2],
+                    "symbol": ["ACME"],
+                    "price_factor": [0.5],
+                    "share_factor": [0.5],
+                    "dividend_factor": [1.0],
+                    "flags": [[]],
+                },
+                schema_overrides={"flags": pl.List(pl.String)},
+            ),
+        )
+        write.commit()
+    failed_split, split = _call(lake, "query_bars", symbols=["ACME"], adjust="split")
+    failed_qfq, qfq = _call(lake, "query_bars", symbols=["ACME"], adjust="qfq")
+    assert not failed_split and not failed_qfq and split == qfq
+    failed_back, back = _call(lake, "query_bars", symbols=["ACME"], adjust="backward")
+    failed_hfq, hfq = _call(lake, "query_bars", symbols=["ACME"], adjust="hfq")
+    assert not failed_back and not failed_hfq and back == hfq

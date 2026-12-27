@@ -28,6 +28,7 @@ from usequity import open_lake
 from usequity.mcp.protocol import ToolError
 from usequity.mcp.realtime import tools as realtime_tools
 from usequity.mcp.realtime import with_now
+from usequity.query.adjust import normalize_adjust
 from usequity.query.sql import views
 from usequity.query.universe import NAMES as UNIVERSES
 
@@ -38,9 +39,9 @@ WIDE_DAYS = 31
 
 #: What makes an answer correct, said before any data is read.
 CONTRACT = (
-    "daily_bars prices are stored UNADJUSTED: pass adjust='hfq' (or 'total_return' for "
-    "dividends reinvested) to compare across time, or a split reads as a crash; 'qfq' puts "
-    "history on today's price level.",
+    "daily_bars prices are stored UNADJUSTED: pass adjust='split' (alias 'qfq', latest-bar "
+    "scale), 'backward' (alias 'hfq', first-bar scale), or 'total_return' (dividends "
+    "reinvested) to compare across time, or a split reads as a crash.",
     "`symbol` is the ticker of that day. A symbols argument names securities: ['META'] "
     "returns Meta's rows from when it traded as FB too, and none of an earlier security "
     "that used the ticker. security_id is the stable key.",
@@ -216,6 +217,7 @@ def make(root: Path) -> dict[str, Callable[..., Any]]:
         include_now: bool = False,
     ) -> dict:
         first, last, named = _day(start, "start"), _day(end, "end"), _symbols(symbols)
+        adjust = normalize_adjust(adjust)
         if include_now:
             if universe:
                 raise ToolError(

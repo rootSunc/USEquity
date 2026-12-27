@@ -37,6 +37,7 @@ from datetime import date
 
 import polars as pl
 
+from usequity.query.adjust import normalize_adjust
 from usequity.realtime.alpaca import DELAYED
 from usequity.realtime.market import previous_session
 
@@ -58,6 +59,7 @@ def bars(
         raise ValueError("bars() reads the lake's daily bars; no lake was found (`useq init`)")
     from usequity import open_lake
 
+    adjust = normalize_adjust(adjust)
     queries = [symbols] if isinstance(symbols, str) else list(symbols)
     resolved = list(dict.fromkeys(client._market.resolve(queries)))
     history = open_lake(client.root).load(
@@ -85,6 +87,7 @@ def with_now(
     end=None,
 ) -> pl.DataFrame:
     """*history* (marked ``origin``) and each security's live session bar after it."""
+    adjust = normalize_adjust(adjust)
     first, last_day = _day(start), _day(end)
     quotes = client.quote(symbols, source=DELAYED)
     owner = pl.coalesce("security_id", pl.lit("ticker:") + pl.col("symbol"))

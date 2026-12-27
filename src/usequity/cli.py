@@ -35,6 +35,7 @@ from usequity.diagnostics import doctor, probes, readiness, verify
 from usequity.maintenance import repair, retention, sec_snapshot, upgrade
 from usequity.market import BUILT_IN_VENDORS, vendors
 from usequity.query import research, sql
+from usequity.query.adjust import ADJUST_MODES
 from usequity.roles import primary
 from usequity.schedule import daily_network
 from usequity.services import lost
@@ -1117,8 +1118,8 @@ def config_command(ctx: click.Context) -> int:
 )
 @click.option(
     "--adjust",
-    type=click.Choice(["hfq", "qfq", "total_return"]),
-    help="add adjusted daily bar prices (adj_* columns)",
+    type=click.Choice(ADJUST_MODES),
+    help="add adjusted daily bar prices: split (qfq), backward (hfq), or total_return",
 )
 @click.option("--snapshot", type=int, help="read the lake as it was at this snapshot")
 @click.option("--out", help="write to this .parquet or .csv file instead of printing")

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from usequity.mcp import protocol, realtime, tools
 from usequity.mcp.protocol import Server, Tool
+from usequity.query.adjust import ADJUST_MODES
 
 __all__ = ["serve", "server"]
 
@@ -45,12 +46,13 @@ _DESCRIPTIONS = {
         "rows mean the query is ambiguous: pick by name and dates before querying."
     ),
     "query_bars": (
-        "Daily bars of US stocks and ETFs. PRICES ARE STORED UNADJUSTED: pass adjust='hfq' "
-        "for any comparison across time, or a split reads as a crash; 'qfq' matches today's "
-        "quote levels; 'total_return' reinvests dividends. universe keeps only that day's "
-        "members (listed_common, listed_etf, liquid, market_cap) for cross-sections without "
-        "survivorship bias. Without symbols, the window is at most a month: rank and "
-        "aggregate with run_sql. include_now adds today's session from the live quote."
+        "Daily bars of US stocks and ETFs. PRICES ARE STORED UNADJUSTED: pass adjust='split' "
+        "(alias 'qfq') to match today's quote levels, 'backward' (alias 'hfq') for first-bar "
+        "scale across time, or 'total_return' to reinvest dividends — otherwise a split reads as "
+        "a crash. universe keeps only that day's members (listed_common, listed_etf, liquid, "
+        "market_cap) for cross-sections without survivorship bias. Without symbols, the window "
+        "is at most a month: rank and aggregate with run_sql. include_now adds today's session "
+        "from the live quote."
     ),
     "query_fundamentals": (
         "Standardised financial statement items from SEC XBRL, point-in-time. `as_of` is "
@@ -118,7 +120,7 @@ _SCHEMAS = {
             "symbols": _SYMBOLS,
             "start": _START,
             "end": _END,
-            "adjust": {"type": "string", "enum": ["hfq", "qfq", "total_return"]},
+            "adjust": {"type": "string", "enum": list(ADJUST_MODES)},
             "universe": {"type": "string", "enum": sorted(tools.UNIVERSES)},
             "limit": _LIMIT,
             "offset": _OFFSET,

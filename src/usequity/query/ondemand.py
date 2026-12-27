@@ -18,6 +18,8 @@ from urllib.request import Request, urlopen
 
 import polars as pl
 
+from usequity.query.adjust import normalize_adjust
+
 MAX_SYMBOLS = 50
 DEFAULT_DAYS = 60
 CACHE_ENV = "USEQUITY_BARS_CACHE"
@@ -158,9 +160,10 @@ def fetch_chart(symbol: str, start: date, end: date) -> bytes:
 def _adjust(frame: pl.DataFrame, splits: list[tuple[date, float]], how: str) -> pl.DataFrame:
     if frame.is_empty() or how is None:
         return frame
+    how = normalize_adjust(how)
     if how not in ("hfq", "qfq"):
         raise BarsUnavailable(
-            "without a lake, adjust= is 'hfq' or 'qfq' (splits only). "
+            "without a lake, adjust= is 'split'/'qfq' or 'backward'/'hfq' (splits only). "
             "total_return needs the lake's dividends."
         )
     # hfq keeps the first bar's scale: a 2-for-1 split doubles later factors.

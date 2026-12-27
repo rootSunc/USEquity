@@ -24,6 +24,7 @@ from equitylake_core.spec import Lookup
 from usequity import USLake
 from usequity.contracts import RECEIPT_VERSION, macro_version
 from usequity.datasets import fundamentals
+from usequity.query.adjust import normalize_adjust
 from usequity.query.identity import ISSUER_INPUTS
 from usequity.query.universe import INPUTS as UNIVERSE_INPUTS
 from usequity.steps.derivations import DERIVATIONS
@@ -105,6 +106,8 @@ def load_with_receipt(lake: USLake, dataset: str, **options: Any) -> tuple[pl.Da
     """``lake.load(dataset, **options)`` and the receipt that names it."""
     snapshot = options.pop("snapshot", None)
     snapshot = lake.snapshot() if snapshot is None else int(snapshot)
+    if options.get("adjust") is not None:
+        options = {**options, "adjust": normalize_adjust(options["adjust"])}
     frame = lake.load(dataset, snapshot=snapshot, **options)
     at: dict[str, str | None] = {}
     for row in lake.revisions():
