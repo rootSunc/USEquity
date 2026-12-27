@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "usequity"
 version = "1.0.0"
-description = "Open, self-hosted US equity data lake for personal research: the US market package of EquityLake Core"
+description = "Open-source, local CRSP & Compustat alternative on DuckDB and DuckLake — survivorship-bias-free, point-in-time US equity data for Python, SQL, and AI agents (MCP)."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -14,10 +14,16 @@ keywords = [
     "us-equity",
     "quant",
     "backtesting",
+    "algorithmic-trading",
+    "crsp",
+    "survivorship-bias",
+    "point-in-time",
+    "sec-edgar",
     "duckdb",
     "ducklake",
-    "sec-edgar",
-    "point-in-time",
+    "polars",
+    "parquet",
+    "mcp",
     "financial-data",
 ]
 classifiers = [
@@ -47,6 +53,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/rootSunc/USEquity"
+Documentation = "https://rootsunc.github.io/USEquity/"
 Repository = "https://github.com/rootSunc/USEquity"
 Issues = "https://github.com/rootSunc/USEquity/issues"
 Changelog = "https://github.com/rootSunc/USEquity/blob/main/CHANGELOG.md"
