@@ -1,0 +1,18 @@
+name: Feature or dataset request
+description: Suggest an improvement, dataset, or integration
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe what research workflow or dataset you need and what is missing today.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Additional context
+      description: Include relevant data sources, point-in-time constraints, or examples if applicable.
+    validations:
+      required: false

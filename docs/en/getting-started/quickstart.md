@@ -20,8 +20,11 @@ so it can report an outdated calendar. Stop the console with Ctrl+C.
 
 ## Build a separate lake
 
-[Choose sources](configuration.md) before the first sync. Leave `--root sample-lake`
-off these commands. The default root is `~/usequity` unless `USEQUITY_ROOT` is set.
+[Choose sources](configuration.md) before the first sync. To install the CLI
+without cloning the repository, run `uv tool install usequity` or
+`python -m pip install usequity` (then run `useq` directly instead of
+`uv run useq`). Leave `--root sample-lake` off these commands. The default root
+is `~/usequity` unless `USEQUITY_ROOT` is set.
 
 ```sh
 uv run useq init

@@ -70,6 +70,9 @@ jobs:
           [sources.treasury]
           enabled = false
 
+          [sources.fred]
+          enabled = false
+
           [datasets.insider_transactions]
           primary = false
 

@@ -1,6 +1,6 @@
 # usequity-yahoo
 
-A [usequity](../../README.md) plugin: the daily bars, splits and cash dividends of a
+A [usequity](https://github.com/rootSunc/USEquity) plugin: the daily bars, splits and cash dividends of a
 watchlist from Yahoo Finance's chart endpoint, with no key.
 
 The chart endpoint is unofficial and can change without notice. Check the
@@ -8,14 +8,16 @@ provider's terms before requesting or storing data. History uses today's
 ticker and omits delisted tickers, so a watchlist lake has survivorship
 bias. For full-market coverage, see the Alpaca source in USEquity.
 
-From the USEquity repository root, run `uv sync --locked` to install the
-workspace, including this plugin. Use `uv run useq` for the commands below.
-To install just USEquity and this plugin in an active virtual environment,
-run the following from the same directory.
+Install USEquity and this plugin from PyPI in an active Python 3.11+ virtual
+environment:
 
 ```sh
-python -m pip install . ./plugins/yahoo
+python -m pip install usequity usequity-yahoo
 ```
+
+From a local USEquity checkout, run `uv sync --locked` to install the workspace
+(and prefix commands with `uv run`), or install directly with
+`python -m pip install . ./plugins/yahoo`.
 
 Then turn it on in the lake's `lake.toml`:
 

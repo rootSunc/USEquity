@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/rootSunc/USEquity/security/advisories/new
+    about: Please report security issues privately instead of opening a public issue.
+  - name: Documentation
+    url: https://rootsunc.github.io/USEquity/
+    about: Quickstart, dataset catalog, field dictionary, and troubleshooting guides.

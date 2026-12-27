@@ -33,7 +33,9 @@ data/
 !/README.??.md
 !/README.??-??.md
 !/CHANGELOG.md
+!/CONTRIBUTING.md
 !/SECURITY.md
+!/.github/PULL_REQUEST_TEMPLATE.md
 !/examples/README.md
 !/plugins/*/README.md
 !/contracts/migrations/README.md

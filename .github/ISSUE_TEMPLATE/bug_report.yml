@@ -1,0 +1,22 @@
+name: Bug report
+description: Report a bug, command error, or data discrepancy
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: Describe the issue, the exact command or query you ran, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Environment and diagnostics
+      description: Paste `useq doctor` output and relevant error messages. Redact API keys, personal emails, and local paths.
+      placeholder: |
+        OS:
+        Python version:
+        Output of `useq doctor`:
+    validations:
+      required: false
