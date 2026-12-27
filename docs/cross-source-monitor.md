@@ -7,7 +7,11 @@ prices and quality flags unchanged.
 
 ## Operating the monitor
 
-Use the Python interpreter of a stable installation containing this module. The timer keeps its absolute path. Choose the first completed session to inspect for `--since`. The timer runs independently of the lake's ordinary sync.
+Use a dedicated virtual environment and keep it installed for the lifetime of the timer.
+The timer stores the absolute path of its Python interpreter. Daily sync upgrades
+can delete older environments in `tool-pins/usequity` even while a timer is
+registered, so the monitor refuses to install there. Use the same environment
+for status checks and removal. Choose the first completed session for `--since`.
 
 ```sh
 python -I -m usequity.monitor --root "$HOME/usequity" install --since 2026-12-21
@@ -21,6 +25,13 @@ due session once, use `tick --since YYYY-MM-DD` with the same interpreter
 and root. Removing the timer preserves your reports.
 
 Read `logs/cross-source/latest.json` for the latest attempt and `YYYY-MM-DD.json` in the same folder for each completed session. On macOS, the timer also writes a one-line summary to `monitor.log`. Use `status` for the timer state and outstanding dates.
+
+If `status` reports `timer.interpreter_error`, check the registered interpreter
+even if the scheduler reports the timer as active. Before moving a timer,
+record its `since` date and remove the old registration. If its interpreter
+has disappeared, verify the command and lake in the system scheduler and
+remove only the matching monitor entry. Install from the new environment
+with the original start date. Completed reports are reused.
 
 | Result | Exit on check | Meaning |
 | --- | --- | --- |

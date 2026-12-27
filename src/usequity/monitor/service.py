@@ -23,6 +23,22 @@ AT = time(7, 30)
 EXIT = {"clear": 0, "alert": 1, "incomplete": 2}
 
 
+def interpreter_error(executable: str) -> str | None:
+    """Check the path saved in a timer without executing a registered command."""
+    path = Path(executable)
+    if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
+        return "Monitor interpreter is missing or not executable"
+    # A virtual environment's python often links to a shared base interpreter.
+    # Resolve directory aliases, but keep the environment that owns the link.
+    for location in (path.parent, path.parent.resolve(), path.resolve().parent):
+        if any(
+            parent.name.casefold() == "usequity" and parent.parent.name.casefold() == "tool-pins"
+            for parent in location.parents
+        ):
+            return "Daily sync upgrades can delete this interpreter. Use a separate environment."
+    return None
+
+
 def timer(root: Path, since: date) -> Timer:
     root = root.resolve()
     log = root / DIRECTORY / "monitor.log"

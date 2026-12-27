@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import sys
 from datetime import UTC, date, datetime, timedelta
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -11,6 +13,7 @@ from equitylake_core.source import Fetcher, Policy, Response
 
 from usequity import schedule
 from usequity.calendar import EASTERN, sessions
+from usequity.monitor import __main__ as monitor
 from usequity.monitor import checks, feeds, service
 
 DAY = date(2026, 12, 21)
@@ -107,6 +110,65 @@ def test_monitor_has_a_separate_timer(tmp_path):
     assert timer.name != schedule.timer(tmp_path).name
     assert timer.argv[-3:] == ["tick", "--since", str(DAY)]
     assert timer.stdout != tmp_path / schedule.LOG
+
+
+def test_monitor_avoids_disposable_interpreters(tmp_path):
+    assert service.interpreter_error(sys.executable) is None
+    missing = tmp_path / "missing"
+    assert "missing" in service.interpreter_error(str(missing))
+    cached = tmp_path / "tool-pins/usequity/123456789abc/usequity/bin/python"
+    cached.parent.mkdir(parents=True)
+    try:
+        cached.symlink_to(sys.executable)
+        alias = tmp_path / "alias"
+        alias.symlink_to(cached.parent, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    for path in (cached, alias / "python"):
+        assert "upgrades" in service.interpreter_error(str(path))
+
+
+def test_monitor_refuses_cached_install_before_changing_scheduler(tmp_path, monkeypatch):
+    (tmp_path / "catalog.sqlite").touch()
+    cached = tmp_path / "tool-pins/usequity/123456789abc/usequity/bin/python"
+    cached.parent.mkdir(parents=True)
+    cached.touch(mode=0o700)
+    task = service.timer(tmp_path, DAY)
+    task.argv[0] = str(cached)
+    install = Mock()
+    monkeypatch.setattr(task, "install", install)
+    monkeypatch.setattr(monitor, "timer", lambda *args: task)
+    monkeypatch.setattr(
+        sys, "argv", ["monitor", "--root", str(tmp_path), "install", "--since", str(DAY)]
+    )
+    with pytest.raises(SystemExit) as exc:
+        monitor.main()
+    assert exc.value.code == 2
+    install.assert_not_called()
+    assert not (tmp_path / service.DIRECTORY).exists()
+
+
+def test_registered_monitor_with_missing_python_is_unhealthy(tmp_path, monkeypatch, capsys):
+    (tmp_path / "catalog.sqlite").touch()
+    folder = tmp_path / service.DIRECTORY
+    folder.mkdir(parents=True)
+    service.save(folder / "latest.json", {"status": "clear"})
+    task = service.timer(tmp_path, DAY)
+    registered = [str(tmp_path / "gone"), *task.argv[1:]]
+    monkeypatch.setattr(task, "installed_argv", lambda: registered)
+    monkeypatch.setattr(
+        task, "observe", lambda: dict(installed=True, active=True, owned=True, matches=True)
+    )
+    monkeypatch.setattr(monitor, "timer", lambda *args: task)
+    monkeypatch.setattr(monitor, "owed", lambda *args: [])
+    monkeypatch.setattr(sys, "argv", ["monitor", "--root", str(tmp_path), "status"])
+    assert monitor.main() == 2
+    result = json.loads(capsys.readouterr().out)
+    assert "missing" in result["timer"]["interpreter_error"]
+    assert result["outstanding"] == []
+    registered[0] = sys.executable
+    assert monitor.main() == 0
+    assert "interpreter_error" not in json.loads(capsys.readouterr().out)["timer"]
 
 
 def test_premarket_is_not_the_first_regular_minute(monkeypatch):

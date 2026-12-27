@@ -7,7 +7,7 @@ import json
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from usequity.monitor.service import DIRECTORY, EXIT, owed, tick, timer
+from usequity.monitor.service import DIRECTORY, EXIT, interpreter_error, owed, tick, timer
 
 
 def main():
@@ -35,16 +35,22 @@ def main():
             return EXIT[view["status"]]
         return 0
     task = timer(root, since or now.date())
+    interpreter = task.argv[0]
     if args.command == "install":
+        if error := interpreter_error(interpreter):
+            parser.error(error)
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         task.install()
     elif installed := task.installed_argv():
+        interpreter = installed[0]
         since = date.fromisoformat(installed[-1])
         task = timer(root, since)
     if args.command == "remove":
         task.remove()
         return 0
     state = task.observe()
+    if state.get("installed") and (error := interpreter_error(interpreter)):
+        state["interpreter_error"] = error
     latest = folder / "latest.json"
     view = json.loads(latest.read_bytes()) if latest.exists() else None
     missing = (
@@ -55,7 +61,9 @@ def main():
     print(
         json.dumps(dict(timer=state, latest=view, outstanding=missing, since=str(since)), indent=2)
     )
-    if not all(state.get(key) for key in ("active", "owned", "matches")):
+    if state.get("interpreter_error") or not all(
+        state.get(key) for key in ("active", "owned", "matches")
+    ):
         return 2
     if args.command == "install":
         return 0
