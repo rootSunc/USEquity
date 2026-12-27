@@ -11,11 +11,17 @@ from usequity.datasets.fundamentals.derive import COLUMNS, ITEMS, QUARTER, YEAR
 
 def _items() -> str:
     # All literals come from the market's static concept list.
-    return ",\n".join(
-        f"('{item.name}', '{item.kind}', '{item.unit}', '{concept}', {rank})"
+    rows = [
+        f"('us-gaap', '{item.name}', '{item.kind}', '{item.unit}', '{concept}', {rank})"
         for item in ITEMS
         for rank, concept in enumerate(item.concepts)
+    ]
+    rows.extend(
+        f"('ifrs-full', '{item.name}', '{item.kind}', '{item.unit}', '{concept}', {len(item.concepts) + rank})"
+        for item in ITEMS
+        for rank, concept in enumerate(item.ifrs_concepts)
     )
+    return ",\n".join(rows)
 
 
 def vintages(filings: str, *, keep_unknown: bool = False) -> str:
@@ -27,9 +33,9 @@ def vintages(filings: str, *, keep_unknown: bool = False) -> str:
     lo, hi = QUARTER
     columns = ", ".join(c for c in COLUMNS if c != "derived")
     return f"""
-    WITH mapping(item, kind, unit, concept, preference) AS (VALUES {_items()}),
+    WITH mapping(taxonomy, item, kind, unit, concept, preference) AS (VALUES {_items()}),
     mapped AS {hint} (
-        SELECT f.* EXCLUDE (source, frame, taxonomy), a.accepted_at,
+        SELECT f.* EXCLUDE (source, frame), a.accepted_at,
                m.item, m.kind, m.preference,
                strftime(f.period_end - 15, '%Y-%m') AS period,
                CASE WHEN f.days = 0 THEN 'instant'
@@ -37,9 +43,9 @@ def vintages(filings: str, *, keep_unknown: bool = False) -> str:
                     WHEN f.days BETWEEN {YEAR[0]} AND {YEAR[1]} THEN 'year'
                END AS period_type
         FROM financial_facts f
-        JOIN mapping m USING (concept, unit)
+        JOIN mapping m USING (taxonomy, concept, unit)
         {"LEFT" if keep_unknown else "INNER"} JOIN {filings} a USING (cik, accession)
-        WHERE f.taxonomy = 'us-gaap' AND f.period_end <= f.filed
+        WHERE f.taxonomy IN ('us-gaap', 'ifrs-full') AND f.period_end <= f.filed
           AND ((m.kind = 'balance' AND f.days = 0) OR (m.kind <> 'balance' AND f.days > 0))
     ), picked AS {hint} (
         SELECT * FROM mapped
@@ -53,7 +59,8 @@ def vintages(filings: str, *, keep_unknown: bool = False) -> str:
                             'quarter' AS period_type, l.value - e.value AS value),
                l.days AS span
         FROM picked l JOIN mapped e
-          ON l.cik = e.cik AND l.item = e.item AND l.concept = e.concept
+          ON l.cik = e.cik AND l.taxonomy = e.taxonomy
+         AND l.item = e.item AND l.concept = e.concept
          AND l.period_start = e.period_start
          AND l.period_end - e.period_end BETWEEN {lo} AND {hi}
          AND e.accepted_at <= l.accepted_at

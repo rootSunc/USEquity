@@ -243,7 +243,8 @@ def fundamentals(lake: Lake) -> Commit | None:
             missing = found.value("""
                 SELECT count(*) FROM fundamentals d ANTI JOIN financial_facts f
                     ON d.cik=f.cik AND d.accession=f.accession AND d.concept=f.concept
-                   AND d.unit=f.unit AND d.period_end=f.period_end AND f.taxonomy='us-gaap'
+                   AND d.unit=f.unit AND d.period_end=f.period_end
+                   AND f.taxonomy IN ('us-gaap', 'ifrs-full')
             """)
             if missing:
                 raise ValueError(

@@ -1877,7 +1877,7 @@
   },
   "format": "usequity-contract",
   "format_version": 1,
-  "macro_version": "674f63288eb309fb64c1d266654775df4c4b6feb64c75035801842a688b013a4",
+  "macro_version": "2e344340f3e61fa558c82d354493fabc5ee5893f30c1420c8722b53194d7d58e",
   "package_version": "1.0.0",
   "reads": {
     "adjust": [

@@ -1,4 +1,4 @@
-"""Standard items from US GAAP facts, with the quarters filings only report cumulatively.
+"""Standard items from US GAAP and IFRS facts, with quarters derived from cumulative filings.
 
 A pure function of ``financial_facts`` rows: it never asks a source.
 """
@@ -293,9 +293,10 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
     )
     direct = picked.filter(pl.col("period_type").is_not_null()).with_columns(derived=pl.lit(False))
     later = picked.filter((pl.col("kind") == "flow") & (pl.col("days") > QUARTER[1]))
-    # The subtrahend is the same concept, from any filing: never one definition minus another.
+    # The subtrahend is the same taxonomy and concept, from any filing: never one definition minus another.
     earlier = mapped.filter(pl.col("kind") == "flow").select(
         "cik",
+        "taxonomy",
         "item",
         "concept",
         "period_start",
@@ -305,7 +306,9 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
         pl.col("accession").alias("before_accession"),
     )
     pairs = (
-        later.join(earlier, on=["cik", "item", "concept", "period_start"], how="inner")
+        later.join(
+            earlier, on=["cik", "taxonomy", "item", "concept", "period_start"], how="inner"
+        )
         .with_columns(gap=(pl.col("period_end") - pl.col("cut")).dt.total_days())
         .filter(_between("gap", QUARTER) & (pl.col("before_available") <= pl.col(available)))
         .with_columns(same_filing=pl.col("before_accession") == pl.col("accession"))

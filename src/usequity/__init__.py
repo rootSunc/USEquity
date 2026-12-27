@@ -423,7 +423,9 @@ class USLake(Lake):
 def _fundamentals_at(load, source, accepted, named, start, end, where) -> pl.DataFrame:
     """Derive from available vintages so a same-day restatement cannot leak into a quarter."""
     predicate = (
-        named & (pl.col("taxonomy") == "us-gaap") & pl.col("concept").is_in(fundamentals.concepts())
+        named
+        & pl.col("taxonomy").is_in(["us-gaap", "ifrs-full"])
+        & pl.col("concept").is_in(fundamentals.concepts())
     )
     period = pl.col("period_end")
     first = date.fromisoformat(start) if isinstance(start, str) else start
