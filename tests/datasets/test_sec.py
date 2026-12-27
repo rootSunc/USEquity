@@ -955,7 +955,7 @@ def test_migration_guide_runs_on_an_isolated_lake(lake, tmp_path, monkeypatch):
     import shlex
     from pathlib import Path
 
-    from usequity import cli, research
+    from usequity import access, cli, research
 
     guide = Path(__file__).resolve().parents[2] / "contracts/migrations"
     commands = {
@@ -969,16 +969,16 @@ def test_migration_guide_runs_on_an_isolated_lake(lake, tmp_path, monkeypatch):
         "useq upgrade --apply",
         "useq repair --fundamentals",
         "useq sync",
+        "useq status",
         "useq snapshot replay paper",
     ]
     assert commands == set(ordered)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("USEQUITY_ROOT", str(lake.root))
     (lake.root / "lake.toml").write_text(
-        "".join(
-            f"[sources.{name}]\nenabled = false\n" for name in ("finra", "treasury", "openfigi")
-        )
+        "".join(f"[sources.{name}]\nenabled = false\n" for name in access.policies(lake.root))
     )
+    assert not access.policies(lake.root)
     facts = facts_sec.parse_companyfacts(companyfacts())
     _, filings, _ = filings_sec.parse_submissions(submissions())
     with lake.write("inputs") as write:

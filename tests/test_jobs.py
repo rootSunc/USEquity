@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from equitylake_core.app.jobs import JobState
 
-from usequity import jobs
+from usequity import access, jobs
 from usequity.cli import _ARGV, main
 
 
@@ -28,11 +28,11 @@ def queued(monkeypatch):
 def lake(tmp_path) -> Path:
     root = tmp_path / "lake"
     assert main(["--root", str(root), "init"]) == 0
-    # A queued sync runs in another process, out of the test's reach: the sources that
-    # need no key are turned off so it asks none of them.
+    # A queued sync runs in another process, outside the network fixture.
     with (root / "lake.toml").open("a", encoding="utf-8") as settings:
-        for name in ("treasury", "finra", "openfigi"):
+        for name in access.policies(root):
             settings.write(f"\n[sources.{name}]\nenabled = false\n")
+    assert not access.policies(root)
     return root.resolve()
 
 
