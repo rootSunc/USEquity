@@ -16,11 +16,12 @@ concurrency:
 
 jobs:
   # Lint, a real lake from init to query, and the wheel installed on its own.
+  # macOS runs in full.yml (weekly and before every release) to avoid arm64 queue stalls on PR/push CI.
   smoke:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
