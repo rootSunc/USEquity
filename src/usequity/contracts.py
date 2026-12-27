@@ -53,7 +53,7 @@ __all__ = [
 FORMAT = "usequity-contract"
 FORMAT_VERSION = 1
 RECEIPT_VERSION = 2
-READ_VERSION = 4
+READ_VERSION = 5
 
 
 def _filename(version: str | None) -> str:
@@ -126,11 +126,12 @@ def build() -> dict[str, Any]:
                 "adjust": {m: list(SplitAdjustment().inputs(m)) for m in adjustments},
             },
             "as_of": "available",
+            "macro_indicators": {"as_of": "unsupported", "end": "observation_date"},
             "universe": [LISTED_COMMON, LISTED_ETF, LIQUID, MARKET_CAP],
             "market_cap": {
                 "count": CAP_COUNT,
                 "max_filing_age_days": CAP_AGE,
-                "known_before": "selection_day_after_filing_and_acceptance_eastern",
+                "known_before": "selection_day_after_filing_and_verified_acceptance_eastern",
                 "share_basis": "as_of_date_or_filed",
                 "share_counts": "over_shares_per_security_without_unit_error_or_ads_ratio_unknown",
                 "share_units": "divide_by_recorded_share_factors_after_basis_through_previous_close",

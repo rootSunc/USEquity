@@ -13,8 +13,8 @@ Each count is tied to a security by the first of these that applies:
    12(b) title naming that class letter ("Class A Common Stock" for
    ``CommonClassA``), or naming no letter for a class without one: one class
    listed, the others not.
-4. ``class_map``: another filing of the same issuer tied the same class to a
-   security (filings before 2019 tag no symbols); the nearest such filing in time.
+4. ``class_map``: the latest earlier filing of the same issuer that tied the
+   same class to a security.
 5. ``sole_listed``: a count without a class, from an issuer with exactly one
    common stock (by type, and not named as a note or preferred) trading within :data:`LISTED_SLACK` of the filing.
 
@@ -172,7 +172,9 @@ def derive(
     ``cik``, ``asset_type`` and ``name``; *spans* has ``security_id``, ``first_bar``,
     ``last_bar``.
     """
-    rows = counts(cover, facts, filings).with_row_index("_row")
+    rows = (
+        counts(cover, facts, filings).with_row_index("_row").with_columns(_known=units.known_at())
+    )
     common = securities.filter(pl.col("asset_type").is_in(COMMON))
     classed = rows.group_by("accession").agg(
         class_like(pl.col("share_class")).any().alias("_classed"),
@@ -261,21 +263,20 @@ def derive(
     tied = _one_count_per_security(direct, rows)
     learned = (
         rows.join(tied.select("_row", "security_id"), on="_row")
-        .filter(pl.col("share_class") != "")
-        .select("cik", "share_class", pl.col("filed").alias("_learned_on"), "security_id")
-        .unique()
-        .sort("_learned_on")
+        .filter(pl.col("share_class") != "", pl.col("accepted_at").is_not_null())
+        .select("cik", "share_class", "_known", "accession", "security_id")
+        .sort("_known", "accession")
     )
     mapped = (
         untied(rows, tied)
-        .filter(pl.col("share_class") != "")
-        .sort("filed")
+        .filter(pl.col("share_class") != "", pl.col("accepted_at").is_not_null())
+        .sort("_known")
         .join_asof(
             learned,
-            left_on="filed",
-            right_on="_learned_on",
+            on="_known",
             by=["cik", "share_class"],
-            strategy="nearest",
+            strategy="backward",
+            allow_exact_matches=False,
             check_sortedness=False,
         )
         .filter(pl.col("security_id").is_not_null())

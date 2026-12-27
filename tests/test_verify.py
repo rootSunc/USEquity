@@ -291,7 +291,11 @@ def test_sample_coverage_requires_same_period_prior_acceptance_and_keeps_unknown
         assert totals() == (2, 1, 1, 1, 0.7)
         con.execute("UPDATE filings SET accepted_at=TIMESTAMPTZ '2024-05-01 05:00:00+00'")
         assert totals() == (2, 1, 0, 0, 0.0)
-        con.execute("UPDATE shares_outstanding SET flags=['unit_error']")
+        con.execute("UPDATE shares_outstanding SET accepted_at=NULL")
+        assert totals() == (2, 0, 0, 0, 0.0)
+        con.execute(
+            "UPDATE shares_outstanding SET flags=['unit_error'], accepted_at=TIMESTAMPTZ '2024-04-04 13:00:00+00'"
+        )
         assert totals() == (2, 0, 0, 0, 0.0)
         with pytest.raises(ValueError, match="one dated"):
             quality.research_coverage(found, pl.concat([sample, sample]))

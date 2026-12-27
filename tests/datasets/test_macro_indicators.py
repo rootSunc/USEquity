@@ -10,6 +10,7 @@ from equitylake_core.extensions import ExtensionUnavailableError
 from equitylake_core.source import Fetcher, Policy, Response
 
 from usequity import REGISTRY, USLake
+from usequity.cli import main
 from usequity.datasets.macro_indicators.fred import parse_series
 from usequity.health import Report
 from usequity.steps.macro import refresh
@@ -75,3 +76,38 @@ def test_refresh_fetches_all_series_full_then_incremental_with_lookback(lake):
     vix = vix.filter(vix["series_id"] == "VIXCLS").sort("obs_date")
     assert vix["obs_date"].to_list() == [date(2026, 12, 16), date(2026, 12, 18), date(2026, 12, 21)]
     assert vix["value"].to_list() == [18.5, 19.4, 20.1]
+
+    # A date range selects observations, including the revised value. A CSV
+    # cannot tell us which value was published by the 18th.
+    through = lake.load("macro_indicators", end="2026-12-18")
+    assert through.height == 6
+    assert through.filter(through["series_id"] == "VIXCLS")["value"].to_list() == [18.5, 19.4]
+    with pytest.raises(ValueError, match="macro_indicators.*as_of"):
+        lake.load("macro_indicators", as_of="2026-12-18")
+    with pytest.raises(ValueError, match="macro_indicators.*as_of"):
+        lake.scan(
+            "macro_indicators",
+            as_of="2026-12-18T16:00:00-05:00",
+            columns=["value"],
+            end="2026-12-18",
+            snapshot=lake.snapshot(),
+        ).collect()
+
+
+def test_macro_cli_rejects_an_unsupported_cutoff(lake, tmp_path, capsys):
+    out = tmp_path / "macro.csv"
+    code = main(
+        [
+            "--root",
+            str(lake.root),
+            "load",
+            "macro_indicators",
+            "--as-of",
+            "2025-05-01",
+            "--out",
+            str(out),
+        ]
+    )
+    assert code != 0
+    assert "as_of" in capsys.readouterr().err
+    assert not out.exists()

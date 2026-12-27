@@ -41,6 +41,7 @@ data/
 !/contracts/migrations/*/fundamentals.md
 !/contracts/migrations/*/otc_settlements.md
 !/contracts/migrations/*/shares_outstanding.md
+!/contracts/migrations/*/valuation_metrics.md
 !/contracts/migrations/*/receipts.md
 !/contracts/migrations/*/returns.md
 !/docs/cross-source-monitor.md

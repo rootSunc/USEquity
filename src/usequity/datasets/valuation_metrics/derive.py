@@ -54,7 +54,9 @@ def _effective_known_date_expr(
     An EDGAR filing accepted after 16:00 America/New_York becomes visible on the
     next calendar date so after-hours disclosures never leak into that session's close.
     """
-    local_dt = pl.col(accepted_col).dt.convert_time_zone("America/New_York")
+    local_dt = (
+        pl.col(accepted_col).cast(pl.Datetime("us", "UTC")).dt.convert_time_zone("America/New_York")
+    )
     accepted_eff = (
         pl.when(local_dt.dt.time() > _CLOSE_ET)
         .then(local_dt.dt.date() + pl.duration(days=1))
@@ -63,7 +65,7 @@ def _effective_known_date_expr(
     return (
         pl.when(pl.col(accepted_col).is_not_null())
         .then(pl.max_horizontal(pl.col(filed_col), accepted_eff))
-        .otherwise(pl.col(filed_col))
+        .otherwise(None)
     )
 
 
@@ -112,8 +114,9 @@ def _prepare_tied_shares(shares: pl.DataFrame) -> pl.DataFrame:
         return empty
     shares = usable(shares)
     cols = set(shares.columns)
-    has_acc = "accepted_at" in cols and shares.schema["accepted_at"] != pl.Null
-    known_expr = _effective_known_date_expr("filed", "accepted_at") if has_acc else pl.col("filed")
+    known_expr = (
+        _effective_known_date_expr() if "accepted_at" in cols else pl.lit(None, dtype=pl.Date)
+    )
     ties = [c for c in ("accepted_at", "accession", "share_class") if c in cols]
     out = (
         shares.filter(
@@ -158,8 +161,9 @@ def _prepare_unlisted_shares(shares: pl.DataFrame) -> pl.DataFrame:
     if shares.is_empty() or "flags" not in shares.columns or "cik" not in shares.columns:
         return empty
     cols = set(shares.columns)
-    has_acc = "accepted_at" in cols and shares.schema["accepted_at"] != pl.Null
-    known_expr = _effective_known_date_expr("filed", "accepted_at") if has_acc else pl.col("filed")
+    known_expr = (
+        _effective_known_date_expr() if "accepted_at" in cols else pl.lit(None, dtype=pl.Date)
+    )
     unlisted = shares.filter(
         pl.col("security_id").is_null()
         & pl.col("cik").is_not_null()
@@ -281,15 +285,12 @@ def _build_pit_fundamentals(fundamentals: pl.DataFrame, filings: pl.DataFrame) -
     if wanted.is_empty():
         return pl.DataFrame(schema=schema)
 
-    if not filings.is_empty() and {"cik", "accession", "accepted_at"} <= set(filings.columns):
-        acc = filings.select("cik", "accession", "accepted_at").unique(
-            ["cik", "accession"], keep="last"
-        )
-        wanted = wanted.join(acc, on=["cik", "accession"], how="left")
-    else:
-        wanted = wanted.with_columns(
-            pl.lit(None, dtype=pl.Datetime("us", "UTC")).alias("accepted_at")
-        )
+    if filings.is_empty() or "accepted_at" not in filings.columns:
+        return pl.DataFrame(schema=schema)
+    acc = filings.select("cik", "accession", "accepted_at").unique(
+        ["cik", "accession"], keep="last"
+    )
+    wanted = wanted.join(acc, on=["cik", "accession"], how="inner")
 
     wanted = (
         wanted.with_columns(known_date=_effective_known_date_expr("filed", "accepted_at"))

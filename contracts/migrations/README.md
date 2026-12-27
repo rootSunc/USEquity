@@ -18,7 +18,8 @@ Cleaning up a copied lake can delete files from the original.
    to refresh [adjustment factors](1.0.0/adj_factors.md)
    and [returns](1.0.0/returns.md). Allow space for a second copy of the
    returns table and temporary files.
-4. If you multiply share counts by prices, apply the
-   [depositary ratio and unit flags](1.0.0/shares_outstanding.md).
+4. If you multiply share counts by prices, check the
+   [depositary ratio and unit flags](1.0.0/shares_outstanding.md) and
+   [rebuild valuations](1.0.0/valuation_metrics.md).
 5. To reproduce an older study, follow the
    [replay instructions](1.0.0/receipts.md).

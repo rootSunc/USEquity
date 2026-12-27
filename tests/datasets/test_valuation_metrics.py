@@ -209,6 +209,19 @@ def test_derive_enforces_after_hours_pit_cutoff_splits_and_multiclass_issuer_cap
     assert r3["pb"] == pytest.approx(4.0)
     assert r3["ps_ttm"] == pytest.approx(5.0)
 
+    # A filing date cannot stand in for the time EDGAR accepted a disclosure.
+    missing = filings.with_columns(accepted_at=pl.lit(None, dtype=pl.Datetime("us", "UTC")))
+    no_facts = derive(
+        bars, adj_factors, securities, history, shares_outstanding, fundamentals, missing
+    )
+    assert no_facts.height == out.height
+    for column in ("net_income_ttm", "revenue_ttm", "equity_pit", "pe_ttm"):
+        assert no_facts[column].null_count() == no_facts.height
+    no_counts = shares_outstanding.with_columns(accepted_at=pl.lit(None))
+    no_caps = derive(bars, adj_factors, securities, history, no_counts, fundamentals, filings)
+    assert no_caps.height == out.height
+    assert no_caps["issuer_market_cap"].null_count() == no_caps.height
+
 
 @pytest.fixture
 def lake(tmp_path):

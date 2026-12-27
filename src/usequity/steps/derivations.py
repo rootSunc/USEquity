@@ -108,7 +108,7 @@ DERIVATIONS: dict[str, Derivation] = {
         ),
         _derivation(
             "shares_outstanding",
-            4,
+            5,
             {
                 "cover_pages",
                 "financial_facts",
@@ -155,7 +155,7 @@ DERIVATIONS: dict[str, Derivation] = {
         ),
         _derivation(
             "valuation_metrics",
-            2,
+            3,
             {
                 "daily_bars",
                 "adj_factors",

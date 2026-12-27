@@ -117,6 +117,8 @@ def test_read_semantics_are_part_of_the_contract():
     live = build()
     assert live["reads"]["adjust"] == ["hfq", "qfq", "total_return"]
     assert live["reads"]["as_of"] == "available"
+    assert live["reads"]["macro_indicators"] == {"as_of": "unsupported", "end": "observation_date"}
+    assert live["datasets"]["macro_indicators"]["available"] is None
     assert "listed_common" in live["reads"]["universe"]
     assert live["reads"]["liquid"]["previous_sessions"] == 21
     assert live["reads"]["liquid"]["group_by"] == "security_id"

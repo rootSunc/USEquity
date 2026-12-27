@@ -1593,7 +1593,7 @@
         "source": "VARCHAR",
         "symbol": "VARCHAR"
       },
-      "contract_fingerprint": "772e0fb0e534bddf78b991964411e3e83728f62819b53615dcd905cfc86c984c",
+      "contract_fingerprint": "e343cba11459897c4b3006db7333a02795220b9acd6a98aab28db8be83cdabc8",
       "fact": [],
       "interval": null,
       "key": [
@@ -1609,7 +1609,7 @@
       ],
       "partition": "year",
       "prices": [],
-      "rule_version": 4,
+      "rule_version": 5,
       "rules": [
         {
           "name": "basis_known",
@@ -1632,7 +1632,7 @@
           "ok": "list_has_all(['ads_ratio_unknown', 'class_not_mapped', 'classes_not_split', 'no_listed_security', 'tie_ambiguous', 'total_of_classes', 'unit_error']::VARCHAR[], flags)"
         }
       ],
-      "schema_version": 2,
+      "schema_version": 3,
       "sort": [
         "cik",
         "filed",
@@ -1830,7 +1830,7 @@
         "symbol": "VARCHAR",
         "trade_date": "DATE"
       },
-      "contract_fingerprint": "51920478c1426eaa993b8ded52e916653f8d60afc929bc325b1207a9d8a17c65",
+      "contract_fingerprint": "64ec3cdd8fb3100b3b124d6e55d43036b177a89c9ccf8c26ec40f7ac07905c09",
       "fact": [],
       "interval": null,
       "key": [
@@ -1843,7 +1843,7 @@
       ],
       "partition": "month",
       "prices": [],
-      "rule_version": 2,
+      "rule_version": 3,
       "rules": [
         {
           "name": "close_positive",
@@ -1866,7 +1866,7 @@
           "ok": "ps_ttm IS NULL OR ps_ttm > 0"
         }
       ],
-      "schema_version": 1,
+      "schema_version": 2,
       "sort": [
         "symbol",
         "trade_date"
@@ -1877,7 +1877,7 @@
   },
   "format": "usequity-contract",
   "format_version": 1,
-  "macro_version": "2e344340f3e61fa558c82d354493fabc5ee5893f30c1420c8722b53194d7d58e",
+  "macro_version": "961feb6d309862f799659f8191a28b7fa617c20c063cede27671d57f756f5e2e",
   "package_version": "1.0.0",
   "reads": {
     "adjust": [
@@ -1944,10 +1944,14 @@
       "untracked": "isolated_symbol",
       "version": 2
     },
+    "macro_indicators": {
+      "as_of": "unsupported",
+      "end": "observation_date"
+    },
     "market_cap": {
       "count": 1000,
       "group_by": "security_id",
-      "known_before": "selection_day_after_filing_and_acceptance_eastern",
+      "known_before": "selection_day_after_filing_and_verified_acceptance_eastern",
       "max_filing_age_days": 400,
       "share_basis": "as_of_date_or_filed",
       "share_counts": "over_shares_per_security_without_unit_error_or_ads_ratio_unknown",
@@ -1961,6 +1965,6 @@
       "liquid",
       "market_cap"
     ],
-    "version": 4
+    "version": 5
   }
 }

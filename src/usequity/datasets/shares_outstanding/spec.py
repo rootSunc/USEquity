@@ -10,7 +10,7 @@ FLAGS = {
     "class_not_mapped": "a class no listed security could be tied to (often an unlisted class)",
     "no_listed_security": "the issuer had no listed common stock around the filing",
     "tie_ambiguous": "another count of the same filing was tied to the same security as directly",
-    "unit_error": "about 10^3, 10^6 or 10^9 times off the counts filed around it: a units mistake",
+    "unit_error": "a suspect change of scale relative to earlier share counts",
     "ads_ratio_unknown": "tied to depositary shares whose cover does not say what one represents",
 }
 #: Flags of a count that must not be multiplied by a price.
@@ -20,7 +20,7 @@ BASES = ("cover_symbol", "common_class", "title", "class_map", "sole_listed")
 
 SPEC = DatasetSpec(
     name="shares_outstanding",
-    schema_version=2,
+    schema_version=3,
     description=(
         "Common shares outstanding from filing cover pages, tied to the security they count. "
         "One row per filing and share class: the count from `cover_pages` (SEC Notes data "
@@ -30,7 +30,7 @@ SPEC = DatasetSpec(
         "`cover_symbol` the class's trading symbol on the same cover; `common_class` the "
         "symbol of the one common-stock class on a cover that counts without a class; "
         "`title` the cover's "
-        "only symbol, whose 12(b) title names the class; `class_map` the security another "
+        "only symbol, whose 12(b) title names the class; `class_map` the security an earlier "
         "filing of the issuer tied the class to; `sole_listed` the issuer's only listed "
         "common stock. A row with no security is kept and flagged: an issuer total, an "
         "unlisted class, or a count that cannot be split. Counts are as reported; a split "
@@ -38,8 +38,8 @@ SPEC = DatasetSpec(
         "one listed security represents: 1, or for depositary shares the number the same "
         "filing's cover states, as of `filed`. Divide by it to get listed securities, and when "
         "it is not 1 apply only splits after `filed`. Skip rows flagged "
-        "`unit_error` or `ads_ratio_unknown` when valuing. A `unit_error` is judged against "
-        "the counts before and after it, so a later filing can add or clear one."
+        "`unit_error` or `ads_ratio_unknown` when valuing. A later report may confirm a new "
+        "scale for its own count. It never changes an earlier count's unit flag."
     ),
     columns={
         "cik": "VARCHAR",

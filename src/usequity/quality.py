@@ -305,7 +305,7 @@ def research_coverage(found: Views, holdings: pl.DataFrame) -> pl.DataFrame:
            FROM sample h JOIN shares_outstanding x USING(security_id)
            WHERE h.trade_date-x.filed BETWEEN 1 AND 400 AND x.shares IS NOT NULL
              AND NOT coalesce(list_has_any(x.flags, ['unit_error', 'ads_ratio_unknown']), false)
-             AND (x.accepted_at IS NULL OR CAST(x.accepted_at AT TIME ZONE 'America/New_York' AS DATE)<h.trade_date)
+             AND CAST(x.accepted_at AT TIME ZONE 'America/New_York' AS DATE)<h.trade_date
         ), observations AS (
            SELECT DISTINCT d.cik,d.period_end,d.item,CAST(f.accepted_at AT TIME ZONE 'America/New_York' AS DATE) AS known
            FROM fundamentals d JOIN filings f USING(cik,accession)

@@ -32,3 +32,8 @@ Reader version 4 adds the optional `otc_settlements_as_of` macro and changes
 the SQL fingerprint. Its availability filter uses the publication date of
 the supporting evidence. The returns table still attributes the retrospective
 outcome to the last exchange bar.
+
+Reader version 5 excludes share counts without an acceptance time from
+market-cap rankings in both Python and SQL. It also rejects `as_of` on
+`macro_indicators`. Use `end` only for an observation-date range. A research
+question about what was known at the time needs a dated vintage.

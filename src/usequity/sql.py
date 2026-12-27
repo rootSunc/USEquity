@@ -201,6 +201,7 @@ def _cap_macro(count: int) -> str:
                    greatest(filed, CAST(accepted_at AT TIME ZONE 'America/New_York' AS DATE)) AS known
             FROM shares_outstanding
             WHERE security_id IS NOT NULL AND filed IS NOT NULL AND shares IS NOT NULL
+              AND accepted_at IS NOT NULL
               AND NOT coalesce(list_has_any(flags, {list(UNUSABLE)}), false)
             QUALIFY row_number() OVER (
                 PARTITION BY security_id, known

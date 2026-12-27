@@ -6,13 +6,15 @@ EQUITY_TYPES: tuple[str, ...] = ("CS", "ADRC")
 
 SPEC = DatasetSpec(
     name="valuation_metrics",
+    schema_version=2,
     description=(
         "Daily point-in-time valuation metrics for regular-line common stocks and ADRs "
         "(`asset_type` in CS, ADRC), derived offline from `daily_bars`, `adj_factors`, "
         "`securities`, `security_attributes`, `shares_outstanding`, `fundamentals` and "
         "`filings`. Every filing is visible on a session only when its EDGAR acceptance "
         "timestamp is at or before 16:00 America/New_York on that session (after-hours "
-        "filings take effect on the following session). `shares_pit` restates the latest "
+        "filings take effect on the following session). Unknown acceptance times are "
+        "excluded. `shares_pit` restates the latest "
         "non-stale (`<= 400` days) class share count to the session's share units using "
         "`adj_factors.share_factor` (excluding inferred splits). `market_cap` is class "
         "market value (`close * shares_pit`). For ADRs `shares_pit` counts depositary shares: "

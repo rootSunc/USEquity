@@ -305,8 +305,14 @@ def _counts(shares: pl.DataFrame) -> pl.DataFrame:
     """
     shares = usable(shares)
     known = pl.col("filed")
-    if "accepted_at" in shares.columns and shares.schema["accepted_at"] != pl.Null:
-        accepted = pl.col("accepted_at").dt.convert_time_zone(str(EASTERN)).dt.date()
+    if "accepted_at" in shares.columns:
+        shares = shares.drop_nulls("accepted_at")
+        accepted = (
+            pl.col("accepted_at")
+            .cast(pl.Datetime("us", "UTC"))
+            .dt.convert_time_zone(str(EASTERN))
+            .dt.date()
+        )
         known = pl.max_horizontal(known, accepted)
     ties = [c for c in ("accepted_at", "accession", "share_class") if c in shares.columns]
     return (

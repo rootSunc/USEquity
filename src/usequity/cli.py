@@ -1119,7 +1119,8 @@ def config_command(ctx: click.Context) -> int:
     "--symbols", help="comma-separated tickers; each names a security through all its tickers"
 )
 @click.option(
-    "--as-of", help="a YYYY-MM-DD date or a timestamp with offset for exact SEC availability"
+    "--as-of",
+    help="a date or timestamp with offset for availability (unsupported for macro_indicators)",
 )
 @click.option(
     "--adjust",

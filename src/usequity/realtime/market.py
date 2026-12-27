@@ -311,7 +311,9 @@ class USMarket:
                 "shares_per_security",
                 "flags",
             ],
-            where=(pl.col("filed") < day) & (pl.col("filed") >= day - timedelta(days=CAP_AGE)),
+            where=(pl.col("filed") < day)
+            & (pl.col("filed") >= day - timedelta(days=CAP_AGE))
+            & (pl.col("accepted_at").dt.convert_time_zone(str(EASTERN)).dt.date() < day),
         )
         counts = (
             pl.DataFrame(schema={"security_id": pl.Utf8, "_shares": pl.Float64})

@@ -197,6 +197,9 @@ class USLake(Lake):
         acceptance time when given a timestamp with a time zone offset.
         ``fundamentals`` keeps one row per issuer, item and period, from the
         latest filing available to the query.
+
+        ``macro_indicators`` has observation dates but no publication times
+        or historical vintages. It rejects *as_of* even with a snapshot.
         """
         spec = self.registry[dataset]
         if adjust is not None and not spec.prices:
@@ -239,6 +242,11 @@ class USLake(Lake):
 
             return Scan(collect)
         if not by_ticker:
+            if dataset == "macro_indicators" and as_of is not None:
+                raise ValueError(
+                    "macro_indicators does not support as_of: FRED CSVs lack release times "
+                    "and revision history. Use end to filter observation dates only."
+                )
             # A dataset keyed by neither is read as of a moment only when it says when its
             # rows became known (fails_to_deliver); one that does not makes no such claim.
             return Lake.scan(
@@ -358,8 +366,16 @@ class USLake(Lake):
         joined = (
             spans_df.join(attrs, on="symbol", how="left")
             .filter(
-                (pl.col("_a_start").is_null() | pl.col("end_date").is_null() | (pl.col("_a_start") <= pl.col("end_date")))
-                & (pl.col("_a_end").is_null() | pl.col("start_date").is_null() | (pl.col("_a_end") >= pl.col("start_date")))
+                (
+                    pl.col("_a_start").is_null()
+                    | pl.col("end_date").is_null()
+                    | (pl.col("_a_start") <= pl.col("end_date"))
+                )
+                & (
+                    pl.col("_a_end").is_null()
+                    | pl.col("start_date").is_null()
+                    | (pl.col("_a_end") >= pl.col("start_date"))
+                )
             )
             .with_columns(
                 pl.max_horizontal("start_date", "_a_start").alias("start_date"),

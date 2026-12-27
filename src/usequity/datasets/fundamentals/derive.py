@@ -229,13 +229,7 @@ COLUMNS = {
 
 def concepts() -> list[str]:
     """Every concept some item is taken from: what to read from ``financial_facts``."""
-    return sorted(
-        {
-            concept
-            for item in ITEMS
-            for concept in (*item.concepts, *item.ifrs_concepts)
-        }
-    )
+    return sorted({concept for item in ITEMS for concept in (*item.concepts, *item.ifrs_concepts)})
 
 
 def _mapping() -> pl.DataFrame:
@@ -306,9 +300,7 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
         pl.col("accession").alias("before_accession"),
     )
     pairs = (
-        later.join(
-            earlier, on=["cik", "taxonomy", "item", "concept", "period_start"], how="inner"
-        )
+        later.join(earlier, on=["cik", "taxonomy", "item", "concept", "period_start"], how="inner")
         .with_columns(gap=(pl.col("period_end") - pl.col("cut")).dt.total_days())
         .filter(_between("gap", QUARTER) & (pl.col("before_available") <= pl.col(available)))
         .with_columns(same_filing=pl.col("before_accession") == pl.col("accession"))

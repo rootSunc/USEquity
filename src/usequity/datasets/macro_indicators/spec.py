@@ -18,11 +18,11 @@ SPEC = DatasetSpec(
     description=(
         "Daily US macro and market-risk indicators published as public CSVs by FRED: "
         "CBOE Volatility Index (`VIXCLS`, index points, from 1990), ICE BofA US High "
-        "Yield Index Option-Adjusted Spread (`BAMLH0A0HYM2`, percentage points, from "
-        "1996-12-31), and Effective Federal Funds Rate (`DFF`, percent a year, from "
+        "Yield Index Option-Adjusted Spread (`BAMLH0A0HYM2`, percentage points, a rolling "
+        "three-year download since April 2026), and Effective Federal Funds Rate (`DFF`, percent a year, from "
         "1954). Holiday or unpublished entries (`.` in FRED CSV) are omitted. Calendars "
-        "follow each publisher rather than NYSE sessions; for a trading day take the "
-        "latest observation on or before that date."
+        "follow each publisher. Observation dates do not establish availability. "
+        "The CSVs omit release times and revision history, so as_of is unsupported."
     ),
     columns={
         # Observation date published by FRED.

@@ -335,6 +335,20 @@ def test_market_cap_rebases_disclosed_shares_through_the_previous_close(lake, mo
             write.commit()
 
     assert winners() == ["BBB", "BBX", "AAA"]
+    # An unverified amendment does not outrank a count with known acceptance.
+    unknown = lake.load("shares_outstanding").filter(pl.col("security_id") == "S1")
+    with lake.write() as write:
+        write.put(
+            "shares_outstanding",
+            unknown.with_columns(
+                accession=pl.lit("missing-time"),
+                accepted_at=pl.lit(None, dtype=pl.Datetime("us", "UTC")),
+                filed=pl.lit(D1),
+                shares=pl.lit(1e9),
+            ),
+        )
+        write.commit()
+    assert winners() == ["BBB", "BBX", "AAA"]
     # BBB consolidates before becoming BBX. D2 still ranks by the D1 close.
     change("BBB", D2, 10.0)
     assert winners() == ["BBB", "AAA", "AAA"]
@@ -350,7 +364,7 @@ def test_market_cap_rebases_disclosed_shares_through_the_previous_close(lake, mo
     # A new count already stated on the split date is in the new units.
     newer = (
         lake.load("shares_outstanding")
-        .filter(pl.col("security_id") == "S1")
+        .filter(pl.col("accession") == "a")
         .with_columns(
             accession=pl.lit("later"),
             as_of_date=pl.lit(D2),

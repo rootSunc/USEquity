@@ -11,6 +11,7 @@ from equitylake_core.extensions import ExtensionUnavailableError
 from equitylake_core.source import Fetcher, Policy, Response
 
 from usequity import REGISTRY, USLake
+from usequity.datasets import valuation_metrics
 from usequity.datasets.cover_pages import sec as notes
 from usequity.datasets.shares_outstanding import derive, usable
 from usequity.datasets.shares_outstanding.depositary import american, per_security, ratio
@@ -152,7 +153,7 @@ def _cover(rows: list[tuple]) -> pl.DataFrame:
                 acc,
                 "10-K",
                 filed,
-                None,
+                datetime(filed.year, filed.month, filed.day, 14, tzinfo=UTC),
                 cls,
                 filed if shares else None,
                 shares,
@@ -193,7 +194,7 @@ def test_each_count_is_tied_by_the_most_direct_basis_that_applies():
             ("c-one", "o1", D, "ClassOfStock=CommonClassA", 9.0, [], []),
             ("c-one", "o1", D, "ClassOfStock=CommonClassB", 1.0, [], []),
             ("c-one", "o1", D, "", None, ["ONEA"], ["Class A Common Stock"]),
-            # Before symbols were tagged: the class is tied through the later filing.
+            # The later filing cannot supply a missing symbol retrospectively.
             ("c-one", "o0", date(2017, 3, 1), "ClassOfStock=CommonClassA", 8.0, [], []),
             # A total beside class counts.
             ("c-meta", "m1", D, "ClassOfStock=CommonClassA", 2e9, ["META"], []),
@@ -267,7 +268,7 @@ def test_each_count_is_tied_by_the_most_direct_basis_that_applies():
         ("b1", "CommonClassB"): ("BB", "cover_symbol", []),
         ("o1", "CommonClassA"): ("OA", "title", []),
         ("o1", "CommonClassB"): (None, None, ["class_not_mapped"]),
-        ("o0", "CommonClassA"): ("OA", "class_map", []),
+        ("o0", "CommonClassA"): (None, None, ["class_not_mapped"]),
         ("m1", "CommonClassA"): ("ME", "cover_symbol", []),
         ("m1", ""): (None, None, ["total_of_classes"]),
         ("s1", ""): ("SO", "sole_listed", []),
@@ -505,19 +506,21 @@ def _series(*counts, security="S", start=0):
         # One filing in the wrong unit (PKG, SNDX), first, last, and a run of them (CCRN).
         ([89.9e6, 89.8e6, 89.8e9, 89.8e6, 89.8e6], [2]),
         ([60.2e6, 68442.572, 68.8e6], [1]),
-        ([112.7e9, 110.9e6, 111.2e6, 111.5e6], [0]),
+        # A first report has no baseline. The lower scale is confirmed by its second report.
+        ([112.7e9, 110.9e6, 111.2e6, 111.5e6], [1]),
         ([89.9e6, 89.8e6, 89.8e6, 89.2e9], [3]),
         ([37.4e6, 37.5e6, 37.5e9, 37.6e9, 38.0e9, 38.1e6, 38.2e6, 38.3e6], [2, 3, 4]),
         # Good and wrong filings in turn (LTRX): the good one between is kept.
         ([35.0e6, 35.1e6, 34.8e9, 35.1e6, 36.2e9, 36.5e6, 36.6e6], [2, 4]),
-        # Two counts cannot say which is right.
-        ([34604.0, 58.1e6], [0, 1]),
+        # Conflicting reports suspend the new count without rewriting the first.
+        ([34604.0, 58.1e6], [1]),
         # Real changes: a split, a merger's 100 shares, a listing that grew the count 1,786 times.
         ([10e6, 10e6, 40e6, 41e6], []),
         ([147e6, 148e6, 100.0, 100.0], []),
         ([1.31e6, 1.31e6, 1.31e6, 2.34e9, 2.34e9], []),
-        # Permanent 1,000:1 share consolidation confirmed across 2+ terminal filings (DUO).
-        ([1.20e9, 1.20e9, 1.38e9, 1.43e9, 1.85e9, 3.33e10, 3.33e10, 3.57e7, 3.85e7], []),
+        # Confirmation of a consolidation takes effect only at the confirming filing.
+        ([1.20e9, 1.20e9, 1.38e9, 1.43e9, 1.85e9, 3.33e10, 3.33e10, 3.57e7, 3.85e7], [7]),
+        ([1e6, 1e9, 1e9, 1e9, 1e9], [1, 2, 3]),
         # A reverse split hides the round factor (BIOL).
         ([153e6, 6.2e6, 6.9e6, 7.2e6, 26.3e9, 27.7e6, 1.04e6, 2.3e6], [4]),
         ([0.0, 5e6, 5.1e6], []),
@@ -530,6 +533,88 @@ def test_counts_in_the_wrong_unit_are_told_from_real_changes(counts, wrong):
 def test_each_security_is_judged_by_its_own_counts():
     mixed = pl.concat([_series(5e6, 5e6, 5e6), _series(5e9, 5e9, 5e9, security="T", start=10)])
     assert errors(mixed).is_empty()
+
+
+def test_a_later_filing_cannot_reprice_an_earlier_session():
+    days = [date(2024, m, 3) for m in (1, 4, 7, 10)] + [date(2025, 1, 3)]
+    quantities = [100e6, 100e6, 100e6, 100e3, 100e3]
+    covers = _cover(
+        [
+            ("c-solo", f"s{i}", d, "", n, ["SOLO"], [])
+            for i, (d, n) in enumerate(zip(days, quantities, strict=True))
+        ]
+    )
+    session = date(2024, 10, 7)
+    bars = pl.DataFrame(
+        {"trade_date": [session, days[-1]], "symbol": ["SOLO"] * 2, "close": [10.0] * 2}
+    )
+
+    def compute(rows):
+        shares = derive(rows, NO_FACTS, NO_FILINGS, HISTORY, SECURITIES, SPANS)
+        values = valuation_metrics.derive(
+            bars, pl.DataFrame(), SECURITIES, HISTORY, shares, pl.DataFrame(), NO_FILINGS
+        )
+        return shares, values
+
+    before, initial = compute(covers.head(4))
+    after, revised = compute(covers.reverse())
+    assert initial["market_cap"][0] == 1e9
+    assert revised.head(1).equals(initial.head(1))
+    assert after.head(4).equals(before)
+    assert _counts(after).filter(pl.col("known") < session).equals(_counts(before))
+    # The next filing can confirm the consolidation for its own session.
+    assert revised["market_cap"][1] == 1e6
+
+
+def test_class_mapping_uses_only_evidence_known_at_acceptance():
+    cls = "ClassOfStock=CommonClassA"
+    cover = _cover(
+        [
+            ("c-one", "early", D, cls, 1e6, [], []),
+            ("c-one", "map", D, cls, 1e6, ["ONEA"], []),
+            ("c-one", "late", D, cls, 1e6, [], []),
+        ]
+    ).with_columns(
+        accepted_at=pl.Series([datetime(2024, 5, 1, h, tzinfo=UTC) for h in (14, 16, 18)])
+    )
+    result = derive(cover.reverse(), NO_FACTS, NO_FILINGS, HISTORY, SECURITIES, SPANS)
+    assert dict(result.select("accession", "basis").rows()) == {
+        "early": None,
+        "map": "cover_symbol",
+        "late": "class_map",
+    }
+
+
+def test_unit_flags_depend_only_on_already_known_counts():
+    for counts in (
+        [100e6, 100e6, 100e6, 100e3, 100e3, 100e3],
+        [35e6, 35e9, 36e6, 38e9, 38e6],
+        [112.7e9, 110.9e6, 111.2e6, 111.5e6],
+    ):
+        series = _series(*counts)
+        final = set(errors(series.reverse()))
+        for n in range(1, len(counts)):
+            assert set(errors(series.head(n))) == {i for i in final if i < n}
+
+
+def test_late_acceptance_and_unknown_time_cannot_supply_a_reference_count():
+    # Filing dates alone would treat the first count as the reference.
+    rows = _series(1e9, 1e6, 1e6).with_columns(
+        accepted_at=pl.Series([datetime(2025, 1, day, 14, tzinfo=UTC) for day in (3, 1, 2)])
+    )
+    assert errors(rows).to_list() == [0]
+    undated = rows.with_columns(accepted_at=pl.when(pl.col("_row") != 0).then("accepted_at"))
+    assert not set(errors(undated)) & {1, 2}
+
+
+def test_missing_acceptance_cannot_supply_a_valuation_or_market_cap_rank():
+    cover = _cover([("c-solo", "a", D, "", 1e6, ["SOLO"], [])]).with_columns(
+        accepted_at=pl.lit(None, dtype=pl.Datetime("us", "UTC"))
+    )
+    shares = derive(cover, NO_FACTS, NO_FILINGS, HISTORY, SECURITIES, SPANS)
+    assert shares.height == 1
+    assert _counts(shares).is_empty()
+    assert _prepare_tied_shares(shares).is_empty()
 
 
 def test_a_wrong_unit_falls_back_to_the_last_good_count():

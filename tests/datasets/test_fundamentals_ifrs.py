@@ -55,7 +55,12 @@ def test_us_gaap_expanded_revenue_concepts_and_ifrs_full_support():
     facts = pl.DataFrame(
         [
             # US GAAP with assessed tax revenue & bank interest income
-            _fact("0000000001", "us-gaap", "RevenueFromContractWithCustomerIncludingAssessedTax", 500.0),
+            _fact(
+                "0000000001",
+                "us-gaap",
+                "RevenueFromContractWithCustomerIncludingAssessedTax",
+                500.0,
+            ),
             _fact("0000000002", "us-gaap", "InterestAndDividendIncomeOperating", 300.0),
             # US GAAP ProfitLoss must NOT leak into net_income (only profit_including_minority)
             _fact("0000000002", "us-gaap", "ProfitLoss", 80.0),
