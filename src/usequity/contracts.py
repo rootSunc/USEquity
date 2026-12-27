@@ -20,12 +20,11 @@ from equitylake_core.spec import DatasetSpec, Lookup
 from packaging.version import Version
 
 from usequity import REGISTRY, __version__
-from usequity.adjust import SplitAdjustment
 from usequity.datasets import fundamentals
-from usequity.identity import ISSUER_INPUTS
-from usequity.sql import macro_statements
-from usequity.steps.derivations import DERIVATIONS
-from usequity.universe import (
+from usequity.query.adjust import SplitAdjustment
+from usequity.query.identity import ISSUER_INPUTS
+from usequity.query.sql import macro_statements
+from usequity.query.universe import (
     CAP_AGE,
     CAP_COUNT,
     LIQUID,
@@ -35,7 +34,8 @@ from usequity.universe import (
     MARKET_CAP,
     TRAILING,
 )
-from usequity.universe import INPUTS as UNIVERSE_INPUTS
+from usequity.query.universe import INPUTS as UNIVERSE_INPUTS
+from usequity.steps.derivations import DERIVATIONS
 
 __all__ = [
     "FORMAT",

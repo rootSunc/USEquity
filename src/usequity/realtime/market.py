@@ -46,7 +46,7 @@ from equitylake_core.realtime import RealtimeUnavailable, Session, UnknownSymbol
 
 from usequity.calendar import EASTERN, sessions
 from usequity.datasets.shares_outstanding.usable import usable
-from usequity.universe import CAP_AGE
+from usequity.query.universe import CAP_AGE
 
 logger = logging.getLogger(__name__)
 

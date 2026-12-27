@@ -65,5 +65,7 @@ nav:
       - Daily updates: operations/runbook.md
       - Troubleshooting: operations/troubleshooting.md
       - Cross-source monitor: operations/cross-source-monitor.md
+  - Development:
+      - Project layout and checks: development.md
 extra:
   generator: false

@@ -6,8 +6,10 @@ from datetime import UTC, date, datetime
 
 import polars as pl
 
-from usequity import REGISTRY, USLake, repair, sql
+from usequity import REGISTRY, USLake
 from usequity.datasets.fundamentals.derive import derive
+from usequity.maintenance import repair
+from usequity.query import sql
 
 
 def _fact(

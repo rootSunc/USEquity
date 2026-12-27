@@ -9,7 +9,7 @@ from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent
 PROJECT = DOCS.parent
-GUIDES = PROJECT / "src/usequity/console_assets/guides.json"
+GUIDES = PROJECT / "src/usequity/console/assets/guides.json"
 
 
 def on_config(config):
@@ -125,9 +125,6 @@ def on_files(files, config):
 
     pages = reference(config.extra["doc_version"])
     pages["operations/troubleshooting.md"] = troubleshooting()
-    pages["operations/cross-source-monitor.md"] = (DOCS / "cross-source-monitor.md").read_text(
-        encoding="utf-8"
-    )
     pages["assets/site.css"] = (DOCS / "assets/site.css").read_text(encoding="utf-8")
     for path, content in pages.items():
         files.append(File.generated(config, path, content=content))

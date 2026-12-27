@@ -21,9 +21,9 @@ from usequity.datasets.valuation_metrics.derive import (
     _prepare_unlisted_shares,
 )
 from usequity.health import Report
+from usequity.query.universe import _counts
 from usequity.steps import cover
 from usequity.steps.shares import rederive
-from usequity.universe import _counts
 
 NUM = ["adsh", "tag", "version", "ddate", "qtrs", "uom", "dimh", "iprx", "value", "coreg"]
 TXT = ["adsh", "tag", "version", "ddate", "qtrs", "dimh", "coreg", "value"]

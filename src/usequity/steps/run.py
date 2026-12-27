@@ -16,7 +16,7 @@ from equitylake_core.lock import lake_lock
 from equitylake_core.raw import RawArchive
 from equitylake_core.source import Fetcher, FetchError, gather
 
-from usequity import access, config, retention
+from usequity import access, config
 from usequity.datasets import (
     corporate_actions,
 )
@@ -25,6 +25,7 @@ from usequity.datasets.daily_bars import coverage as bar_coverage
 from usequity.datasets.daily_bars.spec import GUESSED
 from usequity.datasets.official_closes.prices import factors as derive_factors
 from usequity.health import Report, due, final_session, lost_periods, refreshed_label
+from usequity.maintenance import retention
 from usequity.market import roles as market_roles
 from usequity.market import vendors
 from usequity.plugins import WatchlistBars, split_answer, watchlist_vendor

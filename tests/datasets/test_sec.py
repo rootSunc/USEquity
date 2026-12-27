@@ -14,10 +14,12 @@ from equitylake_core.raw import RawArchive
 from equitylake_core.read import latest
 from equitylake_core.source import Fetcher, Policy, Response
 
-from usequity import REGISTRY, USLake, sec_snapshot, sql
+from usequity import REGISTRY, USLake
 from usequity.datasets import fundamentals
 from usequity.datasets.filings import sec as filings_sec
 from usequity.datasets.financial_facts import sec as facts_sec
+from usequity.maintenance import sec_snapshot
+from usequity.query import sql
 from usequity.sources import sec
 from usequity.steps import sec as sec_step
 from usequity.steps.run import update
@@ -880,7 +882,7 @@ def test_ingestion_stores_the_same_quarter_before_a_same_day_amendment(lake, rou
 
 
 def test_receipts_follow_acceptance_order_and_replay_the_original_vintages(lake, tmp_path):
-    from usequity.research import freeze, replay
+    from usequity.query.research import freeze, replay
 
     day = date(2025, 5, 2)
     early = datetime(2025, 5, 2, 20, tzinfo=UTC)
@@ -955,7 +957,8 @@ def test_migration_guide_runs_on_an_isolated_lake(lake, tmp_path, monkeypatch):
     import shlex
     from pathlib import Path
 
-    from usequity import access, cli, research
+    from usequity import access, cli
+    from usequity.query import research
 
     guide = Path(__file__).resolve().parents[2] / "contracts/migrations"
     commands = {

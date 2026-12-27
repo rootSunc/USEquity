@@ -28,8 +28,8 @@ from usequity import open_lake
 from usequity.mcp.protocol import ToolError
 from usequity.mcp.realtime import tools as realtime_tools
 from usequity.mcp.realtime import with_now
-from usequity.sql import views
-from usequity.universe import NAMES as UNIVERSES
+from usequity.query.sql import views
+from usequity.query.universe import NAMES as UNIVERSES
 
 DEFAULT_LIMIT = 200
 MAX_LIMIT = 2000
@@ -141,7 +141,7 @@ def make(root: Path) -> dict[str, Callable[..., Any]]:
     lake = open_lake(root)
 
     def describe_lake(include_empty: bool = False) -> dict:
-        from usequity import verify
+        from usequity.diagnostics import verify
 
         datasets = []
         with views(lake) as found:

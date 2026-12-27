@@ -44,18 +44,19 @@ data/
 !/contracts/migrations/*/valuation_metrics.md
 !/contracts/migrations/*/receipts.md
 !/contracts/migrations/*/returns.md
-!/docs/cross-source-monitor.md
 !/docs/methodology.md
 !/docs/en/index.md
+!/docs/en/development.md
 !/docs/en/getting-started/configuration.md
 !/docs/en/getting-started/quickstart.md
+!/docs/en/operations/cross-source-monitor.md
 !/docs/en/operations/runbook.md
 !/docs/en/query/guide.md
 !/docs/en/query/integrations.md
 !/docs/fields.txt
 !/docs/requirements.txt
+!/tests/arch/derivations.txt
 !/tests/arch/public_surface.txt
-!/tests/derivations.txt
 !/tests/fixtures/finra/CNMSshvol*.txt
 !/tests/fixtures/sec/cnsfails.txt
 

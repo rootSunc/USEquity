@@ -78,7 +78,7 @@ def check_search(site: Path) -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     version = project["project"]["version"]
     contract = json.loads((ROOT / f"contracts/v{version}.json").read_bytes())
-    guides = json.loads((ROOT / "src/usequity/console_assets/guides.json").read_bytes())
+    guides = json.loads((ROOT / "src/usequity/console/assets/guides.json").read_bytes())
     expected = {f"datasets/schema/#{name}" for name in contract["datasets"]}
     expected.update(f"operations/troubleshooting/#{topic}" for topic in guides)
     index = json.loads((site / "search/search_index.json").read_bytes())

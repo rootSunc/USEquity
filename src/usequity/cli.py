@@ -23,27 +23,20 @@ from usequity import (
     __version__,
     access,
     config,
-    daily_network,
-    doctor,
     health,
     jobs,
     lake_root,
     open_lake,
-    probes,
-    readiness,
-    repair,
-    research,
-    retention,
     schedule,
-    sec_snapshot,
-    sql,
-    upgrade,
-    verify,
     versions,
 )
 from usequity.datasets.daily_bars import coverage as bar_coverage
+from usequity.diagnostics import doctor, probes, readiness, verify
+from usequity.maintenance import repair, retention, sec_snapshot, upgrade
 from usequity.market import BUILT_IN_VENDORS, vendors
+from usequity.query import research, sql
 from usequity.roles import primary
+from usequity.schedule import daily_network
 from usequity.services import lost
 from usequity.steps import derivations
 from usequity.steps.run import (

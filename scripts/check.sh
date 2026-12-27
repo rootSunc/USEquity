@@ -12,8 +12,8 @@ esac
 cd "$(dirname "$0")/.."
 
 uv sync --locked --offline
-uv run --no-sync ruff check src tests plugins docs/site.py scripts/check_docs.py scripts/check_release.py
-uv run --no-sync ruff format --check src tests plugins docs/site.py scripts/check_docs.py scripts/check_release.py
+uv run --no-sync ruff check src tests plugins docs/site.py scripts
+uv run --no-sync ruff format --check src tests plugins docs/site.py scripts
 
 if ! uv run --no-sync python - <<'PY'
 import duckdb

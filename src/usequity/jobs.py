@@ -57,7 +57,7 @@ from equitylake_core.app.jobs import (
 from equitylake_core.lock import LockLevel, LockUnavailable, file_lock, lake_lock_path
 
 from usequity import health, versions
-from usequity.sync_window import lock_dir
+from usequity.schedule.sync_window import lock_dir
 
 __all__ = [
     "DIRECT_ENV",
@@ -296,8 +296,9 @@ def detach(root: Path, argv: Sequence[str], *, priority: int) -> int:
 
 
 def _worker(root: Path, job_id: str) -> int:
-    from usequity import cli, daily_network
+    from usequity import cli
     from usequity.calendar import EASTERN
+    from usequity.schedule import daily_network
 
     table = jobs(root)
     job = table.get(job_id)

@@ -438,8 +438,8 @@ def test_scheduled_history_retries_never_mask_current_errors(lake, monkeypatch):
     roles = [r for r in roles_for(fetcher) if r.dataset == "insider_transactions"]
     monkeypatch.setattr(cli, "fetcher_for", lambda lake: fetcher)
     monkeypatch.setattr(cli.access, "assignments", lambda root: roles)
-    monkeypatch.setattr("usequity.daily_network._asleep", lambda: False)
-    monkeypatch.setattr("usequity.daily_network._unresolved", lambda hosts: set())
+    monkeypatch.setattr("usequity.schedule.daily_network._asleep", lambda: False)
+    monkeypatch.setattr("usequity.schedule.daily_network._unresolved", lambda hosts: set())
     real_claim = schedule.claim
     real_update = cli.update
     moment = datetime(2026, 12, 19, 11, 30, tzinfo=UTC)

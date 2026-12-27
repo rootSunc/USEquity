@@ -34,7 +34,7 @@ OpenBB provider. All three packages use version 1.0.0.
 - Open **Operations** in `useq serve` to review syncs, retries, repairs,
   coverage and the latest check. The troubleshooting guides work offline.
 - Run `useq sec verify` before importing an SEC export. Use the optional
-  [cross-source monitor](docs/cross-source-monitor.md) to compare prices
+  [cross-source monitor](docs/en/operations/cross-source-monitor.md) to compare prices
   and trades across vendors.
 - See the [methodology](docs/methodology.md) for coverage limits and the
   [data contract](contracts/v1.0.0.json) for columns, keys and read rules.

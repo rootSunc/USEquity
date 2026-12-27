@@ -22,43 +22,38 @@ RANKS: dict[str, int] = {
     "usequity.datasets": 20,
     # What a plugin declares, and finding the installed ones.
     "usequity.plugins": 25,
-    # The four market interfaces.
-    "usequity.identity": 30,
+    # Session calendar and pure query rules (identity, adjustment and universes).
     "usequity.calendar": 30,
-    "usequity.adjust": 30,
-    "usequity.universe": 30,
+    "usequity.query": 30,
     # The market assembled for the core: registry, roles, vendors.
     "usequity.market": 35,
     "usequity.access": 35,
     # When to fetch, which range, how to write; and what reports on it.
     "usequity.steps": 40,
-    "usequity.repair": 40,
     "usequity.health": 40,
-    "usequity.retention": 40,
-    "usequity.upgrade": 40,
-    "usequity.shared_names": 40,
-    "usequity.daily_network": 40,
+    "usequity.maintenance": 40,
+    "usequity.repair": 40,
     "usequity.schedule": 40,
-    # SQL views of a lake's datasets, and `useq check`'s checks over them.
-    "usequity.sql": 40,
-    # Kept answers of the last sessions, parsed again and compared with the published rows.
-    "usequity.probes": 40,
-    "usequity.readiness": 42,
-    "usequity.sync_window": 42,
-    "usequity.replay": 42,
-    "usequity.quality": 42,
-    "usequity.verify": 45,
-    "usequity.sec_snapshot": 45,
+    "usequity.query.sql": 40,
+    "usequity.diagnostics": 40,
+    # Readiness, archive replay and checks over a stored snapshot.
+    "usequity.diagnostics.readiness": 42,
+    "usequity.schedule.sync_window": 42,
+    "usequity.diagnostics.replay": 42,
+    "usequity.diagnostics.quality": 42,
+    "usequity.diagnostics.verify": 45,
+    "usequity.maintenance.sec_snapshot": 45,
     # What the interfaces decide and do, one implementation each.
     "usequity.services": 47,
     # Entry points.
-    "usequity.ondemand": 50,
+    "usequity.query.lake": 50,
+    "usequity.query.ondemand": 50,
     "usequity": 50,
     "usequity.cli": 50,
     # What a read was made from: snapshot, input revisions, rule versions, code.
-    "usequity.receipt": 50,
+    "usequity.query.receipt": 50,
     # A research snapshot: datasets frozen with the receipts that cite them.
-    "usequity.research": 50,
+    "usequity.query.research": 50,
     # A small invented lake the examples can run on.
     "usequity.sample": 50,
     # Dataset contracts generated from each spec.py, with a schema version.
@@ -67,7 +62,6 @@ RANKS: dict[str, int] = {
     "usequity.jobs": 50,
     # `useq serve`: the core's read-only console with this market's groups and reports.
     "usequity.console": 50,
-    "usequity.operations": 50,
     # `useq mcp`: the lake as read-only tools for an agent; the protocol has no market in it.
     "usequity.mcp": 50,
     # Independent post-update reader and its optional timer.
@@ -75,7 +69,7 @@ RANKS: dict[str, int] = {
     # Current prices from the vendors, asked now and never stored; the lake only enriches.
     "usequity.realtime": 50,
     # Checks an install and its lake for `useq doctor`.
-    "usequity.doctor": 50,
+    "usequity.diagnostics.doctor": 50,
 }
 
 

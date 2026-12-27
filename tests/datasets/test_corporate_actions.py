@@ -11,7 +11,6 @@ from equitylake_core import adjust
 from equitylake_core.extensions import ExtensionUnavailableError
 
 from usequity import REGISTRY, USLake
-from usequity.adjust import SplitAdjustment
 from usequity.datasets.adj_factors import derive
 from usequity.datasets.corporate_actions import tickers_on
 from usequity.datasets.corporate_actions.alpaca import parse_actions
@@ -19,7 +18,8 @@ from usequity.datasets.corporate_actions.massive import parse_dividends, parse_s
 from usequity.datasets.corporate_actions.source import SCHEMA, merge, number, reconcile
 from usequity.datasets.daily_bars.spec import SPEC as BARS
 from usequity.datasets.returns.derive import chain
-from usequity.identity import attach
+from usequity.query.adjust import SplitAdjustment
+from usequity.query.identity import attach
 
 HISTORY = pl.DataFrame(
     {
@@ -692,7 +692,7 @@ def test_archive_replay_keeps_full_pages_drops_withdrawals_and_is_idempotent(lak
 
     from equitylake_core.raw import RawArchive
 
-    from usequity.repair import reverse_split_history
+    from usequity.maintenance.repair import reverse_split_history
 
     day = date(2019, 2, 6)
     archive = RawArchive(lake.root)

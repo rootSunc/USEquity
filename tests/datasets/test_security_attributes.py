@@ -6,8 +6,8 @@ from equitylake_core.write import WriteRejected
 
 from usequity.datasets.securities import FLOOR, Rename, Ticker, build, listing_start
 from usequity.datasets.securities.attributes import OLD, from_history, migrate, owes_attributes
+from usequity.maintenance.upgrade import migrations
 from usequity.market import REGISTRY
-from usequity.upgrade import migrations
 
 SINCE = date(2016, 1, 4)
 

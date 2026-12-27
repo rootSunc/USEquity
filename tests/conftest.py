@@ -77,7 +77,7 @@ def no_network(monkeypatch):
 def commands_run_directly(monkeypatch):
     """Commands run in the test's process, outside the lake's job queue.
 
-    The queue's own tests (`tests/test_jobs.py`) take this away.
+    The queue's own tests (`tests/schedule/test_jobs.py`) take this away.
     """
     from usequity.jobs import DIRECT_ENV, JOB_ENV
 

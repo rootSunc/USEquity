@@ -656,7 +656,7 @@ def test_prices_within_a_tick_agree():
 
 
 def test_repair_replays_flags_from_the_archive_and_drops_test_issues(lake):
-    from usequity import repair
+    from usequity.maintenance import repair
 
     market = Market()
     market.grouped[FRIDAY] = {"AAA": 11.0, "BBB": 11.00001}
@@ -736,7 +736,7 @@ def test_a_session_marked_lost_is_not_asked_for_until_withdrawn(lake):
 
 
 def test_the_replay_check_finds_a_published_bar_no_kept_answer_holds(lake):
-    from usequity.replay import replay
+    from usequity.diagnostics.replay import replay
 
     market = Market()
     market.grouped[FRIDAY] = {"AAA": 11.0, "BBB": 11.25}
@@ -809,11 +809,11 @@ def test_alpaca_replacement_preserves_every_previous_key(lake, end):
 
 def test_repricing_recovers_after_interruption_and_matches_clean_run(tmp_path, monkeypatch, capsys):
     from usequity import cli
+    from usequity.diagnostics.verify import verify
     from usequity.health import Report
     from usequity.sample import build
     from usequity.steps import derivations
     from usequity.steps.run import finish_prices
-    from usequity.verify import verify
 
     def prepare(root):
         lake = build(root)
@@ -1059,8 +1059,8 @@ def test_grouped_date_is_the_new_york_session_even_at_utc_midnight():
 
 
 def test_repair_preserves_unverified_session_and_compares_last_sale(lake):
-    from usequity import repair
     from usequity.datasets.daily_bars.coverage import pending
+    from usequity.maintenance import repair
 
     rows = pl.DataFrame(
         [

@@ -5,8 +5,8 @@ import polars as pl
 from usequity.datasets.securities import ids
 from usequity.datasets.securities.rekey import migrate, owes_ids
 from usequity.datasets.securities.source import ATTRIBUTES_SCHEMA, SECURITIES_SCHEMA
+from usequity.maintenance.upgrade import migrations
 from usequity.market import REGISTRY
-from usequity.upgrade import migrations
 
 TODAY = date(2026, 12, 9)
 
