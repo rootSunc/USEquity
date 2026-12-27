@@ -80,7 +80,7 @@ De retour dans le terminal, lancez `uv run useq --root sample-lake serve --open`
 USEquity intègre un serveur MCP en lecture seule (`useq mcp`) doté de garde-fous financiers : avertissement sur les cours non ajustés, paramètre `as_of` obligatoire pour les fondamentaux SEC, pagination transparente et SQL DuckDB limité à `SELECT`.
 
 <p align="center">
-<img src="docs/assets/mcp-demo.svg" width="900" alt="Agent IA interrogeant USEquity via des outils MCP en lecture seule.">
+<img src="docs/assets/mcp-guardrails.svg" width="900" alt="Agent IA interrogeant USEquity via les garde-fous MCP en lecture seule.">
 </p>
 
 ```json

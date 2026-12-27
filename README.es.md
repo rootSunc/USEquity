@@ -80,7 +80,7 @@ Vuelve a la terminal, ejecuta `uv run useq --root sample-lake serve --open` y ab
 USEquity incluye un servidor MCP de solo lectura (`useq mcp`) con salvaguardas financieras integradas: avisos de precios sin ajustar, corte obligatorio `as_of` para fundamentales de la SEC, paginación transparente y DuckDB SQL bloqueado a `SELECT`.
 
 <p align="center">
-<img src="docs/assets/mcp-demo.svg" width="900" alt="Agente de IA consultando USEquity mediante herramientas MCP de solo lectura.">
+<img src="docs/assets/mcp-guardrails.svg" width="900" alt="Agente de IA consultando USEquity mediante salvaguardas MCP de solo lectura.">
 </p>
 
 ```json

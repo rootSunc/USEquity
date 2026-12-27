@@ -68,19 +68,16 @@ You can also run the interactive walkthrough directly in [Google Colab](https://
 
 </details>
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/rootSunc/USEquity/main/docs/assets/useq-demo.gif" width="900" alt="Animated terminal demo running uvx --from usequity useq demo and querying delisting returns with DuckDB SQL.">
+</p>
+
 The demo builds `sample-lake/` and runs a daily equal-weight portfolio over January 2024. Valuing each stock at its last close gives **+11.59%**; accounting for delisting payouts turns the exact same portfolio into **−2.41%** (**−14.00 pp** of delisting bias removed).
 
 <p align="center">
 <picture>
   <source srcset="docs/assets/delisting-returns.svg" type="image/svg+xml">
   <img src="https://raw.githubusercontent.com/rootSunc/USEquity/main/docs/assets/delisting-returns.svg" width="900" alt="The simulated portfolio starts January 2024 at $10,000. It ends at $11,159 using last closes or $9,759 with the January 12 cash merger payout.">
-</picture>
-</p>
-
-<p align="center">
-<picture>
-  <source srcset="docs/assets/cli-demo.svg" type="image/svg+xml">
-  <img src="https://raw.githubusercontent.com/rootSunc/USEquity/main/docs/assets/cli-demo.svg" width="900" alt="One-command useq demo terminal output alongside the local read-only Web Console.">
 </picture>
 </p>
 
@@ -126,8 +123,8 @@ USEquity ships a built-in, read-only **Model Context Protocol (MCP)** server (`u
 
 <p align="center">
 <picture>
-  <source srcset="docs/assets/mcp-demo.svg" type="image/svg+xml">
-  <img src="https://raw.githubusercontent.com/rootSunc/USEquity/main/docs/assets/mcp-demo.svg" width="900" alt="AI Agent querying USEquity over read-only MCP tools with mandatory as_of cutoffs, unadjusted-price guardrails, and honest pagination.">
+  <source srcset="docs/assets/mcp-guardrails.svg" type="image/svg+xml">
+  <img src="https://raw.githubusercontent.com/rootSunc/USEquity/main/docs/assets/mcp-guardrails.svg" width="900" alt="AI Agent querying USEquity over read-only MCP tools guarded by price-adjustment rules, mandatory as_of cutoffs, and sandboxed SELECT-only DuckDB SQL.">
 </picture>
 </p>
 

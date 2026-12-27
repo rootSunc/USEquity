@@ -80,7 +80,7 @@ uv run useq --root sample-lake query "
 USEquity には、金融データ特有のハルシネーションを防ぐ読み取り専用 MCP サーバー（`useq mcp`）が組み込まれています（未調整株価の警告、財務データの `as_of` 必須化、件数と打ち切りの正確な返却、読み取り専用 DuckDB SQL）。
 
 <p align="center">
-<img src="docs/assets/mcp-demo.svg" width="900" alt="AI エージェントが読み取り専用 MCP ツールで USEquity を検索する構成図。">
+<img src="docs/assets/mcp-guardrails.svg" width="900" alt="AI エージェントが読み取り専用 MCP ガードレール経由で USEquity を検索する構成図。">
 </p>
 
 ```json

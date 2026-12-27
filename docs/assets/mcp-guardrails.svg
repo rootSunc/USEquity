@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 288" width="1000" height="288"
+     role="img" aria-labelledby="title description">
+  <title id="title">How useq mcp guards AI agent queries</title>
+  <desc id="description">An AI agent queries a local USEquity lake through read-only MCP tools.
+    Three guardrails enforce split or total-return price adjustments, mandatory as_of cutoffs on
+    SEC filings, and sandboxed SELECT-only DuckDB SQL with honest truncation counts.</desc>
+  <defs>
+    <radialGradient id="bg" r=".68">
+      <stop stop-color="#153d48"/>
+      <stop offset=".55" stop-color="#102538"/>
+      <stop offset="1" stop-color="#0c192a"/>
+    </radialGradient>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse" x="10" y="10">
+      <circle cx="10" cy="10" r="1" fill="#709bbd" opacity=".18"/>
+    </pattern>
+    <g id="arrow" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-8-6L0 0-8 6"/>
+    </g>
+    <style>
+      svg {
+        --ink: #eff7ff; --muted: #9eb9d0; --rule: #2c4a64;
+        --panel: #0e2236; --row: #132c44;
+        --sky: #7dd9ff; --mint: #7bf0cc; --amber: #ffd17a;
+        --flow: #68a5c8;
+      }
+      @media (prefers-color-scheme: light) {
+        svg {
+          --ink: #193550; --muted: #4b657e; --rule: #ccd9e5;
+          --panel: #ffffff; --row: #f2f7fb;
+          --sky: #0969b6; --mint: #067a65; --amber: #9b6000;
+          --flow: #226bb4;
+        }
+        #bg stop:first-child { stop-color: #e0f6f1 }
+        #bg stop:nth-child(2) { stop-color: #edf5fc }
+        #bg stop:last-child { stop-color: #f6f9fc }
+        .frame { stroke: var(--rule) }
+      }
+      text { font: 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+             fill: var(--ink) }
+      .node { font-size: 22px; font-weight: 650; letter-spacing: -.3px }
+      .sub { font-size: 14.5px; fill: var(--muted) }
+      .cap { font-size: 12.5px; font-weight: 680; letter-spacing: 1px; fill: var(--muted) }
+      .gate-title { font-size: 17px; font-weight: 640 }
+      .gate-desc { font-size: 14.5px; fill: var(--muted) }
+      .mono { font: 600 13.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace }
+      .stream { stroke-dasharray: 7 6 }
+      @keyframes flow { to { stroke-dashoffset: -13 } }
+      @media (prefers-reduced-motion: no-preference) {
+        .stream { animation: flow 1.1s linear infinite }
+      }
+    </style>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1000" height="288" rx="18" fill="url(#bg)"/>
+  <rect class="frame" x=".5" y=".5" width="999" height="287" rx="18" fill="url(#dots)"/>
+
+  <!-- Left: AI Agent -->
+  <g transform="translate(118, 144)" text-anchor="middle">
+    <!-- Minimalist four-point sparkle icon -->
+    <path d="M0-58 C2-40 8-34 26-32 C8-30 2-24 0-6 C-2-24 -8-30 -26-32 C-8-34 -2-40 0-58 Z"
+          fill="none" stroke="var(--sky)" stroke-width="2.4" stroke-linejoin="round"/>
+    <text class="node" y="24">AI Agent</text>
+    <text class="sub" y="48">Claude · Cursor</text>
+  </g>
+
+  <!-- Flow 1 -->
+  <g stroke="var(--flow)" color="var(--flow)" stroke-width="2" fill="none">
+    <line class="stream" x1="202" y1="144" x2="264" y2="144"/>
+    <circle cx="202" cy="144" r="3.5" fill="var(--flow)" stroke="none"/>
+    <use href="#arrow" x="266" y="144"/>
+  </g>
+
+  <!-- Center: Guardrails panel -->
+  <rect x="278" y="24" width="444" height="240" rx="14" fill="var(--panel)" stroke="var(--rule)" stroke-width="1.2"/>
+  <text class="cap" x="302" y="51">USEQ MCP · READ-ONLY GUARDRAILS</text>
+
+  <!-- Gate 1 -->
+  <rect x="298" y="66" width="404" height="54" rx="10" fill="var(--row)" stroke="var(--rule)"/>
+  <circle cx="320" cy="93" r="5" fill="var(--mint)"/>
+  <text class="gate-title" x="336" y="89">Price adjustments</text>
+  <text class="gate-desc" x="336" y="109">Flags unadjusted bars · <tspan class="mono" fill="var(--mint)">split</tspan> / <tspan class="mono" fill="var(--mint)">total_return</tspan></text>
+
+  <!-- Gate 2 -->
+  <rect x="298" y="130" width="404" height="54" rx="10" fill="var(--row)" stroke="var(--rule)"/>
+  <circle cx="320" cy="157" r="5" fill="var(--sky)"/>
+  <text class="gate-title" x="336" y="153">Point-in-time SEC</text>
+  <text class="gate-desc" x="336" y="173">Requires <tspan class="mono" fill="var(--sky)">as_of</tspan> cutoff on EDGAR acceptance</text>
+
+  <!-- Gate 3 -->
+  <rect x="298" y="194" width="404" height="54" rx="10" fill="var(--row)" stroke="var(--rule)"/>
+  <circle cx="320" cy="221" r="5" fill="var(--amber)"/>
+  <text class="gate-title" x="336" y="217">Sandboxed SQL</text>
+  <text class="gate-desc" x="336" y="237"><tspan class="mono" fill="var(--amber)">SELECT</tspan> only · honest <tspan class="mono" fill="var(--amber)">total</tspan> &amp; <tspan class="mono" fill="var(--amber)">truncated</tspan></text>
+
+  <!-- Flow 2 -->
+  <g stroke="var(--flow)" color="var(--flow)" stroke-width="2" fill="none">
+    <line class="stream" x1="728" y1="144" x2="790" y2="144"/>
+    <circle cx="728" cy="144" r="3.5" fill="var(--flow)" stroke="none"/>
+    <use href="#arrow" x="792" y="144"/>
+  </g>
+
+  <!-- Right: Local DuckLake -->
+  <g transform="translate(886, 144)" text-anchor="middle">
+    <!-- Clean stacked lake layers icon -->
+    <g fill="none" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M-30-38 L0-52 L30-38 L0-24 Z" stroke="var(--mint)"/>
+      <path d="M-30-26 L0-12 L30-26" stroke="var(--sky)"/>
+      <path d="M-30-14 L0 0 L30-14" stroke="var(--flow)"/>
+    </g>
+    <text class="node" y="28">DuckLake</text>
+    <text class="sub" y="52">Parquet · data/</text>
+  </g>
+</svg>

@@ -65,14 +65,14 @@ useq demo --open   # 输出回测对比，并直接在浏览器打开本地 Web 
 
 </details>
 
+<p align="center">
+<img src="docs/assets/useq-demo.gif" width="900" alt="一行命令运行 uvx --from usequity useq demo 与 DuckDB SQL 查询的终端动图演示。">
+</p>
+
 演示会在当前目录生成 `sample-lake/` 并运行 2024 年 1 月的每日等权再平衡组合：按最后收盘价计算收益为 **+11.59%**，计入退市兑付后同一组合变为 **−2.41%**（剔除 **−14.00 个百分点**的退市偏差）。
 
 <p align="center">
 <img src="docs/assets/delisting-returns.svg#zh-CN" width="900" alt="2024 年 1 月模拟组合从 10,000 美元起步。按最后收盘价计算，月末为 11,159 美元。计入 1 月 12 日的现金收购款后，月末为 9,759 美元。">
-</p>
-
-<p align="center">
-<img src="docs/assets/cli-demo.svg" width="900" alt="一行命令运行 useq demo 的终端输出与本地只读 Web 控制台预览。">
 </p>
 
 **2. 用 Python 与 DuckDB SQL 查明差额来源**
@@ -116,7 +116,7 @@ USEquity 内置只读 **Model Context Protocol (MCP)** 服务（`useq mcp`），
 - **只读沙箱 DuckDB SQL** — `run_sql` 通过 DuckDB 解析器强制单条 `SELECT`，关闭外部访问并锁定只读 `data/` 目录。
 
 <p align="center">
-<img src="docs/assets/mcp-demo.svg" width="900" alt="AI Agent 通过只读 MCP 工具查询 USEquity 数据湖，内置 as_of 截断、复权契约与诚实分页护栏。">
+<img src="docs/assets/mcp-guardrails.svg" width="900" alt="AI Agent 通过只读 MCP 护栏（复权提醒、强制 as_of 截断与只读沙箱 DuckDB SQL）查询本地 DuckLake。">
 </p>
 
 可直接复制到 **Claude Desktop**、**Cursor**、**Claude Code** 等 MCP 客户端：
