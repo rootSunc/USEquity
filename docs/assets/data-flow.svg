@@ -36,6 +36,23 @@
       text { font: 560 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
              letter-spacing: -.3px; fill: #eff7ff }
       .icon { stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; fill: none }
+      .lake { fill: #a7f6de }
+      .stream { stroke-dasharray: 7 6 }
+      @keyframes sync { to { stroke-dashoffset: -13 } }
+      @media (prefers-reduced-motion: no-preference) {
+        .stream { animation: sync 1s linear 4 }
+      }
+      @media (prefers-color-scheme: light) {
+        #background stop:first-child { stop-color: #e0f6f1 }
+        #background stop:nth-child(2) { stop-color: #edf5fc }
+        #background stop:last-child { stop-color: #f6f9fc }
+        .frame { stroke: #ccd9e5 }
+        text { fill: #193550 }
+        .lake { fill: #006a59 }
+        .in { stroke: #226bb4; color: #226bb4 }
+        .out { stroke: #07816d; color: #07816d }
+        .in circle, .out circle { fill: currentColor }
+      }
       @media (max-width: 540px) {
         .icon { display: none }
         text { font-size: 32px }
@@ -45,10 +62,10 @@
     </style>
   </defs>
   <rect width="1000" height="288" rx="18" fill="url(#background)"/>
-  <rect width="1000" height="288" rx="18" fill="url(#dots)"/>
+  <rect class="frame" x=".5" y=".5" width="999" height="287" rx="18" fill="url(#dots)"/>
 
   <!-- Sources -->
-  <g class="icon" stroke="#8cceff" transform="translate(40 53)">
+  <g class="icon in" stroke="#8cceff" transform="translate(40 53)">
     <path d="M4 13V4M4 28V23M15 5V0M15 20V14M26 16V9M26 30V25"/>
     <path d="M1 13H7V23H1ZM12 5H18V14H12ZM23 16H29V25H23Z"/>
     <path d="M4 72H19L27 80V102H4ZM18 72V81H27M10 88H21M10 94H18"/>
@@ -60,8 +77,8 @@
     <text x="88" y="220">FINRA · FRED</text>
   </g>
 
-  <g stroke="#649aba" stroke-width="2" fill="none" color="#9bdafe">
-    <path d="M298 68H307C341 68 321 140 357 140H377M298 140H357
+  <g class="in" stroke="#649aba" stroke-width="2" fill="none" color="#9bdafe">
+    <path class="stream" d="M298 68H307C341 68 321 140 357 140H377M298 140H357
              M298 212H307C341 212 321 140 357 140"/>
     <g fill="#9bdafe" stroke="none">
       <circle cx="298" cy="68" r="4"/><circle cx="298" cy="140" r="4"/><circle cx="298" cy="212" r="4"/>
@@ -92,18 +109,18 @@
       <rect x="16" y="-29" width="8" height="13" rx="1"/>
     </g>
   </g>
-  <text x="500" y="256" text-anchor="middle" style="fill:#a7f6de">DuckLake · Parquet</text>
+  <text class="lake" x="500" y="256" text-anchor="middle">DuckLake · Parquet</text>
 
   <!-- Query interfaces -->
-  <g stroke="#5aaea7" stroke-width="2" fill="none" color="#8ce5cd">
-    <path d="M623 140H640C676 140 656 68 692 68H706M640 140H706
+  <g class="out" stroke="#5aaea7" stroke-width="2" fill="none" color="#8ce5cd">
+    <path class="stream" d="M623 140H640C676 140 656 68 692 68H706M640 140H706
              M640 140C676 140 656 212 692 212H706"/>
     <circle cx="623" cy="140" r="4" fill="#8ce5cd" stroke="none"/>
     <use xlink:href="#arrow" x="706" y="68"/>
     <use xlink:href="#arrow" x="706" y="140"/>
     <use xlink:href="#arrow" x="706" y="212"/>
   </g>
-  <g class="icon" stroke="#89e8cd" transform="translate(738 53)">
+  <g class="icon out" stroke="#89e8cd" transform="translate(738 53)">
     <path d="M8 7L0 15L8 23M23 7L31 15L23 23M19 2L12 28"/>
     <ellipse cx="15" cy="78" rx="13" ry="5.5"/>
     <path d="M2 78V96A13 5.5 0 0 0 28 96V78M2 87A13 5.5 0 0 0 28 87"/>

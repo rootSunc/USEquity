@@ -15,66 +15,109 @@
       <stop offset="1" stop-color="#ff8978" stop-opacity=".15"/>
     </linearGradient>
     <style>
-      text { font: 18px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums }
+      svg {
+        --ink: #eff7ff; --muted: #b9ccdc; --rule: #3a526a; --grid: #2b445b;
+        --close: #7dd9ff; --payout: #ff907e;
+      }
+      @media (prefers-color-scheme: light) {
+        svg {
+          --ink: #193550; --muted: #49627c; --rule: #ccd9e5; --grid: #dce6ef;
+          --close: #0969b6; --payout: #b23a24;
+        }
+        #bg stop:first-child { stop-color: #edf5fc }
+        #bg stop:last-child { stop-color: #f9fbfd }
+        .frame { stroke: var(--rule) }
+      }
+      text { font: 20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+             font-variant-numeric: tabular-nums; fill: var(--ink) }
+      .axis text, .period { fill: var(--muted) }
       .headline { font-size: 32px; font-weight: 650; letter-spacing: -.6px }
-      .label { font-size: 16px; font-weight: 600; letter-spacing: 1.4px }
+      .period { font-size: 24px; font-weight: 600; text-anchor: end }
       .value { font-size: 44px; font-weight: 680; letter-spacing: -1px }
-      .return { font-size: 23px; font-weight: 600 }
-      .case { font-size: 21px; font-weight: 560 }
+      .return { font-size: 26px; font-weight: 600 }
+      .close { fill: var(--close) }
+      .payout, .axis .payout { fill: var(--payout) }
+      .event { font-weight: 600 }
+      .labels text { font-weight: 600 }
+      .labels:not(.en), .labels:target ~ .en { display: none }
+      .labels:target { display: inline }
+      @media (max-width: 600px) {
+        .axis text, .event, .period { font-size: 28px }
+        .axis .minor { display: none }
+        .value { font-size: 52px }
+        .return { font-size: 33px }
+        .labels .close, .labels .payout { font-size: 23px }
+      }
     </style>
   </defs>
-  <rect width="1000" height="420" rx="18" fill="url(#bg)"/>
-  <text class="headline" x="30" y="52" fill="#fff">A $1,400 gap on a $10,000 portfolio</text>
-  <text class="label" x="966" y="48" text-anchor="end" fill="#a9c5dc">SAMPLE PORTFOLIO  /  JAN 2024</text>
-  <path d="M30 78H970 M700 101V386" stroke="#3a526a"/>
-  <path d="M100 133H660 M100 189H660 M100 301H660 M100 357H660" stroke="#2b445b"/>
+  <rect class="frame" x=".5" y=".5" width="999" height="419" rx="18" fill="url(#bg)"/>
+  <text class="period" x="966" y="51">2024-01</text>
+  <path d="M30 78H970 M700 101V386 M732 238H965" stroke="var(--rule)"/>
+  <path d="M100 133H660 M100 189H660 M100 301H660 M100 357H660" stroke="var(--grid)"/>
   <path d="M100 245H660" stroke="#7f9bb0" stroke-dasharray="3 5"/>
-  <g fill="#b9ccdc" text-anchor="end">
-    <text x="85" y="139">$11,000</text>
-    <text x="85" y="251" fill="white">$10,000</text>
-    <text x="85" y="363">$9,000</text>
+  <g class="axis" text-anchor="end">
+    <text class="minor" x="88" y="139">$11,000</text>
+    <text class="minor" x="88" y="251">$10,000</text>
+    <text class="minor" x="88" y="363">$9,000</text>
   </g>
-  <g text-anchor="middle" fill="#b9ccdc">
-    <text x="100" y="391">Jan 2</text>
-    <text x="324" y="391" fill="#ffb5a9">Jan 12</text>
-    <text x="520" y="391">Jan 24</text>
-    <text x="660" y="391">Jan 31</text>
+  <g class="axis" text-anchor="middle">
+    <text x="100" y="396">01-02</text>
+    <text class="payout" x="324" y="396">01-12</text>
+    <text class="minor" x="520" y="396">01-24</text>
+    <text x="660" y="396">01-31</text>
   </g>
   <!-- examples/delisting_returns.py through each session, starting at $10,000.
        Each session advances 28 units. Each percentage point rises 11.2. -->
   <path d="M296 195.07L324 187.76 660 115.15V271.96L324 335.46Z" fill="url(#gap)"/>
-  <path d="M324 187.76V357" stroke="#ff9a89" stroke-dasharray="3 5"/>
+  <path d="M324 187.76V357" stroke="var(--payout)" stroke-dasharray="3 5"/>
   <g fill="none" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
-    <polyline stroke="#e1edfa"
+    <polyline stroke="var(--ink)"
       points="100,245 128,238 156,230.96 184,223.87 212,216.74 240,209.56 268,202.34 296,195.07"/>
-    <polyline stroke="#7dd9ff" stroke-dasharray="8 8"
+    <polyline stroke="var(--close)" stroke-dasharray="8 8"
       points="296,195.07 324,187.76 352,181.87 380,175.96 408,170.01 436,164.04 464,158.03
               492,151.99 520,145.93 548,139.83 576,133.72 604,127.56 632,121.37 660,115.15"/>
-    <polyline stroke="#ff907e"
+    <polyline stroke="var(--payout)"
       points="296,195.07 324,335.46 352,330.31 380,325.14 408,319.94 436,314.72 464,309.46
               492,304.19 520,298.88 548,293.55 576,288.2 604,282.81 632,277.4 660,271.96"/>
   </g>
-  <g fill="#ff907e">
+  <g class="payout">
     <circle cx="324" cy="335.46" r="13" opacity=".22"/>
     <circle cx="324" cy="335.46" r="6"/>
     <circle cx="660" cy="271.96" r="6"/>
-    <path d="M234 299H265L314 330" fill="none" stroke="#ff907e" stroke-width="1.5"/>
+    <path d="M237 281H260L314 327" fill="none" stroke="var(--payout)" stroke-width="1.5"/>
   </g>
-  <circle cx="660" cy="115.15" r="6" fill="#7dd9ff"/>
-  <circle cx="100" cy="245" r="5" fill="#e1edfa"/>
-  <text x="105" y="157" fill="#e1edfa">Four stocks</text>
-  <text x="105" y="180" fill="#e1edfa">Equal weights</text>
-  <text x="100" y="288" fill="#ffb5a9" font-weight="600">DEAD exits</text>
-  <text x="100" y="317" fill="white">Half the last close</text>
-  <g fill="#7dd9ff">
-    <text class="case" x="732" y="125">Last close only</text>
-    <text class="value" x="730" y="178" fill="white">$11,159</text>
-    <text class="return" x="732" y="213">+11.59%</text>
+  <circle cx="660" cy="115.15" r="6" class="close"/>
+  <circle cx="100" cy="245" r="5" fill="var(--ink)"/>
+  <text class="event payout" text-anchor="end" x="222" y="288">DEAD · −50%</text>
+  <text class="value" x="730" y="178">$11,159</text>
+  <text class="return close" x="732" y="216">+11.59%</text>
+  <text class="value" x="730" y="331">$9,759</text>
+  <text class="return payout" x="732" y="369">−2.41%</text>
+
+  <!-- Each README selects its labels by URL fragment. All share the same series. -->
+  <g class="labels" id="zh-CN" lang="zh-CN">
+    <text class="headline" x="30" y="52">模拟组合投入 10,000 美元，结果相差 1,400 美元</text>
+    <text class="close" x="732" y="125">按最后收盘价</text>
+    <text class="payout" x="732" y="278">计入退市兑付</text>
   </g>
-  <path d="M732 238H965" stroke="#3a526a"/>
-  <g fill="#ff907e">
-    <text class="case" x="732" y="278">With delisting returns</text>
-    <text class="value" x="730" y="331" fill="white">$9,759</text>
-    <text class="return" x="732" y="366">−2.41%</text>
+  <g class="labels" id="ja" lang="ja">
+    <text class="headline" x="30" y="52">元手 10,000 ドルの試算で 1,400 ドルの差</text>
+    <text class="close" x="732" y="125">最終終値で評価</text>
+    <text class="payout" x="732" y="278">上場廃止時の対価込み</text>
+  </g>
+  <g class="labels" id="es" lang="es">
+    <text class="headline" x="30" y="52">Simulación de 10 000 $ · Diferencia de 1400 $</text>
+    <text class="close" x="732" y="125">Al último cierre</text>
+    <text class="payout" x="732" y="278">Con pagos de salida</text>
+  </g>
+  <g class="labels" id="fr" lang="fr">
+    <text class="headline" x="30" y="52">Simulation sur 10 000 $ · Un écart de 1 400 $</text>
+    <text class="close" x="732" y="125">Au dernier cours</text>
+    <text class="payout" x="732" y="278">Avec indemnités</text>
+  </g>
+  <g class="labels en" lang="en">
+    <text class="headline" x="30" y="52">A $1,400 gap on a simulated $10,000 portfolio</text>
+    <text class="close" x="732" y="125">Last close only</text>
+    <text class="payout" x="732" y="278">With delisting returns</text>
   </g>
 </svg>

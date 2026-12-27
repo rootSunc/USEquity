@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="390" viewBox="0 0 1000 390"
+     role="img" aria-labelledby="title description">
+  <title id="title">One-command USEquity demo and local Web Console</title>
+  <desc id="description">Running uvx --from usequity useq demo creates a local sample lake,
+    prints the +11.59% versus -2.41% delisting-bias comparison, and pairs with the local
+    read-only Web Console.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1">
+      <stop stop-color="#132c43"/>
+      <stop offset="1" stop-color="#0b1829"/>
+    </linearGradient>
+    <style>
+      svg {
+        --ink: #eff7ff; --muted: #a9c1d6; --dim: #7b98b2; --rule: #2d4760;
+        --panel: #0d1f31; --card: #091624; --sky: #7dd9ff; --mint: #7bf0cc;
+        --coral: #ff907e; --amber: #ffd17a; --bar-bg: #18324a;
+      }
+      @media (prefers-color-scheme: light) {
+        svg {
+          --ink: #193550; --muted: #49627c; --dim: #667f99; --rule: #ccd9e5;
+          --panel: #ffffff; --card: #f3f7fb; --sky: #0969b6; --mint: #067a65;
+          --coral: #b23a24; --amber: #945d00; --bar-bg: #e1ecf5;
+        }
+        #bg stop:first-child { stop-color: #edf5fc }
+        #bg stop:last-child { stop-color: #f9fbfd }
+        .frame { stroke: var(--rule) }
+      }
+      text { font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+             fill: var(--ink); font-variant-numeric: tabular-nums }
+      .mono { font: 13px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace }
+      .label { font-size: 11.5px; font-weight: 650; letter-spacing: .5px; fill: var(--muted) }
+      .muted { fill: var(--muted) }
+      .dim { fill: var(--dim); font-size: 12.5px }
+      .sky { fill: var(--sky) }
+      .mint { fill: var(--mint) }
+      .coral { fill: var(--coral) }
+      .amber { fill: var(--amber) }
+      .panel { fill: var(--panel); stroke: var(--rule); stroke-width: 1 }
+      .card { fill: var(--card); stroke: var(--rule); stroke-width: 1 }
+    </style>
+  </defs>
+
+  <rect class="frame" x=".5" y=".5" width="999" height="389" rx="18" fill="url(#bg)"/>
+
+  <!-- Left: Terminal window -->
+  <rect class="panel" x="24" y="24" width="548" height="342" rx="12"/>
+  <circle cx="46" cy="46" r="5.5" fill="#ff7d6b"/>
+  <circle cx="64" cy="46" r="5.5" fill="#ffd17a"/>
+  <circle cx="82" cy="46" r="5.5" fill="#7bf0cc"/>
+  <text class="dim" x="104" y="50">Terminal · zero API keys · no git clone</text>
+  <line x1="24" y1="68" x2="572" y2="68" stroke="var(--rule)"/>
+
+  <text class="mono mint" x="42" y="96">$</text>
+  <text class="mono" x="56" y="96" font-weight="600">uvx --from usequity useq demo</text>
+
+  <text class="mono muted" x="42" y="124">USEquity sample lake (created): ./sample-lake</text>
+  <text class="mono" x="42" y="152">Equal-weight portfolio (Jan 2024, 4 securities, 21 sessions):</text>
+  <text class="mono sky" x="52" y="176">Last close only (ignoring delistings):  +11.59%  ($11,159)</text>
+  <text class="mono coral" x="52" y="198">With delisting payouts (CRSP-style):     -2.41%  ( $9,759)</text>
+  <text class="mono amber" x="52" y="220">Delisting bias removed:                 -14.00%  (-$1,400)</text>
+
+  <text class="mono" x="42" y="250">Delisting events in returns:</text>
+  <text class="mono coral" x="52" y="272">2024-01-12  DEAD   ret=+1.00%  delisting=-50.00%  cash_merger</text>
+  <text class="mono muted" x="52" y="294">2024-01-24  LATE   ret=+0.50%  delisting= +0.00%  last_close</text>
+
+  <text class="mono dim" x="42" y="324">Next: useq demo --open   # launch local Web Console</text>
+  <text class="mono dim" x="42" y="346">      useq --root sample-lake mcp  # connect AI agent</text>
+
+  <!-- Right: Web Console preview -->
+  <rect class="panel" x="588" y="24" width="388" height="342" rx="12"/>
+  <text class="label" x="608" y="49">LOCAL WEB CONSOLE · 127.0.0.1:8765</text>
+  <line x1="588" y1="68" x2="976" y2="68" stroke="var(--rule)"/>
+
+  <!-- Tabs -->
+  <text class="sky" x="608" y="92" font-weight="650">Overview</text>
+  <text class="muted" x="688" y="92">Coverage</text>
+  <text class="muted" x="770" y="92">Operations</text>
+  <text class="muted" x="862" y="92">Check</text>
+  <line x1="608" y1="100" x2="670" y2="100" stroke="var(--sky)" stroke-width="2.5"/>
+
+  <!-- Table card -->
+  <rect class="card" x="606" y="114" width="352" height="148" rx="8"/>
+  <text class="label" x="620" y="135">TABLE: RETURNS · 2024-01-12</text>
+  <line x1="606" y1="145" x2="958" y2="145" stroke="var(--rule)"/>
+  <text class="mono dim" x="620" y="165">symbol    ret     delist_ret  basis</text>
+  <text class="mono coral" x="620" y="189">DEAD    +1.00%     -50.00%    cash_merger</text>
+  <text class="mono" x="620" y="211">LATE    +0.50%       null     null</text>
+  <text class="mono" x="620" y="233">LOSE    -1.00%       null     null</text>
+  <text class="mono mint" x="620" y="253">WIN     +2.00%       null     null</text>
+
+  <!-- Coverage / health summary -->
+  <rect class="card" x="606" y="274" width="352" height="76" rx="8"/>
+  <text class="label" x="620" y="295">LAKE COVERAGE &amp; INTEGRITY</text>
+  <rect x="620" y="307" width="322" height="10" rx="5" fill="var(--bar-bg)"/>
+  <rect x="620" y="307" width="290" height="10" rx="5" fill="var(--mint)"/>
+  <text class="mono dim" x="620" y="337">DuckLake snapshot #1 · 0 failed checks · Parquet</text>
+</svg>

@@ -7,9 +7,9 @@ On Unix set permissions to `600` before editing. Environment variables take prec
 
 | Source | Use | Environment |
 | --- | --- | --- |
-| Alpaca | Daily bars, official closes, corporate actions | `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` |
-| Massive | Market coverage, checks, splits and dividends | `MASSIVE_API_KEY` |
-| SEC EDGAR | Filings, issuers, financial facts | `SEC_USER_AGENT` with name and contact address |
+| Alpaca | Daily bars, official closes, corporate actions (free tier available) | `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` |
+| Massive *(formerly Polygon.io)* | Market coverage, checks, splits and dividends (free tier available) | `MASSIVE_API_KEY` |
+| SEC EDGAR | Filings, issuers, financial facts, Form 4 & 13F | `SEC_USER_AGENT` with name and contact address |
 | OpenFIGI | Identifier lookup | Optional `OPENFIGI_API_KEY` |
 | FINRA | Off-exchange volume and short interest | No key |
 | Treasury | Yield curve | No key |

@@ -2,8 +2,21 @@
 
 ## Explore without vendor keys
 
-Use Python 3.11 or newer and [uv](https://docs.astral.sh/uv/) from the repository root.
-First installation or first lake creation may download dependencies and DuckDB extensions.
+Use Python 3.11 or newer. No repository clone or API keys are required — run the
+one-command demo with [uv](https://docs.astral.sh/uv/) or `pip`:
+
+```sh
+uvx --from usequity useq demo
+```
+
+Or install USEquity and open the local Web Console directly:
+
+```sh
+python -m pip install usequity
+useq demo --open
+```
+
+From a local checkout, you can also run the individual scripts:
 
 ```sh
 uv sync --locked
@@ -11,10 +24,11 @@ uv run python examples/momentum.py
 uv run useq --root sample-lake serve --open
 ```
 
-The example creates or reuses `sample-lake/` in the current directory. It contains invented
-January 2024 sessions with ticker departures. In **Overview**, open `daily_bars` and
-look for `WIN`. **Operations** compares this historical sample with the real clock,
-so it can report an outdated calendar. Stop the console with Ctrl+C.
+`useq demo` creates or reuses `sample-lake/` in the current directory. It contains invented
+January 2024 sessions with ticker departures (`DEAD` and `LATE`). In **Overview**, open
+`returns` or `daily_bars` and look for `DEAD` and `WIN`. **Operations** compares this
+historical sample with the real clock, so it can report an outdated calendar. Stop the
+console with Ctrl+C.
 
 [Try Python and SQL](../query/guide.md) on the same lake.
 

@@ -1,5 +1,9 @@
 # Research examples
 
+Start interactively with [quickstart.ipynb](quickstart.ipynb) (or launch it in
+[Google Colab](https://colab.research.google.com/github/rootSunc/USEquity/blob/main/examples/quickstart.ipynb)),
+or run the one-command CLI showcase (`uvx --from usequity useq demo`).
+
 Run the scripts without a lake path to create or reuse an invented January 2024 lake in
 `sample-lake/`. Use an empty working directory to try a fresh sample.
 

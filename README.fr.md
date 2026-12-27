@@ -1,64 +1,113 @@
+<div align="center">
+
 # USEquity
 
-[![CI](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml/badge.svg)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green)](LICENSE)
+**Alternative locale et open source à CRSP et Compustat sur DuckDB et DuckLake — pour Python, SQL et les agents IA (MCP).**
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Español](README.es.md) · **Français**
+[![CI](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/usequity?style=flat-square&color=0969da)](https://pypi.org/project/usequity/)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-0969da?style=flat-square)](pyproject.toml)
+[![Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-1a7f37?style=flat-square)](LICENSE)
+[![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-0a7a6a?style=flat-square)](https://rootsunc.github.io/USEquity/)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rootSunc/USEquity/blob/main/examples/quickstart.ipynb)
 
-**Une base de données locale pour tester des stratégies sur les actions américaines.** Suivez un titre malgré ses changements de symbole, intégrez les paiements à la radiation et consultez les documents acceptés par la SEC à la clôture de chaque séance.
+**[Documentation](https://rootsunc.github.io/USEquity/)** · **[Guide](docs/en/getting-started/quickstart.md)** · **[Python et SQL](docs/en/query/guide.md)** · **[Données](docs/methodology.md)** · **[Notebook](examples/quickstart.ipynb)**
 
-![USEquity enregistre les cours, les documents de la SEC et les indicateurs économiques dans des fichiers Parquet locaux gérés par DuckLake. Interrogez-les avec Python, DuckDB SQL ou la commande useq.](docs/assets/data-flow.svg)
+[English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [Español](README.es.md) | **Français**
 
-[Démarrage rapide](docs/en/getting-started/quickstart.md) · [Python et SQL](docs/en/query/guide.md) · [Données et méthodologie](docs/methodology.md) · [Exemples](examples/README.md) · [Exploitation](docs/en/operations/runbook.md)
+<img src="docs/assets/data-flow.svg" width="900" alt="USEquity enregistre les cours, les documents de la SEC et les indicateurs économiques dans des fichiers Parquet locaux gérés par DuckLake. Interrogez-les avec Python, DuckDB SQL ou la commande useq.">
 
-## Essayer l’exemple
+</div>
 
-Avec Python 3.11 ou une version ultérieure et [uv](https://docs.astral.sh/uv/), créez `sample-lake/` avec les données de quatre actions fictives. Aucune clé d’API requise.
+## Points forts
+
+- **Univers historique** — Avec `universe="listed_common"`, retrouvez les actions ordinaires cotées à chaque séance, y compris celles radiées par la suite.
+- **Changements de symbole** — En demandant les cours de `META` pour juin 2022, vous pouvez obtenir les cours de [FB et de META](docs/assets/ticker-history.svg) sous un même `security_id`.
+- **Informations disponibles à la clôture** — Pour interroger `fundamentals`, indiquez dans `as_of` l’heure de clôture avec le décalage UTC. La requête exclut les documents et rectificatifs acceptés plus tard par EDGAR.
+- **Résultats reproductibles** — Fixez la version des données avec `snapshot`. Pour une étude de longue durée, [conservez les données d’entrée](docs/en/query/guide.md#reproduce-a-result) avant l’expiration de l’instantané afin de pouvoir les vérifier ligne par ligne.
+
+## Démarrage rapide
+
+**1. Lancez la démonstration du biais de radiation en une commande**
+
+Sans cloner le dépôt et sans clé d’API. Avec Python 3.11+ et [uv](https://docs.astral.sh/uv/) (ou `pip install usequity`) :
 
 ```sh
-git clone https://github.com/rootSunc/USEquity.git
-cd USEquity
-uv sync --locked
-uv run python examples/delisting_returns.py
+uvx --from usequity useq demo
 ```
 
-Le [portefeuille](docs/assets/delisting-returns.svg) est rééquilibré chaque jour à parts égales. En janvier 2024, son rendement atteint **+11,59 %** sur la base du dernier cours de clôture de chaque titre. Il passe à **−2,41 %** une fois les paiements à la radiation pris en compte.
+*(Ou `pip install usequity && useq demo --open` pour ouvrir la console web locale, ou essayez directement dans [Google Colab](https://colab.research.google.com/github/rootSunc/USEquity/blob/main/examples/quickstart.ipynb).)*
 
-Le 12 janvier, `DEAD` clôture en hausse de 1 %, mais l’acquéreur ne verse en espèces que la moitié du cours de clôture. Lancez `uv run python` pour examiner les deux rendements dans un DataFrame Polars.
+Le portefeuille est rééquilibré chaque jour à parts égales. En janvier 2024, son rendement atteint **+11,59 %** sur la base du dernier cours de clôture de chaque titre. Il passe à **−2,41 %** une fois les paiements à la radiation pris en compte.
+
+<p align="center">
+<img src="docs/assets/delisting-returns.svg#fr" width="900" alt="Le portefeuille fictif débute janvier 2024 à 10 000 $. Sa valeur finale atteint 11 159 $ au dernier cours ou 9 759 $ en tenant compte du prix de rachat du 12 janvier.">
+</p>
+
+**2. Retrouvez l’origine de l’écart avec Python**
+
+Le 12 janvier, `DEAD` clôture en hausse d’environ 1 %, mais l’acquéreur ne verse en espèces que la moitié du cours de clôture. Lancez `uv run python` pour examiner les deux rendements et la méthode de valorisation dans un DataFrame de Polars.
 
 ```python
 from usequity import open_lake
 
 lake = open_lake("sample-lake")
-rows = lake.load(
-    "returns", symbols=["DEAD"],
-    start="2024-01-12",
-)
+rows = lake.load("returns", symbols=["DEAD"], start="2024-01-12")
 print(rows.select("ret", "delisting_return", "delisting_basis"))
 ```
 
-De retour dans le terminal, lancez `uv run useq --root sample-lake serve --open` pour consulter la [table des rendements](docs/assets/console-returns.png) dans le navigateur.
+<details>
+<summary>Comparer les deux radiations avec DuckDB SQL</summary>
 
-## Requêtes historiques
+```sh
+uv run useq --root sample-lake query "
+  SELECT symbol, trade_date, delisting_return, delisting_basis
+  FROM returns
+  WHERE delisting_return IS NOT NULL
+  ORDER BY trade_date"
+```
 
-| Paramètre ou champ | Exemple |
-| :--- | :--- |
-| `universe` | Choisissez `listed_common` pour retrouver les actions ordinaires cotées à chaque séance, y compris celles radiées depuis. |
-| `security_id` | Dans `daily_bars`, le filtre `symbols=["META"]` retrouve les cours de [FB et META](docs/assets/ticker-history.svg) sous un même identifiant. |
-| `as_of` | Dans `fundamentals`, indiquez la date et l’heure de clôture avec le décalage UTC. La requête exclut les dépôts acceptés plus tard par EDGAR. |
-| `reaction_date` | Dans l’exemple, `WIN` publie ses résultats [après la clôture du 17 janvier](docs/assets/earnings-timing.svg). Le premier cours de clôture susceptible d’en tenir compte est celui du 18 janvier. |
+Pour `DEAD`, le paiement en espèces (`cash_merger`) se traduit par un rendement de −50 % à la radiation. Pour `LATE`, le montant est estimé au dernier cours de clôture (`last_close`), soit un rendement de 0 % à la radiation.
 
-[DuckLake](https://ducklake.select/) gère les fichiers Parquet locaux. Le paramètre `snapshot` sélectionne une version des données. Pour reproduire une étude après l’expiration de l’instantané, [conservez les données d’entrée](docs/en/query/guide.md#reproduce-a-result).
+</details>
 
-## Synchroniser les données de marché
+**3. Explorez les données dans votre navigateur**
 
-[Configurez les sources](docs/en/getting-started/configuration.md) et créez une base distincte. Son emplacement par défaut est `~/usequity`.
+De retour dans le terminal, lancez `uv run useq --root sample-lake serve --open` et ouvrez la [table `returns`](docs/assets/console-returns.png) dans **Overview**. Les mêmes données permettent d’étudier [le momentum et l’évolution des cours après l’annonce des résultats](examples/README.md).
 
-- Pour les **dépôts à la SEC**, renseignez votre nom et votre adresse électronique dans `SEC_USER_AGENT`. Le premier téléchargement complet représente environ 3 Go.
-- Les **cours quotidiens de l’ensemble du marché** remontent à 2016 et nécessitent des identifiants Alpaca et Massive.
+## Agents IA et MCP
 
-> **Sous Windows, ne déplacez pas, ne renommez pas et ne copiez pas le répertoire de la base.** La copie pointe toujours vers les fichiers d’origine et son nettoyage risque de les supprimer.
+USEquity intègre un serveur MCP en lecture seule (`useq mcp`) doté de garde-fous financiers : avertissement sur les cours non ajustés, paramètre `as_of` obligatoire pour les fondamentaux SEC, pagination transparente et SQL DuckDB limité à `SELECT`.
+
+<p align="center">
+<img src="docs/assets/mcp-demo.svg" width="900" alt="Agent IA interrogeant USEquity via des outils MCP en lecture seule.">
+</p>
+
+```json
+{
+  "mcpServers": {
+    "usequity": {
+      "command": "uvx",
+      "args": ["--from", "usequity", "useq", "--root", "sample-lake", "mcp"]
+    }
+  }
+}
+```
+
+## Sources et mises à jour quotidiennes
+
+USEquity propose [33 jeux de données](docs/methodology.md). [Configurez les sources](docs/en/getting-started/configuration.md), puis créez un lac distinct pour les données de marché. Son emplacement par défaut est `~/usequity`.
+
+| Source | Données principales | Accès |
+| --- | --- | --- |
+| Alpaca et Massive *(ex-Polygon.io)* | Cours quotidiens de l’ensemble du marché depuis 2016, clôtures officielles, divisions d’actions et dividendes | Offres gratuites disponibles (clés d’API) |
+| SEC EDGAR | États financiers, transactions d’initiés (Form 4), 13F et FTD | Nom et adresse électronique (sans clé) |
+| FINRA | Volume des ventes à découvert hors bourse et positions courtes ouvertes | Sans clé |
+| Trésor américain et FRED | Courbe des taux, VIX et taux effectif des fonds fédéraux | Sans clé |
+
+Avant de synchroniser les données de la SEC, indiquez votre nom et votre adresse électronique dans `SEC_USER_AGENT`. Le premier téléchargement complet représente environ 3 Go. Exécutez `init` une seule fois. Ensuite, `sync` vérifie les séances récentes et tente à nouveau de récupérer les données manquantes.
+
+> **Sous Windows, ne déplacez pas, ne renommez pas et ne copiez pas le répertoire du lac de données.** La copie pointe toujours vers les fichiers d’origine. Son nettoyage risque de les supprimer.
 
 ```sh
 uv run useq init
@@ -68,10 +117,18 @@ uv run useq sync
 uv run useq status
 ```
 
-[Historique des cours](docs/en/getting-started/quickstart.md#add-price-history) · [Mises à jour planifiées](docs/en/operations/runbook.md#schedule-a-daily-sync) · [MCP et OpenBB](docs/en/query/integrations.md) · [Listes de suivi Yahoo](plugins/yahoo/README.md)
+[Historique des cours](docs/en/getting-started/quickstart.md#add-price-history) · [Mises à jour planifiées](docs/en/operations/runbook.md#schedule-a-daily-sync) · [Vérifier la couverture](docs/en/operations/runbook.md)
 
-## Projet
+## Questions fréquentes
 
-[Contribuer](CONTRIBUTING.md) · [Structure du projet et vérifications](docs/en/development.md) · [Historique des versions](CHANGELOG.md) · [Sécurité](SECURITY.md) · [CNEquity pour les actions A chinoises](https://github.com/rootSunc/CNEquity)
+**Peut-on consulter les cours sans créer de lac de données ?** Après `import usequity`, appelez `usequity.bars("AAPL", start="2024-01-01", lake=False)` pour obtenir les cours quotidiens non ajustés. L’API non officielle de Yahoo Finance utilise les symboles actuels et omet les titres radiés. Le [module Yahoo](plugins/yahoo/README.md) permet aussi de synchroniser une liste de valeurs.
+
+**Quelle séance retenir pour des résultats publiés après la clôture ?** Dans l’exemple, `WIN` publie ses résultats [le 17 janvier à 16 h 05, heure de New York](docs/assets/earnings-timing.svg). Le marché a déjà fermé. Le champ `reaction_date` indique donc la séance suivante, le 18 janvier.
+
+**Peut-on interroger l’échantillon avec un assistant IA ?** Configurez votre client MCP pour lancer `uv run useq --root sample-lake mcp` à la racine du dépôt. Vous aurez accès aux données en lecture seule. Essayez de demander « Quel titre a été radié le 12 janvier et quel a été son rendement à la radiation ? » [Configuration de MCP et d’OpenBB](docs/en/query/integrations.md)
+
+## Documentation et communauté
+
+[Développement](docs/en/development.md) · [Contribuer](CONTRIBUTING.md) · [Historique des versions](CHANGELOG.md) · [Sécurité](SECURITY.md) · [CNEquity pour les actions A chinoises](https://github.com/rootSunc/CNEquity)
 
 Le code est sous licence [Apache 2.0](LICENSE). Les données restent soumises aux conditions de chaque fournisseur. Ce projet ne fournit pas de conseils en investissement.

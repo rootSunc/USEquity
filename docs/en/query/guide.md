@@ -51,8 +51,9 @@ run `uv run useq sync --actions`.
 
 | Read option | Effect |
 | --- | --- |
-| `adjust="qfq"` or `"hfq"` | Account for splits on the scale of the last bar in the query or the security's first bar, respectively |
-| `adjust="total_return"` | Include splits, USD cash dividends and spin-offs |
+| `adjust="split"` (alias `"qfq"` / `"forward"`) | Account for splits on the scale of the last bar in the query (matches current price levels) |
+| `adjust="backward"` (alias `"hfq"`) | Account for splits on the scale of the security's first bar (stable across future splits) |
+| `adjust="total_return"` | Include splits, USD cash dividends and spin-offs (first-bar scale) |
 | `universe="listed_common"` or `"listed_etf"` | Keep common stocks or ETFs listed on each session |
 | `universe="liquid"` | Select up to 1,000 securities by dollar volume over the prior 21 sessions |
 | `universe="market_cap"` | Select up to 1,000 common stocks by prior close times previously filed shares, restated for recorded share changes through that close |
@@ -61,7 +62,7 @@ run `uv run useq sync --actions`.
 
 ```sh
 uv run useq load daily_bars --symbols META --start 2022-06-01 --end 2022-06-30 \
-  --adjust qfq --out meta.parquet
+  --adjust split --out meta.parquet
 uv run useq query "
   SELECT trade_date, symbol, close, adj_close
   FROM daily_bars_qfq('2022-06-01', '2022-06-30', symbols := ['META'])

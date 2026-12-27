@@ -16,7 +16,7 @@ In Python, request a provisional bar for the current session alongside stored ba
 ```python
 import usequity
 
-bars = usequity.bars("AAPL", start="2024-01-01", adjust="qfq", include_now=True)
+bars = usequity.bars("AAPL", start="2024-01-01", adjust="split", include_now=True)
 print(bars.select("trade_date", "origin", "adj_close", "adj_is_exact").tail())
 ```
 
@@ -25,20 +25,27 @@ ex-date, so check `adj_is_exact` before using it.
 
 ## MCP
 
-MCP clients can start `uv run useq mcp` over stdio from the checkout. Start with
-`describe_lake`, then use `resolve_symbol`, `query_bars`, `query_fundamentals`,
-`query_dataset` or `run_sql` for local reads. `get_quote`, `get_market_snapshot`,
-`get_intraday` and `query_bars` with `include_now` contact Alpaca.
+MCP clients can start `useq mcp` over stdio without cloning the repository (via `uvx` or an
+installed `usequity` environment). Start with `describe_lake`, then use `resolve_symbol`,
+`query_bars`, `query_fundamentals`, `query_dataset` or `run_sql` for local reads.
+`get_quote`, `get_market_snapshot`, `get_intraday` and `query_bars` with `include_now`
+contact Alpaca.
 
-Client configuration, started from the repository root:
+Client configuration using `uvx`:
 
 ```json
 {
   "mcpServers": {
-    "usequity": { "command": "uv", "args": ["run", "useq", "mcp"] }
+    "usequity": {
+      "command": "uvx",
+      "args": ["--from", "usequity", "useq", "mcp"]
+    }
   }
 }
 ```
+
+From a local checkout, you can also run `"command": "uv", "args": ["run", "useq", "mcp"]`.
+Pass `"--root", "sample-lake"` inside `args` to point an agent at the zero-key demo lake.
 
 ## Yahoo and OpenBB
 
