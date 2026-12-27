@@ -9,6 +9,12 @@ useq clean --dry-run
 useq clean --keep
 useq clean --keep-days
 useq config
+useq demo
+useq demo --dir
+useq demo --host
+useq demo --open
+useq demo --port
+useq demo --serve
 useq doctor
 useq init
 useq load

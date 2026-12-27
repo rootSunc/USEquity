@@ -8,9 +8,10 @@ from pathlib import Path
 
 import polars as pl
 
-from usequity import REGISTRY, USLake
+from usequity import REGISTRY, USLake, open_lake
+from usequity.datasets.returns.spec import DELISTING_RETURN_ESTIMATED, DELISTING_RETURN_MISSING
 
-__all__ = ["SESSIONS", "build"]
+__all__ = ["SESSIONS", "build", "delisting_summary"]
 
 #: January 2024 sessions, without the 15th (Martin Luther King Jr. Day).
 SESSIONS = tuple(
@@ -54,6 +55,41 @@ def build(root: str | Path) -> USLake:
         write.put("earnings_announcements", _earnings())
         write.commit()
     return lake
+
+
+def delisting_summary(root: str | Path) -> dict:
+    """Compare daily equal-weight returns with and without delisting payouts on *root*."""
+    lake = open_lake(root)
+    returns = lake.load("returns", universe="listed_common")
+    known = pl.col("delisting_return").is_finite().fill_null(False)
+    missing = pl.col("flags").list.contains(DELISTING_RETURN_MISSING).fill_null(False)
+    estimate = pl.col("flags").list.contains(DELISTING_RETURN_ESTIMATED).fill_null(False)
+    valid = pl.col("ret").is_finite().fill_null(False)
+    sample = returns.filter(valid & ~missing & (known | pl.col("delisting_return").is_null()))
+    daily = (
+        sample.group_by("trade_date")
+        .agg(
+            (1 + pl.col("ret")).mean().alias("baseline"),
+            ((1 + pl.col("ret")) * (1 + pl.col("delisting_return").fill_null(0)))
+            .mean()
+            .alias("adjusted"),
+        )
+        .sort("trade_date")
+    )
+    events = (
+        sample.filter(known)
+        .select("trade_date", "symbol", "ret", "delisting_return", "delisting_basis")
+        .sort("trade_date", "symbol")
+        .to_dicts()
+    )
+    return {
+        "without": daily["baseline"].product() - 1 if daily.height else None,
+        "with": daily["adjusted"].product() - 1 if daily.height else None,
+        "sessions": daily.height,
+        "securities": sample["security_id"].n_unique(),
+        "estimated": sample.filter(known & estimate).height,
+        "events": events,
+    }
 
 
 def _calendar(sessions: list[date]) -> pl.DataFrame:

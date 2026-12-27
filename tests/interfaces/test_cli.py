@@ -141,3 +141,21 @@ def test_the_root_comes_from_the_argument_then_the_environment(root, monkeypatch
     assert open_lake().root == root.resolve()
     monkeypatch.delenv(ROOT_ENV)
     assert lake_root() == Path("~/usequity").expanduser()
+
+
+def test_demo_builds_sample_lake_and_prints_delisting_bias(tmp_path, capsys):
+    from usequity.cli import main
+
+    target = tmp_path / "demo-lake"
+    assert main(["demo", "--dir", str(target)]) == 0
+    out = capsys.readouterr().out
+    assert "created" in out
+    assert "+11.59%" in out
+    assert "-2.41%" in out
+    assert "DEAD" in out and "cash_merger" in out
+    assert (target / "catalog.sqlite").is_file()
+
+    # Running a second time reuses the existing demo lake without rebuilding.
+    assert main(["demo", "--dir", str(target)]) == 0
+    again = capsys.readouterr().out
+    assert "using existing" in again

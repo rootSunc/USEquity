@@ -59,6 +59,56 @@ def _init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _demo(args: argparse.Namespace) -> int:
+    from usequity import console, sample
+
+    target = Path(args.dir or args.root or "sample-lake").expanduser()
+    created = not (target / "catalog.sqlite").is_file()
+    if created:
+        sample.build(target)
+    summary = sample.delisting_summary(target)
+    without = summary["without"]
+    with_delist = summary["with"]
+    gap = with_delist - without
+    status = "created" if created else "using existing"
+    print(f"USEquity sample lake ({status}): {target.resolve()}")
+    print()
+    print(
+        f"Equal-weight portfolio (Jan 2024, {summary['securities']} securities, "
+        f"{summary['sessions']} sessions, daily rebalanced):"
+    )
+    print(
+        f"  Last close only (ignoring delistings):  {without:+.2%}  "
+        f"($10,000 -> ${10_000 * (1 + without):,.0f})"
+    )
+    print(
+        f"  With delisting payouts (CRSP-style):    {with_delist:+.2%}  "
+        f"($10,000 -> ${10_000 * (1 + with_delist):,.0f})"
+    )
+    print(f"  Delisting bias removed:                 {gap:+.2%}  (${10_000 * gap:+,.0f})")
+    print()
+    print("Delisting events in returns:")
+    for row in summary["events"]:
+        print(
+            f"  {row['trade_date']}  {row['symbol']:<5}  "
+            f"ret={row['ret']:+.2%}  delisting_return={row['delisting_return']:+.2%}  "
+            f"basis={row['delisting_basis']}"
+        )
+    print()
+    print("Next steps:")
+    print(
+        f'  SQL:     useq --root "{target}" query '
+        '"SELECT symbol, trade_date, ret, delisting_return, delisting_basis '
+        'FROM returns WHERE delisting_return IS NOT NULL ORDER BY trade_date"'
+    )
+    print(f'  Console: useq --root "{target}" serve --open')
+    print(f'  MCP:     useq --root "{target}" mcp')
+    if args.serve or args.open:
+        print()
+        console.serve(target, host=args.host, port=args.port, open_browser=bool(args.open))
+    return 0
+
+
 def _config(args: argparse.Namespace) -> int:
     root = lake_root(args.root)
     lake_file = root / config.LAKE_FILE
@@ -869,6 +919,21 @@ def cli(ctx: click.Context, root: str | None) -> None:
 @click.pass_context
 def init_command(ctx: click.Context, **options: object) -> int:
     return _call("_init", ctx, **options)
+
+
+@cli.command("demo", help="build the zero-key sample lake and run the delisting-bias showcase")
+@click.option(
+    "--dir",
+    "dir",
+    help="directory for the sample lake (default: --root if set, else ./sample-lake)",
+)
+@click.option("--serve", is_flag=True, help="start the read-only web console on the sample lake")
+@click.option("--open", "open", is_flag=True, help="start the web console and open it in a browser")
+@click.option("--host", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
+@click.option("--port", type=int, default=8765, help="port to listen on (default: 8765)")
+@click.pass_context
+def demo_command(ctx: click.Context, **options: object) -> int:
+    return _call("_demo", ctx, **options)
 
 
 _CATCH_UP = ("since", "identity", "actions", "sec_fill")
