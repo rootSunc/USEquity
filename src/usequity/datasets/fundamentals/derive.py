@@ -20,6 +20,8 @@ class Item:
     unit: str
     #: US GAAP concepts that mean this item, preferred first.
     concepts: tuple[str, ...]
+    #: IFRS (``ifrs-full``) concepts that mean this item, preferred first.
+    ifrs_concepts: tuple[str, ...] = ()
 
 
 #: An item's concepts are the same quantity under different names (the 2018
@@ -36,12 +38,27 @@ ITEMS = (
         (
             "Revenues",
             "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "RevenueFromContractWithCustomerIncludingAssessedTax",
             "SalesRevenueNet",
+            "InterestAndDividendIncomeOperating",
         ),
+        ("Revenue",),
     ),
-    Item("cost_of_revenue", "flow", "USD", ("CostOfRevenue", "CostOfGoodsAndServicesSold")),
-    Item("gross_profit", "flow", "USD", ("GrossProfit",)),
-    Item("operating_income", "flow", "USD", ("OperatingIncomeLoss",)),
+    Item(
+        "cost_of_revenue",
+        "flow",
+        "USD",
+        ("CostOfRevenue", "CostOfGoodsAndServicesSold"),
+        ("CostOfSales",),
+    ),
+    Item("gross_profit", "flow", "USD", ("GrossProfit",), ("GrossProfit",)),
+    Item(
+        "operating_income",
+        "flow",
+        "USD",
+        ("OperatingIncomeLoss",),
+        ("ProfitLossFromOperatingActivities",),
+    ),
     Item(
         "pretax_income",
         "flow",
@@ -49,60 +66,128 @@ ITEMS = (
         (
             "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
         ),
+        ("ProfitLossBeforeTax",),
     ),
-    Item("income_tax", "flow", "USD", ("IncomeTaxExpenseBenefit",)),
-    Item("net_income", "flow", "USD", ("NetIncomeLoss",)),
+    Item(
+        "income_tax",
+        "flow",
+        "USD",
+        ("IncomeTaxExpenseBenefit",),
+        ("IncomeTaxExpenseContinuingOperations",),
+    ),
+    Item(
+        "net_income",
+        "flow",
+        "USD",
+        ("NetIncomeLoss",),
+        ("ProfitLossAttributableToOwnersOfParent", "ProfitLoss"),
+    ),
     Item(
         "net_income_to_common", "flow", "USD", ("NetIncomeLossAvailableToCommonStockholdersBasic",)
     ),
-    Item("profit_including_minority", "flow", "USD", ("ProfitLoss",)),
-    Item("operating_cash_flow", "flow", "USD", ("NetCashProvidedByUsedInOperatingActivities",)),
+    Item("profit_including_minority", "flow", "USD", ("ProfitLoss",), ("ProfitLoss",)),
+    Item(
+        "operating_cash_flow",
+        "flow",
+        "USD",
+        ("NetCashProvidedByUsedInOperatingActivities",),
+        ("CashFlowsFromUsedInOperatingActivities",),
+    ),
     Item(
         "operating_cash_flow_continuing",
         "flow",
         "USD",
         ("NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",),
     ),
-    Item("capital_expenditure", "flow", "USD", ("PaymentsToAcquirePropertyPlantAndEquipment",)),
-    Item("dividends_paid", "flow", "USD", ("PaymentsOfDividends",)),
+    Item(
+        "capital_expenditure",
+        "flow",
+        "USD",
+        ("PaymentsToAcquirePropertyPlantAndEquipment",),
+        ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
+    ),
+    Item(
+        "dividends_paid",
+        "flow",
+        "USD",
+        ("PaymentsOfDividends",),
+        ("DividendsPaid", "DividendsPaidClassifiedAsFinancingActivities"),
+    ),
     Item("dividends_paid_common", "flow", "USD", ("PaymentsOfDividendsCommonStock",)),
     Item(
         "eps_basic",
         "per_share",
         "USD/shares",
         ("EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted"),
+        ("BasicEarningsLossPerShare",),
     ),
     Item(
         "eps_diluted",
         "per_share",
         "USD/shares",
         ("EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"),
+        ("DilutedEarningsLossPerShare",),
     ),
-    Item("shares_basic", "shares", "shares", ("WeightedAverageNumberOfSharesOutstandingBasic",)),
     Item(
-        "shares_diluted", "shares", "shares", ("WeightedAverageNumberOfDilutedSharesOutstanding",)
+        "shares_basic",
+        "shares",
+        "shares",
+        ("WeightedAverageNumberOfSharesOutstandingBasic",),
+        ("WeightedAverageShares",),
     ),
-    Item("cash", "balance", "USD", ("CashAndCashEquivalentsAtCarryingValue", "Cash")),
+    Item(
+        "shares_diluted",
+        "shares",
+        "shares",
+        ("WeightedAverageNumberOfDilutedSharesOutstanding",),
+        ("AdjustedWeightedAverageShares",),
+    ),
+    Item(
+        "cash",
+        "balance",
+        "USD",
+        ("CashAndCashEquivalentsAtCarryingValue", "Cash"),
+        ("CashAndCashEquivalents",),
+    ),
     Item(
         "cash_and_restricted",
         "balance",
         "USD",
         ("CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",),
     ),
-    Item("current_assets", "balance", "USD", ("AssetsCurrent",)),
-    Item("assets", "balance", "USD", ("Assets",)),
-    Item("current_liabilities", "balance", "USD", ("LiabilitiesCurrent",)),
-    Item("liabilities", "balance", "USD", ("Liabilities",)),
+    Item("current_assets", "balance", "USD", ("AssetsCurrent",), ("CurrentAssets",)),
+    Item("assets", "balance", "USD", ("Assets",), ("Assets",)),
+    Item(
+        "current_liabilities",
+        "balance",
+        "USD",
+        ("LiabilitiesCurrent",),
+        ("CurrentLiabilities",),
+    ),
+    Item("liabilities", "balance", "USD", ("Liabilities",), ("Liabilities",)),
     Item("long_term_debt_noncurrent", "balance", "USD", ("LongTermDebtNoncurrent",)),
     Item("long_term_debt", "balance", "USD", ("LongTermDebt",)),
-    Item("equity", "balance", "USD", ("StockholdersEquity",)),
+    Item(
+        "equity",
+        "balance",
+        "USD",
+        ("StockholdersEquity",),
+        ("EquityAttributableToOwnersOfParent", "Equity"),
+    ),
     Item(
         "equity_including_minority",
         "balance",
         "USD",
         ("StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",),
+        ("Equity",),
     ),
-    Item("shares_outstanding", "balance", "shares", ("CommonStockSharesOutstanding",)),
+    Item(
+        "shares_outstanding",
+        "balance",
+        "shares",
+        ("CommonStockSharesOutstanding",),
+        ("NumberOfSharesOutstanding",),
+    ),
 )
 
 #: A quarter is 80 to 100 days, a year 350 to 380; anything else is cumulative or odd.
@@ -144,17 +229,29 @@ COLUMNS = {
 
 def concepts() -> list[str]:
     """Every concept some item is taken from: what to read from ``financial_facts``."""
-    return sorted({concept for item in ITEMS for concept in item.concepts})
+    return sorted(
+        {
+            concept
+            for item in ITEMS
+            for concept in (*item.concepts, *item.ifrs_concepts)
+        }
+    )
 
 
 def _mapping() -> pl.DataFrame:
+    rows = [
+        ("us-gaap", item.name, item.kind, item.unit, concept, rank)
+        for item in ITEMS
+        for rank, concept in enumerate(item.concepts)
+    ]
+    rows.extend(
+        ("ifrs-full", item.name, item.kind, item.unit, concept, len(item.concepts) + rank)
+        for item in ITEMS
+        for rank, concept in enumerate(item.ifrs_concepts)
+    )
     return pl.DataFrame(
-        [
-            (item.name, item.kind, item.unit, concept, rank)
-            for item in ITEMS
-            for rank, concept in enumerate(item.concepts)
-        ],
-        schema=["item", "kind", "unit", "concept", "rank"],
+        rows,
+        schema=["taxonomy", "item", "kind", "unit", "concept", "rank"],
         orient="row",
     )
 
@@ -174,8 +271,11 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
     # XBRL can use the same concepts for projections and future schedules.
     mapped = (
         facts.lazy()
-        .filter((pl.col("taxonomy") == "us-gaap") & (pl.col("period_end") <= pl.col("filed")))
-        .join(_mapping().lazy(), on=["concept", "unit"], how="inner")
+        .filter(
+            pl.col("taxonomy").is_in(["us-gaap", "ifrs-full"])
+            & (pl.col("period_end") <= pl.col("filed"))
+        )
+        .join(_mapping().lazy(), on=["taxonomy", "concept", "unit"], how="inner")
         .filter(
             pl.when(pl.col("kind") == "balance")
             .then(pl.col("days") == 0)

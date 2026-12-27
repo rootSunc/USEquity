@@ -108,7 +108,7 @@ DERIVATIONS: dict[str, Derivation] = {
         ),
         _derivation(
             "shares_outstanding",
-            3,
+            4,
             {
                 "cover_pages",
                 "financial_facts",

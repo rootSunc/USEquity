@@ -250,3 +250,10 @@ def test_market_cap_load_excludes_flagged_share_counts_and_matches_sql(lake):
             ].to_list()
         )
     assert py_syms == sql_syms
+
+    # Public universe_members API supports configurable top-N count and returns security_id
+    top5 = lake.universe_members("market_cap", start=D2, end=D2, count=5)
+    assert top5.columns == ["symbol", "security_id", "start_date", "end_date"]
+    assert top5.height == 5
+    assert "C0000" not in top5["symbol"].to_list()
+    assert top5["security_id"].null_count() == 0

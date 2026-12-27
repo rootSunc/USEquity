@@ -62,10 +62,10 @@ def errors(rows: pl.DataFrame) -> pl.Series:
     levels = (
         counted.group_by("_key", "_level")
         .len()
-        .with_columns((pl.col("len") == pl.col("len").max().over("_key")).alias("_most"))
+        .rename({"len": "_level_len"})
+        .with_columns((pl.col("_level_len") == pl.col("_level_len").max().over("_key")).alias("_most"))
         # Two levels with as many counts: neither can be called right.
         .with_columns((pl.col("_most").sum().over("_key") > 1).alias("_undecided"))
-        .drop("len")
     )
     counted = counted.join(levels, on=["_key", "_level"]).sort(_ORDER)
     index = pl.int_range(pl.len()).over("_key")
@@ -76,7 +76,13 @@ def errors(rows: pl.DataFrame) -> pl.Series:
         (pl.col("_level") == pl.col("_level").first()).over("_key").alias("_opens"),
         (pl.col("_level") == pl.col("_level").last()).over("_key").alias("_closes"),
     )
-    doubtful = counted.filter(~pl.col("_most"), ~pl.col("_undecided"))
+    doubtful = counted.filter(
+        ~pl.col("_most"),
+        ~pl.col("_undecided"),
+        # A permanent shift confirmed across 2+ filings at the start or end of a
+        # security's history (e.g. a 1,000:1 share consolidation) is not a unit typo.
+        ~((pl.col("_opens") | pl.col("_closes")) & (pl.col("_level_len") >= 2)),
+    )
     sides = (
         doubtful.select("_row", "_key", "_before", pl.col("_log").alias("_own"))
         .join(right, on="_key")

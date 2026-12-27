@@ -5,5 +5,5 @@ market_breadth v1 e3aee0f90517800c
 returns v10 ced59682ea550c07
 security_cusips v1 9561ae2c551e10fa
 security_events v2 9770aed6da2e8127
-shares_outstanding v3 ab17fe5411aa3a22
+shares_outstanding v4 f0378fa3f8938b10
 valuation_metrics v2 fb9fa0cc254704dd

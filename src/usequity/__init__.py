@@ -58,7 +58,9 @@ def _as_of(value: date | datetime | str | None) -> tuple[date | None, date | dat
     return moment, moment
 
 
-def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFrame:
+def _universe(
+    load, name: str, history: pl.DataFrame, start, end, *, count: int | None = None
+) -> pl.DataFrame:
     """Membership intervals for *name* over the rows being read."""
     needs = UNIVERSE_INPUTS.get(name, ())
     securities = (
@@ -81,7 +83,7 @@ def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFram
     )
     if name == LIQUID:
         days = [d for d in sessions if first is None or d >= first]
-        return universe_spans(name, securities, history, bars=bars, sessions=days)
+        return universe_spans(name, securities, history, bars=bars, sessions=days, count=count)
     shares = load(
         "shares_outstanding",
         columns=[
@@ -105,7 +107,14 @@ def _universe(load, name: str, history: pl.DataFrame, start, end) -> pl.DataFram
         where=pl.col("share_factor") != 1,
     )
     return universe_spans(
-        name, securities, history, bars=bars, sessions=sessions, shares=shares, factors=factors
+        name,
+        securities,
+        history,
+        bars=bars,
+        sessions=sessions,
+        shares=shares,
+        factors=factors,
+        count=count,
     )
 
 
@@ -300,6 +309,72 @@ class USLake(Lake):
             )
 
         return Scan(collect)
+
+    def universe_members(
+        self,
+        name: str,
+        *,
+        start=None,
+        end=None,
+        count: int | None = None,
+        snapshot: int | None = None,
+    ) -> pl.DataFrame:
+        """Point-in-time membership intervals ``(symbol, security_id, start_date, end_date)`` for *name*.
+
+        Decouples universe membership from price-bar loading so consumers can
+        continue pricing holdings after they leave a ranked pool (``liquid`` or
+        ``market_cap``), and supports configurable ``count`` (e.g. Top-500 / Top-1000).
+        """
+        version = self.snapshot() if snapshot is None else snapshot
+
+        def load(dataset: str, **options):
+            return Lake.load(self, dataset, snapshot=version, **options)
+
+        attributes = load("security_attributes")
+        spans_df = _universe(load, name, attributes, start, end, count=count)
+        schema = {
+            "symbol": pl.String,
+            "security_id": pl.String,
+            "start_date": pl.Date,
+            "end_date": pl.Date,
+        }
+        if spans_df.is_empty():
+            return pl.DataFrame(schema=schema)
+        if attributes.is_empty() or "security_id" not in attributes.columns:
+            return spans_df.with_columns(pl.lit(None, dtype=pl.String).alias("security_id")).select(
+                list(schema)
+            )
+        attrs = attributes.select(
+            "symbol",
+            "security_id",
+            pl.col("start_date").alias("_a_start"),
+            pl.col("end_date").alias("_a_end"),
+            *(["line"] if "line" in attributes.columns else []),
+        )
+        if "line" in attrs.columns:
+            attrs = attrs.filter(pl.col("line").is_null() | (pl.col("line") != "when_issued")).drop(
+                "line"
+            )
+        joined = (
+            spans_df.join(attrs, on="symbol", how="left")
+            .filter(
+                (pl.col("_a_start").is_null() | pl.col("end_date").is_null() | (pl.col("_a_start") <= pl.col("end_date")))
+                & (pl.col("_a_end").is_null() | pl.col("start_date").is_null() | (pl.col("_a_end") >= pl.col("start_date")))
+            )
+            .with_columns(
+                pl.max_horizontal("start_date", "_a_start").alias("start_date"),
+                pl.min_horizontal("end_date", "_a_end").alias("end_date"),
+            )
+            .filter(
+                pl.col("start_date").is_null()
+                | pl.col("end_date").is_null()
+                | (pl.col("start_date") <= pl.col("end_date"))
+            )
+            .select(list(schema))
+            .unique()
+            .sort(["symbol", "start_date", "end_date"], nulls_last=True)
+        )
+        return joined
 
     def load_with_receipt(self, dataset: str, **options):
         """:meth:`load`, and a :class:`usequity.receipt.Receipt` naming what it read."""

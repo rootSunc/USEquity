@@ -1609,7 +1609,7 @@
       ],
       "partition": "year",
       "prices": [],
-      "rule_version": 3,
+      "rule_version": 4,
       "rules": [
         {
           "name": "basis_known",
@@ -1877,7 +1877,7 @@
   },
   "format": "usequity-contract",
   "format_version": 1,
-  "macro_version": "075082d03f8a82b3a90bcd0003d22cc1c07f2a57ba0049484b05330d0372c4ef",
+  "macro_version": "674f63288eb309fb64c1d266654775df4c4b6feb64c75035801842a688b013a4",
   "package_version": "1.0.0",
   "reads": {
     "adjust": [

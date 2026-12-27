@@ -516,6 +516,8 @@ def _series(*counts, security="S", start=0):
         ([10e6, 10e6, 40e6, 41e6], []),
         ([147e6, 148e6, 100.0, 100.0], []),
         ([1.31e6, 1.31e6, 1.31e6, 2.34e9, 2.34e9], []),
+        # Permanent 1,000:1 share consolidation confirmed across 2+ terminal filings (DUO).
+        ([1.20e9, 1.20e9, 1.38e9, 1.43e9, 1.85e9, 3.33e10, 3.33e10, 3.57e7, 3.85e7], []),
         # A reverse split hides the round factor (BIOL).
         ([153e6, 6.2e6, 6.9e6, 7.2e6, 26.3e9, 27.7e6, 1.04e6, 2.3e6], [4]),
         ([0.0, 5e6, 5.1e6], []),
