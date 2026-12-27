@@ -278,21 +278,26 @@ A security can appear in more than one group.
 
 ### `market_breadth`
 
-Daily breadth over regular-line common stocks and ADRs (`CS`, `ADRC`).
-Each security's price level compounds `returns.ret` across ticker changes
-so splits and dividends do not distort 50-day or 200-day moving-average
-shares or 52-week highs and lows.
+Daily breadth covers regular-line common stocks and ADRs (`CS`, `ADRC`).
+The advance ratio excludes unchanged securities. Moving averages use
+50 or 200 sessions. The 52-week highs and lows use 252 sessions of
+compounded total returns (`returns.ret`) across ticker changes. Dividends
+are included, so a high can differ from a high based on closing prices alone.
 
 ### `valuation_metrics`
 
 Daily point-in-time market capitalization and trailing valuation ratios
 for regular-line common stocks and ADRs (`CS`, `ADRC`). Filings enter on
 a session only when EDGAR acceptance is at or before 16:00 Eastern Time;
-after-hours filings take effect on the following session. Class share
+after-hours filings take effect on the following session. Filings without a
+known acceptance time are excluded. Class share
 counts are restated to the session's share units via non-inferred
 `adj_factors.share_factor`. `issuer_market_cap` combines listed common
 classes and cover-page unlisted classes so `pe_ttm`, `pb` and `ps_ttm`
-stay consistent for multi-class issuers.
+stay consistent for multi-class issuers. If a share count is flagged, the
+last eligible count can still be used for up to 400 days after its filing.
+The `market_cap` universe ranks securities using the previous close and
+requires both filing and acceptance before the selection day in New York.
 
 ## Rates
 
@@ -304,11 +309,18 @@ observation published by the date of your query.
 
 ### `macro_indicators`
 
-Daily US macro and market-risk indicators fetched from public FRED CSVs
-without an API key: CBOE VIX (`VIXCLS`), ICE BofA US High Yield OAS
-(`BAMLH0A0HYM2`), and Effective Federal Funds Rate (`DFF`). Holiday
-placeholders (`.`) are omitted. Use the latest observation published on
-or before the query date.
+FRED supplies Cboe VIX (`VIXCLS`), ICE BofA US High Yield OAS
+(`BAMLH0A0HYM2`) and the effective federal funds rate (`DFF`) as CSVs
+without an API key. Missing observations are omitted. Since April 2026,
+[FRED limits the high-yield spread download to the most recent three years](https://fred.stlouisfed.org/series/BAMLH0A0HYM2).
+An existing lake can retain earlier downloads.
+
+`obs_date` dates the observation. Publication may follow later, and a
+refresh can replace a value with a revision. The CSVs lack release times
+and [historical vintages](https://fred.stlouisfed.org/docs/api/fred/realtime_period.html).
+Python and the CLI reject `as_of` for this table. Use `end` to select
+observation dates and `snapshot` to reproduce a stored download. Neither
+establishes what a trader knew on the observation date.
 
 ## Short selling
 
@@ -348,8 +360,10 @@ Filings cover the issuers tracked by your lake.
 ### `financial_facts`, `fundamentals`
 
 Use `financial_facts` for reported XBRL facts without dimensions.
-`fundamentals` covers selected US GAAP items. Some quarterly amounts
-come from year-to-date figures. IFRS filers are absent from this table.
+`fundamentals` maps selected US GAAP and IFRS (`ifrs-full`) concepts to
+standard items. Coverage varies by item. Monetary facts must be reported
+in USD, with no currency conversion. Some quarterly amounts come from
+cumulative figures for the same taxonomy, concept and period start.
 
 Pass `as_of` to limit the query to filings accepted by the end of a
 New York date or at or before a timestamp with a UTC offset. Later
@@ -375,10 +389,19 @@ Share counts appear as reported, without adjustment for later splits.
 Check flags for unmatched shares and use `useq check` to review the
 percentage linked to a security.
 
-Some covers tag the count in the wrong unit, such as 89.8 billion shares for
-89.8 million. These rows carry `unit_error`, judged against the counts filed
-before and after, so a later filing can add or clear the flag. A real change
-close to 1,000 times can be flagged by mistake.
+An earlier filing can identify a share class for a later report. A later
+filing cannot supply the missing mapping for an earlier report.
+
+Some covers tag the count in the wrong unit, such as 89.8 billion shares
+for 89.8 million. The `unit_error` check compares a new count with the last
+usable count for the security or unmapped class. It checks jumps near a
+factor of 1,000 and moves larger than about 3,162 times in either direction.
+There is no comparison for the first report. A genuine change may be flagged.
+
+Consecutive filings on the new scale can confirm it. A decrease needs two
+reports, an increase four because overstated counts can persist for several
+quarters. The confirming report is usable from that point forward. It never
+clears a flag on a previous report.
 
 Depositary shares count the issuer's ordinary shares. Divide `shares` by
 `shares_per_security` to get listed securities. The ratio comes from the

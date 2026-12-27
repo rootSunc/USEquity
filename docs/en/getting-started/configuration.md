@@ -13,6 +13,7 @@ On Unix set permissions to `600` before editing. Environment variables take prec
 | OpenFIGI | Identifier lookup | Optional `OPENFIGI_API_KEY` |
 | FINRA | Off-exchange volume and short interest | No key |
 | Treasury | Yield curve | No key |
+| FRED | VIX, US high-yield spread and effective federal funds rate | No key |
 
 Use `uv run useq sources` to inspect effective assignments. Confirm both price sources
 before a full-market sync. Historical vendor data and cross-source reports stay local.

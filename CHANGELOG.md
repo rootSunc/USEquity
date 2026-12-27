@@ -12,6 +12,16 @@ OpenBB provider. All three packages use version 1.0.0.
   to check when data became available.
 - Query stored prices, filings and quarterly fundamentals from Python or
   SQL. Use `as_of` to limit historical queries by filing acceptance time.
+- Read selected US GAAP and IFRS concepts in `fundamentals`. Monetary values
+  must be reported in USD. Python and SQL use the same filing cutoffs.
+- Measure advances, declines and 52-week total-return highs and lows with
+  `market_breadth`. Use `valuation_metrics` for market caps and trailing
+  ratios. Share unit checks and class mappings use earlier filings only.
+  Valuations and market-cap rankings skip unknown acceptance times.
+- Load VIX, the high-yield spread and the effective federal funds rate
+  from FRED with `macro_indicators`. The CSVs lack publication times and
+  revision history, so this table rejects `as_of`. The high-yield spread
+  download covers the most recent three years.
 - Track securities through ticker changes and delistings. Daily returns
   account for cash dividends, spin-offs and merger proceeds. The optional
   `otc_settlements` table records reviewed outcomes after an OTC transfer.

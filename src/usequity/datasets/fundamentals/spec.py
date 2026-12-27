@@ -7,13 +7,13 @@ SPEC = DatasetSpec(
     schema_version=2,
     description=(
         "A small set of standard items (revenue, net income, assets, ...) per issuer and "
-        "period, from US GAAP facts, once per filing that reported them. Each item is taken "
+        "period, from selected US GAAP and IFRS (ifrs-full) facts, once per filing. Each item is taken "
         "from the first of its listed concepts a filing used, so one filing never mixes two "
         "definitions. A quarter a filing only reported cumulatively (Q4 in a 10-K, Q2 and Q3 "
         "of a cash flow statement) is the difference of two cumulative periods with the same "
         "start, the earlier one as known at the later filing’s EDGAR acceptance; such rows have `derived`. "
-        "Per-share and share-count items are never differenced. Filers reporting under IFRS "
-        "are not covered."
+        "Per-share and share-count items are never differenced. Only mapped concepts in "
+        "the expected units are included. Monetary values must be reported in USD."
     ),
     columns={
         "cik": "VARCHAR",

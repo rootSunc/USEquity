@@ -26,9 +26,20 @@ relevant interval. On a lake with SEC data, ask what was known at an exact accep
 facts = open_lake().load("fundamentals", symbols=["AAPL"], as_of="2024-05-02T16:00:00-04:00")
 ```
 
-A retained `snapshot` fixes the stored rows. `as_of` limits the information visible to
-a query. See [field definitions](../datasets/schema.md#fundamentals) and
+A retained `snapshot` fixes the stored rows. For datasets with a known availability
+time, `as_of` limits what a query can see. See [field definitions](../datasets/schema.md#fundamentals) and
 [research limitations](../methodology.md).
+
+For `macro_indicators`, `end` filters observation dates. This example selects
+observations through May 1, including any revisions stored in the chosen snapshot.
+
+```python
+macro = open_lake().load("macro_indicators", end="2025-05-01")
+```
+
+The FRED CSVs lack historical publication times and revisions. Passing
+`as_of` or `useq load macro_indicators --as-of` raises an error. For a
+historical trading decision, use a source that records when each value was available.
 
 ## Read options
 

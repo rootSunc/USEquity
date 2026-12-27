@@ -151,10 +151,13 @@ print(facts.head())
 | --- | --- |
 | Precios y rentabilidad | Sesiones regulares desde 2016, cierres oficiales, desdoblamientos, dividendos, factores de ajuste y rentabilidad de las exclusiones |
 | Historial de valores | Admisiones, cambios de símbolo, exclusiones y códigos sectoriales |
-| Finanzas | Documentos de la SEC, datos XBRL, partidas seleccionadas de US GAAP, acciones en circulación y fechas de resultados |
+| Finanzas | Documentos de la SEC, datos XBRL, partidas seleccionadas de US GAAP y NIIF (IFRS), acciones en circulación y fechas de resultados |
 | Propiedad | Operaciones de personas con información privilegiada (formularios 3, 4 y 5) y posiciones institucionales (13F) |
 | Ventas en corto | Volumen fuera de bolsa, posiciones cortas y fallos de entrega |
-| Tipos de interés | Curva diaria de rendimientos del Tesoro de EE. UU. |
+| Amplitud y valoración | `market_breadth` cuenta subidas, bajadas y máximos y mínimos de 52 semanas con dividendos. `valuation_metrics` ofrece capitalización y ratios de precio sobre beneficios, valor contable y ventas |
+| Tipos y macroeconomía | Curva diaria del Tesoro de EE. UU. y series de FRED en `macro_indicators` (VIX, diferencial de bonos de alto rendimiento y tipo efectivo de los fondos federales) |
+
+FRED ofrece los últimos tres años del diferencial de alto rendimiento. Usa `end` para filtrar por fecha de observación. Los CSV carecen de hora de publicación e historial de revisiones, por lo que `macro_indicators` rechaza `as_of`.
 
 Los precios cubren acciones cotizadas en bolsa, ADR, ETF y fondos cerrados. Se excluyen los valores OTC, las opciones y las operaciones fuera del horario regular.
 

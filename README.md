@@ -190,10 +190,15 @@ before routine cleanup removes the snapshot.
 | --- | --- |
 | Prices and returns | Regular-session daily bars from 2016, official closes, splits, dividends, adjustment factors and delisting returns |
 | Security history | Listings, ticker changes, delistings and industry codes |
-| Financials | SEC filings, XBRL facts, selected US GAAP fundamentals, share counts and earnings dates |
+| Financials | SEC filings, XBRL facts, selected US GAAP and IFRS items, share counts and earnings dates |
 | Ownership | Insider transactions (Forms 3, 4 and 5) and institutional holdings (13F) |
 | Short selling | Off-exchange short volume, short interest and failures to deliver |
-| Rates | Daily US Treasury yield curve |
+| Breadth and valuation | `market_breadth` tracks advances, declines and 52-week total-return highs and lows. `valuation_metrics` provides market caps, P/E, P/B and P/S |
+| Rates and macro data | Daily Treasury yield curve and FRED series in `macro_indicators` (VIX, high-yield spread and effective federal funds rate) |
+
+FRED supplies the latest three years of high-yield spreads. Use `end` to filter
+observation dates. The CSVs lack release times and revision history, so
+`macro_indicators` rejects `as_of`.
 
 Prices cover exchange-listed stocks, ADRs, ETFs and closed-end funds. OTC securities,
 options and extended hours are outside the scope.

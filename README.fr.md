@@ -151,10 +151,13 @@ print(facts.head())
 | --- | --- |
 | Cours et rendements | Séances ordinaires depuis 2016, clôtures officielles, divisions d’actions, dividendes, facteurs d’ajustement et rendements à la radiation |
 | Historique des titres | Admissions à la cote, changements de symbole, radiations et codes sectoriels |
-| Finances | Dépôts auprès de la SEC, données XBRL, sélection de postes US GAAP, nombre d’actions et dates des résultats |
+| Finances | Dépôts auprès de la SEC, données XBRL, sélection de postes US GAAP et IFRS, nombre d’actions et dates des résultats |
 | Actionnariat | Transactions des initiés (formulaires 3, 4 et 5) et positions institutionnelles (13F) |
 | Ventes à découvert | Volumes hors bourse, positions courtes et défauts de livraison |
-| Taux | Courbe quotidienne des rendements du Trésor américain |
+| Ampleur du marché et valorisation | `market_breadth` compte les hausses, les baisses et les plus hauts et plus bas sur 52 semaines, dividendes compris. `valuation_metrics` donne la capitalisation et les ratios cours/bénéfice, cours/valeur comptable et cours/chiffre d’affaires |
+| Taux et macroéconomie | Courbe quotidienne du Trésor américain et séries FRED dans `macro_indicators` (VIX, écart de rendement des obligations à haut rendement et taux effectif des fonds fédéraux) |
+
+FRED fournit les trois dernières années de l’écart de rendement. Utilisez `end` pour filtrer les dates d’observation. Les CSV ne précisent ni l’heure de publication ni l’historique des révisions. La table `macro_indicators` refuse donc `as_of`.
 
 Les cours couvrent les actions cotées, les ADR, les ETF et les fonds fermés. Les titres de gré à gré, les options et les transactions hors séance sont exclus.
 
