@@ -6,6 +6,10 @@ on:
     - cron: "0 5 * * 1"
   workflow_dispatch:
   workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -14,19 +18,24 @@ jobs:
   windows:
     uses: ./.github/workflows/tests.yml
     with:
+      ref: ${{ inputs.ref }}
       os: windows-latest
       shards: '["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]'
 
   macos:
     uses: ./.github/workflows/tests.yml
     with:
-      os: macos-latest
+      ref: ${{ inputs.ref }}
+      # Keep weekly Apple Silicon coverage. Use the Intel pool for releases and
+      # manual checks so arm64 capacity shortages cannot block publication.
+      os: ${{ github.event_name == 'schedule' && 'macos-latest' || 'macos-26-intel' }}
       shards: '["1/3", "2/3", "3/3"]'
 
   # What a new pip user gets: the newest Python we claim and the newest allowed dependencies.
   newest:
     uses: ./.github/workflows/tests.yml
     with:
+      ref: ${{ inputs.ref }}
       os: ubuntu-latest
       python: "3.13"
       newest: true

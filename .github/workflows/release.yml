@@ -1,10 +1,18 @@
-# Push a tag such as v1.0.0 to release. Run by hand, it checks everything and publishes nothing.
+# Push a version tag to release. A manual run is a dry run unless retry_tag is set.
 name: Release
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      retry_tag:
+        description: "Publish an existing tag from main (e.g. v1.0.0). Leave empty for a dry run."
+        type: string
+        required: false
+
+env:
+  RELEASE_TAG: ${{ inputs.retry_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
 permissions:
   contents: read
@@ -15,6 +23,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -22,13 +32,22 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Require a commit that is on main
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Pin the build and every test to the same commit on main
+        id: source
+        env:
+          RETRY_TAG: ${{ inputs.retry_tag }}
+        run: |
+          sha=$GITHUB_SHA
+          if [[ -n "$RETRY_TAG" ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$RETRY_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            sha=$(git rev-parse --verify "refs/tags/$RETRY_TAG^{commit}")
+          fi
+          git merge-base --is-ancestor "$sha" origin/main
+          git checkout --detach "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup
       - name: Build and inspect all three packages
-        env:
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-        run: uv run --no-sync python scripts/check_release.py --out-dir dist ${TAG:+--expect-tag "$TAG"}
+        run: uv run --no-sync python scripts/check_release.py --out-dir dist ${RELEASE_TAG:+--expect-tag "$RELEASE_TAG"}
       - name: Refuse a version already on PyPI with other contents
         run: uv publish --dry-run --trusted-publishing never --check-url https://pypi.org/simple/ dist/*.whl dist/*.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -38,17 +57,22 @@ jobs:
           if-no-files-found: error
 
   linux:
+    needs: build
     uses: ./.github/workflows/tests.yml
     with:
+      ref: ${{ needs.build.outputs.sha }}
       os: ubuntu-latest
       shards: '["1/4", "2/4", "3/4", "4/4"]'
 
   full:
+    needs: build
     uses: ./.github/workflows/full.yml
+    with:
+      ref: ${{ needs.build.outputs.sha }}
 
   # Each PyPI project trusts a separate GitHub environment in this workflow.
   publish:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || (github.ref == 'refs/heads/main' && inputs.retry_tag != '')
     needs: [build, linux, full]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -70,7 +94,7 @@ jobs:
           path: dist/
       - name: Publish the project's wheel and source distribution to PyPI
         run: |
-          base="dist/${PROJECT//-/_}-${GITHUB_REF_NAME#v}"
+          base="dist/${PROJECT//-/_}-${RELEASE_TAG#v}"
           uv publish --trusted-publishing always --check-url https://pypi.org/simple/ \
             "$base"-*.whl "$base.tar.gz"
 
@@ -82,7 +106,7 @@ jobs:
       - *setup-uv
       - name: Install from PyPI and run
         run: |
-          version=${GITHUB_REF_NAME#v}
+          version=${RELEASE_TAG#v}
           for _ in 1 2 3 4 5 6; do
             if uvx --refresh --from "usequity==$version" useq --version; then exit 0; fi
             sleep 20
@@ -91,7 +115,6 @@ jobs:
 
   # Both plugins require the exact version of usequity that just passed verification.
   publish-plugins:
-    if: github.event_name == 'push'
     needs: verify
     strategy:
       fail-fast: false
@@ -123,5 +146,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "USEquity $GITHUB_REF_NAME" \
+          gh release create "$RELEASE_TAG" --verify-tag --title "USEquity $RELEASE_TAG" \
             --notes-file dist/NOTES.md dist/*.whl dist/*.tar.gz dist/SHA256SUMS.txt
