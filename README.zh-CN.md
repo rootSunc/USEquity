@@ -1,10 +1,10 @@
 <div align="center">
 
-# USEquity
+# USEquity：无幸存者偏差的美股数据
 
-**基于 DuckDB 与 DuckLake 的开源本地美股数据湖（CRSP / Compustat 开源平替）。**
+**开源本地美股数据库，面向量化回测，可作为 CRSP 与 Compustat 的替代方案。**
 
-*无幸存者偏差、严格按披露时间截断（Point-in-Time）的美股研究底座，支持 Python、SQL 与 AI Agent (MCP)。*
+*保留退市股、历史代码和按披露时间截断的 SEC 财报，用 Python、DuckDB SQL 或 AI Agent 查询。*
 
 [![CI](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/usequity?style=flat-square&color=0969da)](https://pypi.org/project/usequity/)
@@ -17,9 +17,27 @@
 
 [English](README.md) | **简体中文** | [日本語](README.ja.md) | [Español](README.es.md) | [Français](README.fr.md)
 
-<img src="docs/assets/data-flow.svg" width="900" alt="USEquity 将行情、SEC 申报和宏观数据写入本地 Parquet 文件，由 DuckLake 管理，支持 Python、DuckDB SQL、useq 命令行与 MCP 查询。">
+无需 API 密钥，也不用克隆仓库，直接运行：
+
+```sh
+uvx --from usequity useq demo
+```
+
+<img src="docs/assets/useq-demo.gif" width="900" alt="一行命令运行 uvx --from usequity useq demo 与 DuckDB SQL 查询的终端动图演示。">
 
 </div>
+
+## 真实美股数据里的幸存者偏差
+
+在 2016 年首个交易日等额买入当时全部美股普通股，持有十年。这 4,569 只股票里，有 2,059 只到 2025 年底已经离开交易所。如果只用今天还在的股票回测，收益会高估 **34 个百分点**，约合每年 1.3 个百分点。
+
+| 持有区间 | 买入股票数 | 后来离开交易所 | 全部股票 | 只留幸存者 | 高估 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2016–2020 | 4,569 | 1,332 | +85.0% | +89.7% | **4.7 个百分点** |
+| 2021–2025 | 4,898 | 1,295 | +40.1% | +45.5% | **5.4 个百分点** |
+| 2016–2025 | 4,569 | 2,059 | +185.6% | +219.4% | **33.9 个百分点** |
+
+退市所得再投资到剩余股票，金额未知的按最后收盘价计算。有了自己的全市场数据湖，可以用 [survivorship_bias.py](examples/survivorship_bias.py) 重算。
 
 ## 为什么选择 USEquity？
 
@@ -33,6 +51,7 @@
 | 严格按 EDGAR 受理时间戳截断的 Point-in-Time 财报（`as_of`） | 支持 | 不支持 | 支持 |
 | 本地毫秒级 DuckDB SQL + Polars + 快照级完全复现 | 支持 | 不支持 | 仅远程 |
 | 内置防幻觉护栏的只读 AI Agent MCP 服务 | 支持 | 不支持 | 不支持 |
+| 日线历史起点 | 2016 年（全市场） | 因股票而异（仅当前代码） | 1925 年（CRSP） |
 | 成本 | 免费开源 Apache 2.0（支持数据源免费套餐） | 免费（非官方接口） | 机构商业授权 |
 
 ### 核心特性
@@ -47,11 +66,7 @@
 
 **1. 一行命令跑完退市偏差演示**
 
-无需 `git clone`，也无需配置任何 API 密钥。准备好 Python 3.11+ 与 [uv](https://docs.astral.sh/uv/)（或直接 `pip install usequity`）：
-
-```sh
-uvx --from usequity useq demo
-```
+准备好 Python 3.11+ 与 [uv](https://docs.astral.sh/uv/)，运行 `uvx --from usequity useq demo`。
 
 <details>
 <summary>或用 pip 安装 / 在线运行 Notebook</summary>
@@ -65,11 +80,7 @@ useq demo --open   # 输出回测对比，并直接在浏览器打开本地 Web 
 
 </details>
 
-<p align="center">
-<img src="docs/assets/useq-demo.gif" width="900" alt="一行命令运行 uvx --from usequity useq demo 与 DuckDB SQL 查询的终端动图演示。">
-</p>
-
-演示会在当前目录生成 `sample-lake/` 并运行 2024 年 1 月的每日等权再平衡组合：按最后收盘价计算收益为 **+11.59%**，计入退市兑付后同一组合变为 **−2.41%**（剔除 **−14.00 个百分点**的退市偏差）。
+演示会用虚构行情在当前目录生成 `sample-lake/`，并运行 2024 年 1 月的每日等权再平衡组合：按最后收盘价计算收益为 **+11.59%**，计入退市兑付后同一组合变为 **−2.41%**（剔除 **−14.00 个百分点**的退市偏差）。
 
 <p align="center">
 <img src="docs/assets/delisting-returns.svg#zh-CN" width="900" alt="2024 年 1 月模拟组合从 10,000 美元起步。按最后收盘价计算，月末为 11,159 美元。计入 1 月 12 日的现金收购款后，月末为 9,759 美元。">
@@ -136,6 +147,10 @@ USEquity 内置只读 **Model Context Protocol (MCP)** 服务（`useq mcp`），
 
 ## 33 个数据集一览
 
+<p align="center">
+<img src="docs/assets/data-flow.svg" width="900" alt="USEquity 将行情、SEC 申报和宏观数据写入本地 Parquet 文件，由 DuckLake 管理，支持 Python、DuckDB SQL、useq 命令行与 MCP 查询。">
+</p>
+
 全部数据集均以本地 Parquet + DuckLake 管理，详见[数据口径说明](docs/methodology.md)与[数据契约](contracts/v1.0.0.json)。
 
 | 分类 | 数据集 | 核心研究能力 |
@@ -170,14 +185,9 @@ useq sync                     # 日常增量更新并自动补齐缺口
 useq status                   # 查看各表覆盖情况
 ```
 
-- **方式 A（零商业 Key 起步）：** 安装 `pip install usequity usequity-yahoo`，即可免费同步自选股行情 + 完整 SEC EDGAR、FINRA、FRED 与美债数据。
-- **跳过 3 GB 首次 SEC 拉取：** 首次全量同步 SEC 数据约 3 GB，可在首次 `sync` 前先校验并导入预构建的 SEC 五表快照：
-  ```sh
-  useq sec verify <本地路径或URL>
-  useq sec import <本地路径或URL>
-  useq sync
-  ```
-- **方式 B（全市场无幸存者偏差）：** 在 `~/.config/usequity/credentials.toml` 配置 Alpaca 与 Massive（原 Polygon.io）密钥，详见[数据源配置](docs/en/getting-started/configuration.md)与[历史行情回补](docs/en/getting-started/quickstart.md#add-price-history)。
+- **不用 API 密钥：** 加装 `usequity-yahoo` 即可同步自选股。SEC EDGAR、FINRA、FRED 与美债数据同样无需密钥。
+- **全市场，含退市股：** [配置免费的 Alpaca 与 Massive 密钥](docs/en/getting-started/configuration.md)，再[回补历史行情](docs/en/getting-started/quickstart.md#add-price-history)。
+- **跳过首次约 3 GB 的 SEC 下载：** 首次 `sync` 前，先用 `useq sec verify <路径或URL>` 校验预构建副本，再用 `useq sec import <路径或URL>` 导入。
 
 > **Windows 用户请勿移动、重命名或复制数据湖目录。** 副本仍指向原始文件，清理副本可能会删除原始数据。
 

@@ -1,8 +1,8 @@
 <div align="center">
 
-# USEquity
+# USEquity : données boursières américaines sans biais du survivant
 
-**Alternative locale et open source à CRSP et Compustat sur DuckDB et DuckLake — pour Python, SQL et les agents IA (MCP).**
+**Base de données locale et open source pour le backtesting. Une alternative à CRSP et Compustat avec Python, DuckDB SQL et les agents IA (MCP).**
 
 [![CI](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/usequity?style=flat-square&color=0969da)](https://pypi.org/project/usequity/)
@@ -15,9 +15,17 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [Español](README.es.md) | **Français**
 
-<img src="docs/assets/data-flow.svg" width="900" alt="USEquity enregistre les cours, les documents de la SEC et les indicateurs économiques dans des fichiers Parquet locaux gérés par DuckLake. Interrogez-les avec Python, DuckDB SQL ou la commande useq.">
+```sh
+uvx --from usequity useq demo
+```
+
+<img src="docs/assets/useq-demo.gif" width="900" alt="Démonstration dans le terminal de uvx --from usequity useq demo et d’une requête DuckDB SQL sur les rendements à la radiation.">
 
 </div>
+
+## Le biais du survivant sur des données réelles
+
+Supposons que vous achetiez à parts égales les 4 569 actions ordinaires cotées aux États-Unis à la première séance de 2016, puis que vous les conserviez dix ans. Fin 2025, 2 059 d’entre elles avaient quitté la cote. En ne gardant que les titres encore cotés, le rendement passe de **+185,6 %** à **+219,4 %**, soit environ 34 points de trop. Les paiements à la radiation sont réinvestis dans les autres titres. Si le montant est inconnu, le dernier cours de clôture est retenu. [Script du calcul](examples/survivorship_bias.py)
 
 ## Points forts
 
@@ -95,6 +103,10 @@ USEquity intègre un serveur MCP en lecture seule (`useq mcp`) doté de garde-fo
 ```
 
 ## Sources et mises à jour quotidiennes
+
+<p align="center">
+<img src="docs/assets/data-flow.svg" width="900" alt="USEquity enregistre les cours, les documents de la SEC et les indicateurs économiques dans des fichiers Parquet locaux gérés par DuckLake. Interrogez-les avec Python, DuckDB SQL ou la commande useq.">
+</p>
 
 USEquity propose [33 jeux de données](docs/methodology.md). [Configurez les sources](docs/en/getting-started/configuration.md), puis créez un lac distinct pour les données de marché. Son emplacement par défaut est `~/usequity`.
 

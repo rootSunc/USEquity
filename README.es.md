@@ -1,8 +1,8 @@
 <div align="center">
 
-# USEquity
+# USEquity: datos de la bolsa de EE. UU. sin sesgo de supervivencia
 
-**Alternativa local y de código abierto a CRSP y Compustat sobre DuckDB y DuckLake para Python, SQL y agentes de IA (MCP).**
+**Base de datos local y de código abierto para backtesting. Una alternativa a CRSP y Compustat con Python, DuckDB SQL y agentes de IA (MCP).**
 
 [![CI](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/usequity?style=flat-square&color=0969da)](https://pypi.org/project/usequity/)
@@ -15,9 +15,17 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | **Español** | [Français](README.fr.md)
 
-<img src="docs/assets/data-flow.svg" width="900" alt="USEquity guarda cotizaciones, documentos de la SEC e indicadores económicos en archivos Parquet locales gestionados por DuckLake. Puedes consultarlos con Python, DuckDB SQL o el comando useq.">
+```sh
+uvx --from usequity useq demo
+```
+
+<img src="docs/assets/useq-demo.gif" width="900" alt="Demostración en la terminal de uvx --from usequity useq demo y una consulta de rentabilidades por exclusión con DuckDB SQL.">
 
 </div>
+
+## El sesgo de supervivencia con datos reales
+
+Imagina que compras a partes iguales las 4569 acciones ordinarias que cotizaban en EE. UU. en la primera sesión de 2016 y las mantienes diez años. A finales de 2025, 2059 ya no cotizaban en bolsa. Si solo cuentas las que siguen cotizando, la rentabilidad sube del **+185,6 %** al **+219,4 %**, unos 34 puntos porcentuales de más. Los pagos por exclusión se reinvierten en las demás acciones. Si se desconoce el importe, se usa el último cierre. [Script del cálculo](examples/survivorship_bias.py)
 
 ## Funciones principales
 
@@ -95,6 +103,10 @@ USEquity incluye un servidor MCP de solo lectura (`useq mcp`) con salvaguardas f
 ```
 
 ## Fuentes de datos y actualizaciones diarias
+
+<p align="center">
+<img src="docs/assets/data-flow.svg" width="900" alt="USEquity guarda cotizaciones, documentos de la SEC e indicadores económicos en archivos Parquet locales gestionados por DuckLake. Puedes consultarlos con Python, DuckDB SQL o el comando useq.">
+</p>
 
 USEquity ofrece [33 conjuntos de datos](docs/methodology.md). [Configura las fuentes](docs/en/getting-started/configuration.md) y crea un lago independiente para los datos de mercado. La ubicación predeterminada es `~/usequity`.
 

@@ -1,5 +1,10 @@
 site_name: USEquity
-site_description: Build, query and maintain a local US equity research lake
+site_url: https://rootsunc.github.io/USEquity/
+site_description: >-
+  Open-source US stock market database for backtesting, with delisted stocks,
+  point-in-time SEC fundamentals, Python, DuckDB SQL and MCP.
+repo_url: https://github.com/rootSunc/USEquity
+repo_name: rootSunc/USEquity
 docs_dir: docs/en
 site_dir: site
 theme:

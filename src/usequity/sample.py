@@ -26,7 +26,7 @@ LAST = {DEAD: DEAD_LAST, LATE: LATE_LAST}
 
 
 def example_options(argv: list[str] | None = None) -> dict:
-    """Common date bounds and snapshot selection for the three example scripts."""
+    """Common date bounds and snapshot selection for the example scripts."""
     parser = argparse.ArgumentParser()
     parser.add_argument("root", nargs="?", type=Path)
     parser.add_argument("--start", type=date.fromisoformat)

@@ -1,10 +1,10 @@
 <div align="center">
 
-# USEquity
+# USEquity: US stock market data without survivorship bias
 
-**Open-source, local CRSP & Compustat alternative on DuckDB and DuckLake.**
+**An open-source, local alternative to CRSP and Compustat for backtesting.**
 
-*Survivorship-bias-free, point-in-time U.S. equity data for Python, SQL, and AI agents.*
+*Delisted stocks, historical tickers and point-in-time SEC fundamentals. Query them with Python, DuckDB SQL or AI agents.*
 
 [![CI](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/usequity?style=flat-square&color=0969da)](https://pypi.org/project/usequity/)
@@ -17,12 +17,27 @@
 
 **English** | [简体中文](https://github.com/rootSunc/USEquity/blob/main/README.zh-CN.md) | [日本語](https://github.com/rootSunc/USEquity/blob/main/README.ja.md) | [Español](https://github.com/rootSunc/USEquity/blob/main/README.es.md) | [Français](https://github.com/rootSunc/USEquity/blob/main/README.fr.md)
 
-<picture>
-  <source srcset="docs/assets/data-flow.svg" type="image/svg+xml">
-  <img src="https://raw.githubusercontent.com/rootSunc/USEquity/main/docs/assets/data-flow.svg" width="900" alt="USEquity syncs market data, SEC filings and economic series to local Parquet files managed by DuckLake. Query them with Python, DuckDB SQL, the useq CLI or MCP.">
-</picture>
+Try it now, with no API key and nothing to clone:
+
+```sh
+uvx --from usequity useq demo
+```
+
+<img src="https://raw.githubusercontent.com/rootSunc/USEquity/main/docs/assets/useq-demo.gif" width="900" alt="Animated terminal demo running uvx --from usequity useq demo and querying delisting returns with DuckDB SQL.">
 
 </div>
+
+## Survivorship bias in real US stock data
+
+Buy every US common stock trading on the first session of 2016, in equal amounts, and hold for ten years. Of those 4,569 stocks, 2,059 had left the exchanges by the end of 2025. Leave them out, as a list of today's tickers does, and the return looks **34 percentage points** higher, or about 1.3 points a year.
+
+| Holding period | Stocks bought | Later left the exchanges | All stocks | Survivors only | Overstated by |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2016–2020 | 4,569 | 1,332 | +85.0% | +89.7% | **4.7 pp** |
+| 2021–2025 | 4,898 | 1,295 | +40.1% | +45.5% | **5.4 pp** |
+| 2016–2025 | 4,569 | 2,059 | +185.6% | +219.4% | **33.9 pp** |
+
+Delisting payouts are reinvested across the remaining stocks. Unknown payouts count at the last close. Run [survivorship_bias.py](https://github.com/rootSunc/USEquity/blob/main/examples/survivorship_bias.py) on your own full-market lake to repeat the comparison.
 
 ## Why USEquity?
 
@@ -36,6 +51,7 @@ Free price scripts silently inflate backtests: delisted stocks vanish, restated 
 | Point-in-time SEC financials by exact EDGAR acceptance time (`as_of`) | Yes | No | Yes |
 | Local millisecond DuckDB SQL + Polars + reproducible snapshots | Yes | No | Remote only |
 | Read-only AI Agent MCP server with anti-hallucination guardrails | Yes | No | No |
+| Start of daily price history | 2016 (full market) | Varies (current tickers) | 1925 (CRSP) |
 | Cost | Free & Apache 2.0 (free vendor tiers supported) | Free (unofficial) | Enterprise license |
 
 ### Core Guarantees
@@ -50,11 +66,7 @@ Free price scripts silently inflate backtests: delisted stocks vanish, restated 
 
 **1. Run the instant delisting-bias demo**
 
-No repository clone and no API keys required. Using Python 3.11+ and [uv](https://docs.astral.sh/uv/) (or `pip install usequity`):
-
-```sh
-uvx --from usequity useq demo
-```
+Run `uvx --from usequity useq demo` with Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
 <details>
 <summary>Or install with pip / run in browser</summary>
@@ -68,11 +80,7 @@ You can also run the interactive walkthrough directly in [Google Colab](https://
 
 </details>
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/rootSunc/USEquity/main/docs/assets/useq-demo.gif" width="900" alt="Animated terminal demo running uvx --from usequity useq demo and querying delisting returns with DuckDB SQL.">
-</p>
-
-The demo builds `sample-lake/` and runs a daily equal-weight portfolio over January 2024. Valuing each stock at its last close gives **+11.59%**; accounting for delisting payouts turns the exact same portfolio into **−2.41%** (**−14.00 pp** of delisting bias removed).
+The demo builds `sample-lake/` from invented prices and runs a daily equal-weight portfolio over January 2024. Valuing each stock at its last close gives **+11.59%**; accounting for delisting payouts turns the exact same portfolio into **−2.41%** (**−14.00 pp** of delisting bias removed).
 
 <p align="center">
 <picture>
@@ -145,6 +153,13 @@ Add USEquity to **Claude Desktop**, **Cursor**, **Claude Code**, or any MCP clie
 
 ## 33 Datasets at a Glance
 
+<p align="center">
+<picture>
+  <source srcset="docs/assets/data-flow.svg" type="image/svg+xml">
+  <img src="https://raw.githubusercontent.com/rootSunc/USEquity/main/docs/assets/data-flow.svg" width="900" alt="USEquity syncs market data, SEC filings and economic series to local Parquet files managed by DuckLake. Query them with Python, DuckDB SQL, the useq CLI or MCP.">
+</picture>
+</p>
+
 Every table is stored as local Parquet managed by DuckLake and queryable via Polars, DuckDB SQL, CLI, or MCP. See the [full methodology](https://github.com/rootSunc/USEquity/blob/main/docs/methodology.md) and [schema contract](https://github.com/rootSunc/USEquity/blob/main/contracts/v1.0.0.json).
 
 | Category | Datasets | Key Research Capabilities |
@@ -179,14 +194,9 @@ useq sync                     # incremental sync & gap retries
 useq status                   # coverage summary
 ```
 
-- **Tier 0 (Zero vendor API keys):** Install `pip install usequity usequity-yahoo` to sync a watchlist plus SEC EDGAR, FINRA, FRED, and Treasury datasets.
-- **Fast SEC bootstrap:** The first full SEC EDGAR fill downloads ~3 GB. To skip that download, verify and import a prebuilt five-table SEC copy before your first `sync`:
-  ```sh
-  useq sec verify <path-or-url>
-  useq sec import <path-or-url>
-  useq sync
-  ```
-- **Tier 1 (Full survivorship-free U.S. market):** Configure Alpaca and Massive (formerly Polygon.io) keys in `~/.config/usequity/credentials.toml` — see [Sources and keys](https://github.com/rootSunc/USEquity/blob/main/docs/en/getting-started/configuration.md) and [Backfill prices](https://github.com/rootSunc/USEquity/blob/main/docs/en/getting-started/quickstart.md#add-price-history).
+- **Without API keys:** add `usequity-yahoo` to sync a watchlist. SEC EDGAR, FINRA, FRED and Treasury data need no key either.
+- **Full market, delisted stocks included:** [add free Alpaca and Massive keys](https://github.com/rootSunc/USEquity/blob/main/docs/en/getting-started/configuration.md), then [backfill prices](https://github.com/rootSunc/USEquity/blob/main/docs/en/getting-started/quickstart.md#add-price-history).
+- **Skip the first 3 GB SEC download:** check a prebuilt copy with `useq sec verify <path-or-url>`, then load it with `useq sec import <path-or-url>` before the first `sync`.
 
 > **On Windows, keep the lake in its original directory.** Moving or renaming breaks file references. A copy still points to the original files, so cleaning it up can delete them.
 

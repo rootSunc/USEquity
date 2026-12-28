@@ -73,6 +73,17 @@ def check_readmes(root: Path) -> list[str]:
     return broken
 
 
+def check_sitemap(site: Path, site_url: str) -> None:
+    """Search engines need the absolute address of every page."""
+    listed = set(re.findall(r"<loc>([^<]+)</loc>", (site / "sitemap.xml").read_text("utf-8")))
+    pages = {
+        urljoin(site_url, path.relative_to(site).as_posix().removesuffix("index.html"))
+        for path in site.rglob("index.html")
+    }
+    if listed != pages:
+        raise SystemExit(f"Sitemap differs from the built pages: {sorted(listed ^ pages)}")
+
+
 def check_search(site: Path) -> None:
     """Keep all datasets and troubleshooting topics in the search index."""
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -91,6 +102,9 @@ if __name__ == "__main__":
     if broken := check_readmes(ROOT):
         raise SystemExit("Broken README links\n" + "\n".join(broken))
     subprocess.run([sys.executable, "-m", "mkdocs", "build", "--strict"], cwd=ROOT, check=True)
+    config = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    site_url = re.search(r"^site_url: (\S+)$", config, re.MULTILINE).group(1)
+    check_sitemap(SITE, site_url)
     check_search(SITE)
-    if broken := check_links(SITE, "http://localhost/"):
+    if broken := check_links(SITE, site_url):
         raise SystemExit("Broken documentation links\n" + "\n".join(broken))

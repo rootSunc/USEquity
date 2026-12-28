@@ -10,6 +10,44 @@ from pathlib import Path
 DOCS = Path(__file__).resolve().parent
 PROJECT = DOCS.parent
 GUIDES = PROJECT / "src/usequity/console/assets/guides.json"
+# Search engines show these titles and summaries.
+SEARCH = {
+    "index.md": (
+        "US stock market data without survivorship bias",
+        "Open-source US stock market database for backtesting. Keep delisted stocks, "
+        "historical tickers and point-in-time SEC fundamentals in local Parquet files.",
+    ),
+    "getting-started/quickstart.md": (
+        "Quickstart: build a local US stock database in Python",
+        "Try delisting returns without an API key, then build a local US stock database "
+        "with historical prices and SEC filings.",
+    ),
+    "getting-started/configuration.md": (
+        "US stock data sources and API keys",
+        "Set up SEC EDGAR, FINRA, FRED, Alpaca, Massive and Yahoo Finance as sources of "
+        "US stock data. See which ones need an API key.",
+    ),
+    "datasets/catalog.md": (
+        "US stock datasets: prices, SEC filings, 13F and short interest",
+        "Browse datasets for daily prices, delisting returns, SEC fundamentals, insider "
+        "trades, 13F holdings, short interest and macro rates.",
+    ),
+    "methodology.md": (
+        "Methodology: delisting returns and point-in-time fundamentals",
+        "How USEquity calculates delisting returns, follows ticker changes and dates SEC "
+        "fundamentals, with the coverage limits of each dataset.",
+    ),
+    "query/guide.md": (
+        "Query US stock data with Python and DuckDB SQL",
+        "Load adjusted prices, historical stock universes and point-in-time fundamentals "
+        "with Python, Polars or DuckDB SQL.",
+    ),
+    "query/integrations.md": (
+        "US stock data for AI agents (MCP), live quotes and OpenBB",
+        "Connect Claude, Cursor and other MCP clients to a local US stock database. Get "
+        "live quotes or read the data in OpenBB.",
+    ),
+}
 
 
 def on_config(config):
@@ -17,6 +55,12 @@ def on_config(config):
     config.extra["doc_version"] = version["project"]["version"]
     config.site_name = f"{config.site_name} v{config.extra['doc_version']}"
     return config
+
+
+def on_page_markdown(markdown, page, config, files):
+    if found := SEARCH.get(page.file.src_uri):
+        page.meta["title"], page.meta["description"] = found
+    return markdown
 
 
 def reference(version):

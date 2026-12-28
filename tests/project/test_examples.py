@@ -57,6 +57,26 @@ def test_delisting_returns_change_the_portfolio(lake):
     assert found["with"] < found["without"]
 
 
+def test_survivors_overstate_the_starting_portfolio(lake):
+    found = _example("survivorship_bias").run(lake.root)
+    assert (found["stocks"], found["delisted"], found["unknown_payouts"]) == (4, 2, 0)
+    assert found["overstated_by"] == found["survivors_only"] - found["all_stocks"] > 0
+
+
+def test_survivorship_portfolio_reinvests_delisting_payouts():
+    first, second = date(2024, 1, 3), date(2024, 1, 4)
+    rows = pl.DataFrame(
+        {
+            "security_id": ["stays", "stays", "leaves"],
+            "trade_date": [first, second, first],
+            "ordinary": [1.0, 1.1, 1.0],
+            "terminal": [1.0, 1.0, 0.5],
+        }
+    )
+    # Half of one position is lost, then all the remaining money earns 10%.
+    assert _example("survivorship_bias")._growth(rows) == pytest.approx(0.75 * 1.1 - 1)
+
+
 def test_reaction_window_boundaries_and_same_issuer_classes(lake):
     drift = _example("earnings_drift")
     assert drift.run(lake.root, end=date(2024, 1, 17))["coverage"]["outside_or_no_reaction"] == 1

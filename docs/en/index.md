@@ -1,8 +1,8 @@
 # USEquity
 
-Open-source, local CRSP & Compustat alternative on DuckDB and DuckLake. Keep daily US prices,
-historical tickers, CRSP-style delisting returns, and point-in-time SEC filings in local
-Parquet files — ready for Python, DuckDB SQL, and AI agents (MCP).
+**US stock market data without survivorship bias.** Build a local, open-source database of
+daily prices, delisted stocks, historical tickers and point-in-time SEC filings. Query it with
+Python, DuckDB SQL or an AI agent over MCP.
 
 [Try the 60-second demo](getting-started/quickstart.md){ .md-button .md-button--primary }
 [Browse 33 datasets](datasets/catalog.md){ .md-button }

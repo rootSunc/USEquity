@@ -11,9 +11,10 @@ Run the scripts without a lake path to create or reuse an invented January 2024 
 uv run python examples/momentum.py
 uv run python examples/earnings_drift.py
 uv run python examples/delisting_returns.py
+uv run python examples/survivorship_bias.py
 ```
 
-All three accept a lake path, inclusive session bounds and an optional retained
+They all accept a lake path, inclusive session bounds and an optional retained
 `--snapshot` number. Limit the dates for a large lake. Each script prints coverage and
 at most ten names or events. The Python `run` result includes the full selections.
 
@@ -21,6 +22,7 @@ at most ten names or events. The Python `run` result includes the full selection
 uv run python examples/momentum.py /path/to/lake --start 2024-01-02 --end 2024-01-31
 uv run python examples/earnings_drift.py /path/to/lake --start 2024-01-02 --end 2024-01-31
 uv run python examples/delisting_returns.py /path/to/lake --start 2024-01-02 --end 2024-01-31
+uv run python examples/survivorship_bias.py /path/to/lake --start 2021-01-04 --end 2025-12-31
 ```
 
 - Momentum ranks common stocks at the middle session. Require positive volume and a
@@ -35,3 +37,7 @@ uv run python examples/delisting_returns.py /path/to/lake --start 2024-01-02 --e
   and explicitly missing terminal values from both legs. Compound the terminal value
   only in the second leg. Last-close estimates are included and counted separately.
   Empty samples return null. Missing categories can overlap.
+- Survivorship buys every common stock trading on the first session in equal amounts and
+  holds. Each delisting payout is spread across the remaining stocks. A second portfolio
+  keeps only stocks that still trade on the last session. An unknown payout or ordinary
+  return keeps the last known value, and `unknown_payouts` counts the affected departures.

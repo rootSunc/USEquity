@@ -1,8 +1,8 @@
 <div align="center">
 
-# USEquity
+# USEquity：生存者バイアスのない米国株データ
 
-**DuckDB と DuckLake で動くオープンソースのローカル CRSP / Compustat 代替。Python・SQL・AI エージェント（MCP）向け米国株データレイク。**
+**バックテスト向けのオープンソース米国株データベース。CRSP / Compustat のローカル代替として、Python・DuckDB SQL・AI エージェント（MCP）から使えます。**
 
 [![CI](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/usequity?style=flat-square&color=0969da)](https://pypi.org/project/usequity/)
@@ -15,9 +15,17 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **日本語** | [Español](README.es.md) | [Français](README.fr.md)
 
-<img src="docs/assets/data-flow.svg" width="900" alt="USEquity は株価、SEC 提出書類、経済指標をローカルの Parquet ファイルに保存します。DuckLake が管理し、Python、DuckDB SQL、useq コマンドから参照できます。">
+```sh
+uvx --from usequity useq demo
+```
+
+<img src="docs/assets/useq-demo.gif" width="900" alt="ターミナルで uvx --from usequity useq demo を実行し、DuckDB SQL で上場廃止リターンを照会するデモ。">
 
 </div>
+
+## 実際の米国株データで見る生存者バイアス
+
+2016 年最初の取引日に、上場していた米国普通株 4,569 銘柄を均等額で購入し、10 年間保有したとします。2025 年末までに 2,059 銘柄が取引所から姿を消しました。現在も残る銘柄だけで計算すると、リターンは **+185.6%** ではなく **+219.4%** となり、約 34 ポイント過大になります。上場廃止時の受取額は残りの銘柄に再投資し、金額が不明な場合は最終終値を使います。[計算スクリプト](examples/survivorship_bias.py)
 
 ## 特長
 
@@ -95,6 +103,10 @@ USEquity には、金融データ特有のハルシネーションを防ぐ読�
 ```
 
 ## データソースと日々の更新
+
+<p align="center">
+<img src="docs/assets/data-flow.svg" width="900" alt="USEquity は株価、SEC 提出書類、経済指標をローカルの Parquet ファイルに保存します。DuckLake が管理し、Python、DuckDB SQL、useq コマンドから参照できます。">
+</p>
 
 USEquity は [33 種類のデータセット](docs/methodology.md)を扱います。[データソースを設定](docs/en/getting-started/configuration.md)し、実データ用に別のデータレイクを作成します。既定の保存先は `~/usequity` です。
 
