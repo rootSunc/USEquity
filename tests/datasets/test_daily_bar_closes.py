@@ -109,3 +109,47 @@ def test_the_upgrade_gives_bars_stored_before_it_last_and_close_basis(tmp_path):
         (5.0, 5.0, "last_sale"),
         (10.9, 11.0, "official_close"),
     ]
+
+
+def _traded(rows):
+    """(symbol, low, high, last, volume) on one day."""
+    return pl.DataFrame(
+        [(D1, s, last, high, low, last, float(volume)) for s, low, high, last, volume in rows],
+        schema=["trade_date", "symbol", "open", "high", "low", "close", "volume"],
+        orient="row",
+    )
+
+
+OUTLYING = [
+    # Sabre 2020-03-20: an official close no trade of the day came near.
+    ("SABR", 3.31, 4.40, 3.36, 11_000_000),
+    # Within a fifth of the range, a stray lot, and no trade at all: the official close stands.
+    ("NEAR", 10.0, 10.5, 10.2, 1_000_000),
+    ("ODDW", 0.15, 0.15, 0.15, 163),
+    ("IDLE", 5.0, 5.0, 5.0, 0),
+]
+REPORTED = {"SABR": 0.50, "NEAR": 8.6, "ODDW": 0.10, "IDLE": 9.0}
+
+
+def test_an_official_close_far_outside_the_days_trades_is_not_the_close():
+    official = _official([(D1, s, p, "official_close") for s, p in REPORTED.items()])
+    out = closes.priced(_traded(OUTLYING), official)
+    assert dict(out.select("symbol", "close").rows()) == {**REPORTED, "SABR": 3.36}
+    assert out.filter(pl.col("symbol") == "SABR")["close_basis"].to_list() == ["last_sale"]
+
+
+def test_the_upgrade_puts_the_last_sale_back_in_stored_bars(tmp_path):
+    lake = _lake(tmp_path)
+    stored = _traded(OUTLYING).with_columns(
+        last=pl.col("close"),
+        close=pl.col("symbol").replace_strict(REPORTED),
+        close_basis=pl.lit("official_close"),
+    )
+    with lake.write("before") as write:
+        write.put("daily_bars", stored)
+        write.commit()
+    assert closes.repair_outliers(lake, apply=False) == {"affected": 1}
+    assert closes.repair_outliers(lake, apply=True) == {"affected": 1}
+    assert closes.repair_outliers(lake, apply=True) == {"affected": 0}
+    after = dict(lake.load("daily_bars").select("symbol", "close").rows())
+    assert after == {**REPORTED, "SABR": 3.36}

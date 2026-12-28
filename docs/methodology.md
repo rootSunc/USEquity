@@ -34,7 +34,8 @@ of prices you load may be smaller than the membership count.
 ### `security_events`
 
 Look up listings, ticker changes and delistings. Check the reported reason
-and the last trading date before interpreting the final return.
+and the last trading date before interpreting the final return. A delisting
+the source leaves undated is placed on the day after the last bar.
 
 ## Prices and actions
 
@@ -43,7 +44,8 @@ and the last trading date before interpreting the final return.
 Read unadjusted regular-session prices from 2016, one row per ticker per
 session. `symbol` is the ticker on that day. `close` uses the official close
 when available and falls back to the last sale. `last` always shows the
-last sale.
+last sale. An official close more than about 20% outside the day's range is
+not used when the stock traded; `official_closes` keeps it as reported.
 
 Filter by asset type and date when selecting common stocks. Some tickers
 belong to preferred shares, warrants, rights or units. A reference type may
@@ -135,6 +137,9 @@ warrant does not establish its value on delivery.
 Both measure the change since the preceding bar of the same security.
 Expect missing values on the first observation, after long trading gaps
 and on some flagged prices or inferred splits.
+
+`missing_spin_off_price` marks a `ret` that leaves out shares received at an
+unknown price.
 
 Check `delisting_return` on the last bar of a delisted security. Treat
 `delisting_return_estimated` as an estimate of the last close, redemption,
@@ -396,7 +401,12 @@ Some covers tag the count in the wrong unit, such as 89.8 billion shares
 for 89.8 million. The `unit_error` check compares a new count with the last
 usable count for the security or unmapped class. It checks jumps near a
 factor of 1,000 and moves larger than about 3,162 times in either direction.
-There is no comparison for the first report. A genuine change may be flagged.
+The first report has no comparison, so only one above 50 billion securities
+is flagged. So are the 1 to 1,000 shares a parent holds. A genuine change may
+be flagged.
+
+`symbol_of_other_issuer` marks a cover that names the ticker of a company
+reporting for itself. Its count has no `security_id`.
 
 Consecutive filings on the new scale can confirm it. A decrease needs two
 reports, an increase four because overstated counts can persist for several

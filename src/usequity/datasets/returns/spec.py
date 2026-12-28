@@ -3,6 +3,7 @@ from __future__ import annotations
 from equitylake_core.spec import DatasetSpec, Rule
 
 from usequity.datasets import flags
+from usequity.datasets.adj_factors.spec import MISSING_SPIN_OFF_PRICE
 
 DELISTING_RETURN_ESTIMATED = "delisting_return_estimated"
 DELISTING_RETURN_MISSING = "delisting_return_missing"
@@ -43,6 +44,10 @@ FLAGS = {
         "or ticker, with no split to explain it: another company may have taken the listing "
         "over; ret and retx are as the closes give them"
     ),
+    MISSING_SPIN_OFF_PRICE: (
+        "shares of another company were distributed on this bar and no price for them is held: "
+        "ret leaves their value out, so it is too low"
+    ),
 }
 #: Where a delisting return's value comes from.
 BASES = (
@@ -62,7 +67,7 @@ BASES = (
 
 SPEC = DatasetSpec(
     name="returns",
-    schema_version=7,
+    schema_version=8,
     description=(
         "One row per row of `daily_bars`, like CRSP's daily RET and RETX, derived from the "
         "bars, `adj_factors`, `corporate_actions`, `security_events` and `filings` and "

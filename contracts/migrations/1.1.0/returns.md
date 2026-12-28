@@ -1,0 +1,15 @@
+# Recompute returns across ticker handovers
+
+Fourteen tickers that another company took over overnight now belong to two
+securities, such as GOLD on January 2, 2019. The false return of that day is
+gone, and the earlier holder has a delisting return where the terms are
+known. A security's first return follows the first bar it traded in. About
+350 ticker changes dated late by the source start on their first session, so
+no return stretches across the days between.
+
+`missing_spin_off_price` marks a bar on which shares of another company were
+distributed at a price the lake does not hold. `ret` leaves their value out
+and is too low. Filter these bars or supply the value yourself.
+
+Every delisted security with a known last bar now has a `delisting_return`
+or `delisting_return_missing`. Run `useq upgrade --apply`, then `useq sync`.

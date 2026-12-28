@@ -18,6 +18,13 @@ Each count is tied to a security by the first of these that applies:
 5. ``sole_listed``: a count without a class, from an issuer with exactly one
    common stock (by type, and not named as a note or preferred) trading within :data:`LISTED_SLACK` of the filing.
 
+A symbol on a cover is typed by the filer, and small filers type tickers of
+companies that have nothing to do with them (FutureFuel's 2024 10-Q says ``F``).
+So a count of another registrant than the security's issuer is left untied while
+that issuer files its own periodic reports, unless both carry the same name; and
+``sole_listed``, which rests on the reference list's CIK alone, needs that CIK to
+carry the security's name or to have named the security on a cover (:mod:`.owners`).
+
 A count without a class in a filing that also counts by share class is the
 issuer's total and is left untied; dimensions that are not share classes
 (consolidated entities, segments, exchanges) do not make it one. Filers name the
@@ -41,7 +48,7 @@ from datetime import timedelta
 
 import polars as pl
 
-from usequity.datasets.shares_outstanding import depositary, units
+from usequity.datasets.shares_outstanding import depositary, owners, units
 from usequity.intervals import attach
 
 #: How far outside its first and last bar a security still counts as listed.
@@ -165,12 +172,14 @@ def derive(
     history: pl.DataFrame,
     securities: pl.DataFrame,
     spans: pl.DataFrame,
+    issuers: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
     """``shares_outstanding``.
 
     *history* is ``security_attributes``; *securities* has ``security_id``,
     ``cik``, ``asset_type`` and ``name``; *spans* has ``security_id``, ``first_bar``,
-    ``last_bar``.
+    ``last_bar``; *issuers* has ``cik``, ``name`` and ``former_names``. *filings*
+    with ``form`` and ``filed`` say when an issuer reports for itself.
     """
     rows = (
         counts(cover, facts, filings).with_row_index("_row").with_columns(_known=units.known_at())
@@ -259,6 +268,8 @@ def derive(
         ]
     )
 
+    stranger = owners.strangers(tied, rows, filings, securities, issuers)
+    tied = tied.filter(~pl.col("_row").is_in(stranger.implode()))
     direct = tied
     tied = _one_count_per_security(direct, rows)
     learned = (
@@ -305,6 +316,9 @@ def derive(
         pl.lit(None, dtype=pl.String).alias("symbol"),
         pl.lit("sole_listed").alias("basis"),
     )
+    doubtful = owners.unsupported(sole, direct, rows, securities, issuers)
+    sole = sole.filter(~pl.col("_row").is_in(doubtful.implode()))
+    stranger = pl.concat([stranger, doubtful])
     several = listed.filter(pl.col("security_id").list.len() > 1)["_row"]
     candidates = pl.concat([tied, sole])
     tied = _one_count_per_security(candidates, rows)
@@ -315,6 +329,8 @@ def derive(
     out = rows.join(tied, on="_row", how="left").with_columns(
         pl.when(pl.col("security_id").is_not_null())
         .then(pl.lit([], dtype=pl.List(pl.String)))
+        .when(pl.col("_row").is_in(stranger.implode()))
+        .then(pl.lit([owners.OTHER_ISSUER]))
         .when(pl.col("_row").is_in(ambiguous.implode()))
         .then(pl.lit(["tie_ambiguous"]))
         .when(pl.col("share_class") != "")

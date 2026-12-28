@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 
 import polars as pl
 from equitylake_core.lake import Commit, Lake
 from equitylake_core.source import Fetcher
 
 from usequity.datasets import securities
-from usequity.datasets.securities import breaks, ciks
+from usequity.datasets.securities import breaks, ciks, ids
 from usequity.health import refreshed_label
 from usequity.roles import Assignment, sources_for
 from usequity.sources import alpaca, openfigi
@@ -162,7 +162,6 @@ def reconcile(
     from equitylake_core.raw import RawArchive
 
     from usequity.datasets.securities import history as dated
-    from usequity.datasets.securities import ids
     from usequity.steps.listings import dated_classes
 
     observed = traded_runs(lake)
@@ -174,3 +173,31 @@ def reconcile(
         found, history, first=first, observed=observed, listings=records
     )
     return ids.assign(revised, spans, previous=history, aliases=aliases, today=today)
+
+
+#: The upgrade that applies today's identity rules to the stored tables.
+MIGRATION = "securities-handovers"
+
+
+def migrate(lake: Lake, *, apply: bool) -> dict[str, int]:
+    """:func:`reconcile` the stored tables, without waiting for the weekly refresh."""
+    tables = ("securities", "security_attributes", securities.ALIASES.name)
+    if not all(lake.revisions(name) for name in tables[:2]):
+        return {"affected": 0}
+    stored = [
+        Lake.load(lake, name) if lake.revisions(name) else pl.DataFrame(schema=ids.ALIASES_SCHEMA)
+        for name in tables
+    ]
+    after = reconcile(lake, *stored, date.today())
+    affected = 0
+    for old, new in zip(stored, after, strict=True):
+        rows = new.select(old.columns).cast(dict(old.schema))
+        affected += rows.join(old, on=old.columns, how="anti", nulls_equal=True).height
+        affected += old.join(rows, on=old.columns, how="anti", nulls_equal=True).height
+    if apply and affected:
+        with lake.write(MIGRATION) as write:
+            for name, rows in zip(tables, after, strict=True):
+                if write.replace(name, rows) != rows.height:
+                    raise ValueError(f"{name}: rejected identity rows")
+            write.commit(message="identity: today's rules on stored securities")
+    return {"affected": affected}

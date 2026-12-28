@@ -3,7 +3,10 @@
 A return runs from the security's previous bar to this one: the previous
 bar under any of its tickers (a rename does not restart it), and when two of
 its tickers traded that day, the one under this bar's ticker. A ticker no
-interval covers is its own security. Every factor row is due on the
+interval covers is its own security. A security starts with the first bar it
+traded in: a ticker's new holder can begin with the old one's frozen close,
+which is no price of its own (Atrium took RNA on a day without a trade, at
+Avidity's $72.80). Every factor row is due on the
 security's first bar on or after its ex-date, and the rows due on one bar
 are multiplied. With ``pf``, ``sf`` and ``df`` their price, share and
 dividend factors and ``P`` the closes:
@@ -48,6 +51,7 @@ from datetime import timedelta
 
 import polars as pl
 
+from usequity.datasets.adj_factors.spec import MISSING_SPIN_OFF_PRICE
 from usequity.datasets.corporate_actions.disclosures import DEFERRED_CASH, RECEIPTS
 from usequity.datasets.corporate_actions.settlements import ACQUIRER_DAYS, TERMINAL
 from usequity.datasets.returns.spec import (
@@ -93,7 +97,7 @@ BOUNCE = 0.25
 #: How near a jump a change of the security's name or ticker marks a reverse merger.
 RENAMED_DAYS = 5
 #: The adj_factors flags a bar a factor is due on carries.
-CARRIED = (SPLIT_INFERRED, SUSPECTED_UNRECORDED_SPLIT)
+CARRIED = (SPLIT_INFERRED, SUSPECTED_UNRECORDED_SPLIT, MISSING_SPIN_OFF_PRICE)
 _NO_FLAGS = pl.lit([], dtype=pl.List(pl.String))
 #: Whose return chain a bar is on: its security, else its own ticker.
 OWNER: pl.Expr = pl.coalesce(pl.col("security_id"), pl.lit("ticker:") + pl.col("symbol"))
@@ -113,24 +117,36 @@ def chain(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> p
     (:data:`JUMP`, :data:`BOUNCE`) on it and the bar after, and the flags of
     :data:`CARRIED` of the factors due on it.
     """
-    volume = pl.col("volume").fill_null(0) > 0 if "volume" in bars.columns else pl.lit(True)
+    known = "volume" in bars.columns
+    volume = pl.col("volume").fill_null(0) > 0 if known else pl.lit(True)
+    carried = (pl.col("volume") == 0).fill_null(False) if known else pl.lit(False)
     owned = _owned(
-        bars.select("symbol", "trade_date", "close", volume.alias("_traded")), history, "trade_date"
+        bars.select(
+            "symbol", "trade_date", "close", volume.alias("_traded"), carried.alias("_carry")
+        ),
+        history,
+        "trade_date",
     )
     traded = pl.col("_traded")
     run = traded.cast(pl.Int32).cum_sum().over("_entity")
     idle = (~traded).cast(pl.Int32).cum_sum().over("_entity", run)
     days = (
         owned.group_by("_entity", "trade_date")
-        .agg(traded.any())
+        .agg(traded.any(), pl.col("_carry").all())
         .sort("_entity", "trade_date")
         .with_columns(pl.col("trade_date").shift(1).over("_entity").alias("prev_date"))
-        .with_columns(run.alias("_run"))
+        .with_columns(
+            run.alias("_run"),
+            (~pl.col("_carry")).cast(pl.Int32).cum_sum().over("_entity").alias("_begun"),
+        )
         .with_columns(idle.alias("_idle"))
         .with_columns(
-            (pl.col("_idle").shift(1).over("_entity").fill_null(0) >= STALE_BARS).alias("_stale")
+            (pl.col("_idle").shift(1).over("_entity").fill_null(0) >= STALE_BARS).alias("_stale"),
+            pl.when(pl.col("_begun").shift(1).over("_entity") > 0)
+            .then(pl.col("prev_date"))
+            .alias("prev_date"),
         )
-        .drop("_traded", "_run", "_idle")
+        .drop("_traded", "_carry", "_run", "_begun", "_idle")
     )
     earlier = owned.select(
         "_entity",

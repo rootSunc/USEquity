@@ -288,14 +288,14 @@ def test_terminal_counts_exclude_nonterminal_flags_and_split_estimates():
     assert counts["estimated"] == counts["unestimated"] == counts["missing"] == 1
 
 
-@pytest.mark.parametrize("prior", [2, 3, 4, 5, 6, 7, 8, 9])
-def test_v10_rebuild_runs_once_and_preserves_unaffected_returns(lake, monkeypatch, prior):
+@pytest.mark.parametrize("prior", [2, 3, 4, 5, 6, 7, 8, 9, 10])
+def test_a_rebuild_runs_once_and_preserves_unaffected_returns(lake, monkeypatch, prior):
     from dataclasses import replace
 
     from usequity.steps import derivations
 
     rule = derivations.DERIVATIONS["returns"]
-    assert rule.version == 10
+    assert rule.version == 11
     with monkeypatch.context() as old:
         old.setitem(derivations.DERIVATIONS, "returns", replace(rule, version=prior))
         test_the_step_writes_returns_once_per_change_of_its_inputs(lake)
@@ -809,3 +809,28 @@ def test_otc_properties_are_estimates_even_when_the_notice_matches_a_frozen_fina
     assert _otc_result(same, frozen=True) == expected
     with pytest.raises(ValueError, match="overlaps"):
         _otc_result(same)
+
+
+def test_a_security_starts_with_the_first_bar_it_traded_in():
+    # A new holder of a ticker can begin with the old one's frozen close.
+    bars = _bars([("T", D[0], 72.8), ("T", D[1], 13.8), ("T", D[2], 14.0)]).with_columns(
+        volume=pl.Series([0, 500, 0])
+    )
+    found = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, NO_FILINGS, TYPES)
+    assert found.sort("trade_date").select("prev_date", "ret").rows() == [
+        (None, None),
+        (None, None),
+        (D[1], pytest.approx(14.0 / 13.8 - 1)),
+    ]
+
+
+def test_a_distribution_without_a_price_is_marked_on_the_return_it_leaves_out():
+    # Under Armour's class C dividend: no bars are held under its first ticker.
+    bars = _bars([("T", D[0], 84.0), ("T", D[1], 42.0)])
+    factors = pl.DataFrame(
+        [(D[1], "T", 1.0, 1.0, 1.0, ["missing_spin_off_price"])],
+        schema=FACTORS_SCHEMA,
+        orient="row",
+    )
+    found = derive(bars, factors, HISTORY, NO_EVENTS, NO_ACTIONS, NO_FILINGS, TYPES)
+    assert found.sort("trade_date")["flags"].to_list() == [[], ["missing_spin_off_price"]]

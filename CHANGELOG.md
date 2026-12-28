@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+This release corrects derived U.S. history: returns across splits, spin-offs
+and ticker handovers, share counts tied to the wrong company, and delistings
+without a value. Follow the
+[upgrade steps](https://github.com/rootSunc/USEquity/blob/main/contracts/migrations/README.md)
+for an existing lake.
+
+### Fixed
+
+- **Ticker handovers.** Fourteen tickers another company took over overnight
+  (such as GOLD, FOX, WES, AABA, HTZ and SAFE) now belong to two securities.
+  False returns of up to −84% are gone and the earlier holders have delisting
+  returns.
+- **Late ticker changes.** About 350 renames the source dates late start on
+  the new ticker's first session.
+- **Spin-offs and exchanges.** `corporate_actions` gains 13 distributions, four
+  share exchanges and nine liquidating payments read from filings. A new
+  ticker's frozen earlier close no longer prices the shares received, and a
+  consolidation on a spin-off's day is recognized. Terms added in a release
+  now reach stored actions at the next sync.
+- **Official closes.** `daily_bars.close` keeps the last sale when the official
+  close lies more than about 20% outside the day's trades (Sabre's $0.50 on
+  2020-03-20).
+- **Share counts.** A cover that names another company's ticker no longer ties
+  its count to that company (`symbol_of_other_issuer`), and `unit_error`
+  catches first reports in the hundreds of billions and the 1 to 1,000 shares
+  a parent holds. Market values above $10 trillion are gone.
+- **Delistings.** Securities the source calls inactive without a date now have a
+  `delisting` event and a `delisting_return` or `delisting_return_missing`.
+
+### Added
+
+- `returns` marks `missing_spin_off_price` where shares received have no price.
+
 ## 1.0.0
 
 First stable release of **USEquity** — an open-source, local DuckDB/DuckLake

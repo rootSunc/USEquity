@@ -166,3 +166,34 @@ def test_events_list_listings_renames_and_delisting_reasons():
     old = rows[("S5", "delisting")]
     assert (old["reason"], old["successor"]) == ("continues", "S6")
     assert not any(row["symbol"] == "NEWCOw" for row in events.iter_rows(named=True))
+
+
+def test_an_undated_delisting_is_dated_from_the_last_bar():
+    attributes = _attributes(
+        [
+            ("APC", None, None, "S1", "unknown", "delisted", "directory", "regular"),
+            ("GONE", None, None, "S2", "unknown", "delisted", "directory", "regular"),
+            ("OLDX", None, D(2022, 1, 3), "S3", "unknown", "delisted", "directory", "regular"),
+        ]
+    )
+    securities = _securities(
+        [
+            # Anadarko: inactive in the reference list, without a date.
+            ("S1", "APC", "CS", "1", False, None),
+            ("S2", "GONE", "CS", "2", False, None),
+            # Its issuer's other stock ended earlier, so nothing continues.
+            ("S3", "OLDX", "CS", "1", False, D(2022, 1, 3)),
+        ]
+    )
+    filings = pl.DataFrame(
+        [("1", "m1", "8-K", D(2019, 8, 8), "2.01")], schema=FILINGS, orient="row"
+    )
+    issuers = pl.DataFrame({"cik": ["1", "2"], "sic": ["1311", "1000"]})
+    bars = pl.DataFrame({"symbol": ["APC", "OLDX"], "trade_date": [D(2019, 8, 8), D(2021, 12, 31)]})
+    events = derive(attributes, securities, filings, issuers, last_bars(attributes, bars))
+    rows = {row["security_id"]: row for row in events.iter_rows(named=True)}
+    assert (rows["S1"]["event_date"], rows["S1"]["last_trade"]) == (D(2019, 8, 9), D(2019, 8, 8))
+    # Without a bar there is no day to give.
+    assert "S2" not in rows
+    # An inactive security of unknown end is no successor.
+    assert rows["S3"]["reason"] != "continues"

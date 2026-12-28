@@ -246,7 +246,7 @@ def test_each_count_is_tied_by_the_most_direct_basis_that_applies():
             "form": ["10-Q"] * 5,
             "filed": [D] * 5,
             "period_end": [D] * 5,
-            "value": [100.0, 50.0, 1.0, 9.0, 1.4e7],
+            "value": [150.0, 50.0, 1.0, 9.0, 1.4e7],
         }
     )
     accepted = datetime(2024, 5, 1, 21, tzinfo=UTC)
@@ -514,9 +514,12 @@ def _series(*counts, security="S", start=0):
         ([35.0e6, 35.1e6, 34.8e9, 35.1e6, 36.2e9, 36.5e6, 36.6e6], [2, 4]),
         # Conflicting reports suspend the new count without rewriting the first.
         ([34604.0, 58.1e6], [1]),
-        # Real changes: a split, a merger's 100 shares, a listing that grew the count 1,786 times.
+        # What a parent holds after a merger, or before a listing, is not the listed count.
+        ([147e6, 148e6, 100.0, 100.0], [2, 3]),
+        ([1000.0, 64.4e6, 64.5e6], [0]),
+        # Real changes: a split, a merger, a listing that grew the count 1,786 times.
         ([10e6, 10e6, 40e6, 41e6], []),
-        ([147e6, 148e6, 100.0, 100.0], []),
+        ([10e6, 10e6, 25e6, 26e6], []),
         ([1.31e6, 1.31e6, 1.31e6, 2.34e9, 2.34e9], []),
         # Confirmation of a consolidation takes effect only at the confirming filing.
         ([1.20e9, 1.20e9, 1.38e9, 1.43e9, 1.85e9, 3.33e10, 3.33e10, 3.57e7, 3.85e7], [7]),
@@ -656,3 +659,71 @@ def test_rows_from_before_the_ratio_column_read_as_one_share_each():
         },
     )
     assert usable(old)["shares"].to_list() == [7.0]
+
+
+def _issuer_case(filer, filer_name, reports, holder_names, *, symbols=("SOLO",), name=None):
+    """One count *filer* gives on D for SOLO, and the periodic reports of SOLO's own issuer."""
+    rows = _cover([(filer, "a1", D, "", 1e8, list(symbols), [])])
+    filings = pl.DataFrame(
+        [("c-solo", f"p{i}", None, "10-Q", day) for i, day in enumerate(reports)],
+        schema={**NO_FILINGS.schema, "form": pl.String, "filed": pl.Date},
+        orient="row",
+    )
+    issuers = pl.DataFrame(
+        {
+            "cik": [filer, "c-solo"] if filer != "c-solo" else [filer],
+            "name": [filer_name, holder_names[0]] if filer != "c-solo" else [filer_name],
+            "former_names": [[], holder_names[1:]] if filer != "c-solo" else [[]],
+        },
+        schema_overrides={"former_names": pl.List(pl.String)},
+    )
+    securities = SECURITIES.with_columns(
+        name=pl.when(pl.col("security_id") == "SO")
+        .then(pl.lit(name or holder_names[0]))
+        .otherwise("name")
+    )
+    found = derive(rows, NO_FACTS, filings, HISTORY, securities, SPANS, issuers)
+    return found.select("security_id", "flags").row(0)
+
+
+def test_a_count_is_not_tied_to_a_security_whose_issuer_reports_for_itself():
+    ford = ["Ford Motor Co"]
+    # FutureFuel's cover says ``F``.
+    assert _issuer_case("c-ff", "FutureFuel Corp.", [date(2024, 2, 6)], ford) == (
+        None,
+        ["symbol_of_other_issuer"],
+    )
+    # The same company under a new registrant, before it or after it stopped reporting.
+    assert _issuer_case("c-new", "Ford Holdings", [date(2024, 2, 6)], ford)[0] == "SO"
+    assert _issuer_case("c-ff", "FutureFuel Corp.", [date(2022, 2, 6)], ford)[0] == "SO"
+    # Nothing filed later can decide.
+    assert _issuer_case("c-ff", "FutureFuel Corp.", [date(2024, 8, 6)], ford)[0] == "SO"
+
+
+def test_a_wrong_cik_in_the_reference_list_says_nothing_about_the_issuer():
+    # Yahoo carried an oil producer's CIK: that company's reports untie nothing.
+    assert (
+        _issuer_case(
+            "c-y", "Yahoo Inc", [date(2024, 2, 6)], ["Example Oil Co"], name="Yahoo! Inc."
+        )[0]
+        == "SO"
+    )
+
+
+def test_a_filer_of_another_name_is_not_tied_by_the_reference_cik_alone():
+    # Guaranty Bancshares carried the CIK of the bank that bought it.
+    buyer = ("c-solo", "Glacier Bancorp, Inc.", [], ["Glacier Bancorp, Inc."])
+    assert _issuer_case(*buyer, symbols=(), name="Guaranty Bancshares, Inc.")[0] is None
+    # A misspelt name, and a cover that names the security itself, are enough.
+    assert (
+        _issuer_case("c-solo", "Cenveo, Inc", [], ["x"], symbols=(), name="Cenevo, Inc.")[0] == "SO"
+    )
+    assert _issuer_case(*buyer, name="Guaranty Bancshares, Inc.")[0] == "SO"
+
+
+def test_a_first_count_in_the_hundreds_of_billions_is_not_a_reference():
+    # BioNTech's first annual reports count shares in thousands, twice over.
+    rows = _series(226.8e9, 241.5e9, 243.2e6, 248.6e6).with_columns(shares_per_security=pl.lit(1.0))
+    assert sorted(errors(rows).to_list()) == [0, 1]
+    # Carnival's: an issue in between hides the round factor.
+    assert errors(_series(684e6, 720e6, 775e6, 932e9, 932e9, 1.08e9)).to_list() == [3, 4]

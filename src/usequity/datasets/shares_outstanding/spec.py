@@ -9,6 +9,7 @@ FLAGS = {
     "classes_not_split": "one count for an issuer with more than one listed common stock",
     "class_not_mapped": "a class no listed security could be tied to (often an unlisted class)",
     "no_listed_security": "the issuer had no listed common stock around the filing",
+    "symbol_of_other_issuer": "the cover names a security whose own issuer reports for itself",
     "tie_ambiguous": "another count of the same filing was tied to the same security as directly",
     "unit_error": "a suspect change of scale relative to earlier share counts",
     "ads_ratio_unknown": "tied to depositary shares whose cover does not say what one represents",
@@ -20,7 +21,7 @@ BASES = ("cover_symbol", "common_class", "title", "class_map", "sole_listed")
 
 SPEC = DatasetSpec(
     name="shares_outstanding",
-    schema_version=3,
+    schema_version=4,
     description=(
         "Common shares outstanding from filing cover pages, tied to the security they count. "
         "One row per filing and share class: the count from `cover_pages` (SEC Notes data "

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import polars as pl
 from duckdb import CatalogException
+from equitylake_core.catalog import CATALOG_FILE
 from equitylake_core.lake import Lake, Scan
 from equitylake_core.read import as_of_moment, empty, latest
 from equitylake_core.read import load as read
@@ -117,6 +118,21 @@ class USLake(Lake):
 
     def __init__(self, root, registry, adjustment=None, identity=None):
         super().__init__(root, registry, adjustment or SplitAdjustment(), identity or IDENTITY)
+
+    @classmethod
+    def init(cls, root, registry, adjustment=None, identity=None):
+        """Make an empty lake at *root*, recording the version that made it.
+
+        ``useq upgrade`` owes a new lake no repair of rows an earlier version wrote.
+        """
+        from usequity import __version__
+        from usequity.maintenance import upgrade
+
+        made = not (Path(root) / CATALOG_FILE).is_file()
+        lake = super().init(root, registry, adjustment, identity)
+        if made:
+            upgrade.record_creation(Path(root), __version__)
+        return lake
 
     def load(
         self,

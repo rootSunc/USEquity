@@ -18,16 +18,28 @@ from usequity.roles import Assignment, sources_for
 from usequity.sources import alpaca
 from usequity.steps import derivations
 
+#: The order :func:`reconcile` leaves actions in.
+ORDER = ["ex_date", "symbol", "action_type", "seq"]
+
 
 def rederive(lake: Lake, report: Report) -> None:
-    """Recompute when the rule or an input changed, including after an interrupted sync."""
+    """Recompute when the rule or an input changed, including after an interrupted sync.
+
+    The terms read from filings are part of the rule: they are applied to the
+    stored actions again here, without asking a vendor, so a term added in a
+    release reaches a lake whose actions are not due.
+    """
     with lake_lock(lake.root):
         if not derivations.due(lake, "adj_factors"):
             return
-        actions = Lake.load(lake, "corporate_actions")
+        stored = Lake.load(lake, "corporate_actions")
         history = Lake.load(lake, "security_attributes")
+        actions = reconcile(lake, stored, history)
         factors = derive_factors(lake, actions, history)
         with lake.write("adjustment-factors") as write:
+            if not actions.equals(stored.select(actions.columns).sort(ORDER)):
+                if write.replace("corporate_actions", actions) != actions.height:
+                    raise ValueError("corporate_actions: reconciled actions were rejected")
             if write.replace("adj_factors", factors) != factors.height:
                 raise ValueError("adj_factors: factors were rejected")
             derivations.built(write, "adj_factors")

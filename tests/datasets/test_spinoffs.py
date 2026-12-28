@@ -52,6 +52,9 @@ def test_table_is_well_formed():
     for item in (*spinoffs.DISTRIBUTIONS, *spinoffs.EXCHANGES):
         assert item.units > 0 and item.ex_date.weekday() < 5
         assert re.fullmatch(r"\d{10}-\d{2}-\d{6}", item.accession)
+    for item in spinoffs.PAYMENTS:
+        assert item.cash > 0 and item.ex_date.weekday() < 5
+        assert item.accession is None or re.fullmatch(r"\d{10}-\d{2}-\d{6}", item.accession)
     for day, symbol in {k[:2] for k in keys}:
         same = [e for e in spinoffs.DISTRIBUTIONS if (e.ex_date, e.symbol) == (day, symbol)]
         assert len({e.reverse for e in same}) == 1
@@ -171,3 +174,90 @@ def test_an_exchange_also_reported_as_a_split_counts_once():
         bars((FRI, "AZN", 90.0), (MON, "AZN", 182.0)),
     )
     assert factor["share_factor"].to_list() == [2.0]
+
+
+def test_a_spin_off_is_priced_by_a_session_the_new_ticker_traded_in():
+    # A fund took BTC, whose last holder's close was still carried without trades.
+    day, later = date(2024, 7, 31), date(2024, 8, 1)
+    actions = number(
+        pl.DataFrame(
+            [
+                dict(
+                    ex_date=day,
+                    symbol="GBTC",
+                    action_type="spin_off",
+                    kind="spin_off",
+                    new_symbol="BTC",
+                    new_shares=1.0,
+                    source="alpaca",
+                )
+            ]
+        )
+    )
+    closes = bars(
+        (date(2024, 7, 30), "GBTC", 58.9),
+        (day, "GBTC", 52.2),
+        (later, "GBTC", 51.0),
+        (day, "BTC", 99.11),
+        (later, "BTC", 5.7),
+    ).with_columns(volume=pl.Series([10, 10, 10, 0, 10]))
+    factor = derive(actions, closes)
+    assert factor["price_factor"][0] == pytest.approx(52.2 / (52.2 + 5.7))
+
+
+def test_a_consolidation_shows_once_the_spin_off_of_its_day_is_set_aside():
+    # Honeywell 2026: one share of two, and a spin-off counted per old share.
+    before, day = date(2026, 6, 26), date(2026, 6, 29)
+    rows = [
+        split(day, "HON", 2, 1),
+        dict(
+            ex_date=day,
+            symbol="HON",
+            action_type="spin_off",
+            kind="spin_off",
+            new_symbol="HONA",
+            new_shares=0.5,
+            source="alpaca",
+        ),
+    ]
+    closes = bars((before, "HON", 220.0), (day, "HON", 230.0), (day, "HONA", 200.0))
+    factor = derive(number(pl.DataFrame(rows, infer_schema_length=None)), closes)
+    assert factor["share_factor"].to_list() == [2.0] and factor["flags"].to_list() == [[]]
+    # 220 a share was 440 a new one: 230 of the parent and one spun-off share of 200.
+    assert factor["price_factor"][0] == pytest.approx(2.0 * 230 / 430)
+
+
+def test_payments_the_vendors_lack_become_dividends():
+    paid = next(p for p in spinoffs.PAYMENTS if p.symbol == "AABA")
+    keys = [(p.ex_date, p.symbol) for p in spinoffs.PAYMENTS]
+    assert keys == sorted(set(keys))
+    other = split(date(2016, 1, 4), "OTHER", 1, 2, "massive")
+    as_merger = dict(
+        ex_date=paid.ex_date,
+        symbol="AABA",
+        action_type="cash_merger",
+        kind="cash",
+        cash=paid.cash,
+        source="alpaca",
+    )
+    raw = number(pl.DataFrame([other, as_merger], infer_schema_length=None))
+    found = spinoffs.supplement(raw, held("AABA"))
+    ours = found.filter(pl.col("symbol") == "AABA")
+    assert ours.select("ex_date", "action_type", "cash", "source").rows()[0] == (
+        paid.ex_date,
+        "cash_dividend",
+        paid.cash,
+        "sec",
+    )
+    assert "cash_merger" not in ours["action_type"].to_list()
+    assert spinoffs.supplement(found, held("AABA")).equals(found)
+    # A vendor's own dividend of that amount is enough.
+    own = number(
+        pl.DataFrame(
+            [other, {**as_merger, "action_type": "cash_dividend", "source": "massive"}],
+            infer_schema_length=None,
+        )
+    )
+    again = spinoffs.supplement(own, held("AABA"))
+    same = again.filter(pl.col("symbol") == "AABA", pl.col("cash") == paid.cash)
+    assert same["source"].to_list() == ["massive"]

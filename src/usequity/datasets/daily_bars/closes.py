@@ -6,10 +6,17 @@ and most data vendors use is the listing venue's official close, which
 later and from the tape. A stored bar has both: ``close`` is the official
 close where one is known, else the last sale; ``last`` is always the last
 sale; ``close_basis`` says which ``close`` is.
+
+An official close far outside what the stock traded at that day is an error of
+the tape or its report (Sabre's $0.50 on 2020-03-20, when it traded between
+$3.31 and $4.40), so past :data:`OUTSIDE` a bar that traded :data:`TRADED`
+dollars keeps its last sale.
+``official_closes`` still holds the price as reported.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from datetime import timedelta
 
@@ -21,7 +28,22 @@ from equitylake_core.read import load as read
 #: What ``close`` can be, in the order it is chosen.
 BASES = ("official_close", "closing_auction", "last_sale")
 
+#: How far outside a traded day's range, in logs, an official close is not believed.
+#: Measured 2026-12-28 on the 640 bars past both limits: the last sale is nearer the
+#: closes of both days around it for 392, the official close for 36.
+OUTSIDE = 0.2
+#: Dollars traded from which the day's range is evidence; a stray lot of a warrant is not.
+TRADED = 1000.0
+
 _KEY = ["trade_date", "symbol"]
+
+
+def _believable(price: pl.Expr) -> pl.Expr:
+    """Whether *price* is within :data:`OUTSIDE` of the bar's range; a bar with hardly a trade has none."""
+    slack = math.exp(OUTSIDE)
+    outside = (price * slack < pl.col("low")) | (price > pl.col("high") * slack)
+    judged = (pl.col("volume") * pl.col("last") >= TRADED) & (pl.col("low") > 0)
+    return ~(judged & outside).fill_null(False)
 
 
 def priced(bars: pl.DataFrame, official: pl.DataFrame | None = None) -> pl.DataFrame:
@@ -39,6 +61,12 @@ def priced(bars: pl.DataFrame, official: pl.DataFrame | None = None) -> pl.DataF
         on=_KEY,
         how="left",
     )
+    if {"low", "high", "volume"} <= set(joined.columns):
+        kept = _believable(pl.col("_price"))
+        joined = joined.with_columns(
+            pl.when(kept).then("_price").alias("_price"),
+            pl.when(kept).then("_basis").alias("_basis"),
+        )
     return joined.with_columns(
         pl.coalesce("_price", "last").alias("close"), _basis(pl.col("_basis"))
     ).drop("_price", "_basis")
@@ -151,3 +179,35 @@ def migrate(lake: Lake, *, apply: bool) -> dict[str, int]:
                     raise ValueError(f"daily_bars {month:%Y-%m}: rewritten bars were rejected")
                 write.commit(message=f"daily_bars {month:%Y-%m}: last and close_basis")
     return {"affected": affected, "official": official}
+
+
+#: The upgrade that puts the last sale back where the official close is not believable.
+OUTLIERS = "daily-bars-outlier-close"
+
+
+def _outliers(lake: Lake) -> pl.DataFrame:
+    with lake.catalog() as catalog:
+        if not catalog.has_table("daily_bars") or "close_basis" not in catalog.column_types(
+            "daily_bars"
+        ):
+            return pl.DataFrame()
+    return Lake.load(
+        lake,
+        "daily_bars",
+        where=(pl.col("close_basis") != "last_sale")
+        & pl.col("last").is_not_null()
+        & ~_believable(pl.col("close")),
+    )
+
+
+def repair_outliers(lake: Lake, *, apply: bool) -> dict[str, int]:
+    """Close on their last sale the stored bars whose day's trades contradict the official close."""
+    found = _outliers(lake)
+    if apply and found.height:
+        rows = found.with_columns(close=pl.col("last"), close_basis=pl.lit("last_sale"))
+        rows = rows.select(list(lake.registry["daily_bars"].columns))
+        with lake.write(OUTLIERS) as write:
+            if write.put("daily_bars", rows) != rows.height:
+                raise ValueError("daily_bars: repaired closes were rejected")
+            write.commit(message="daily_bars: last sale where the official close is an error")
+    return {"affected": found.height}

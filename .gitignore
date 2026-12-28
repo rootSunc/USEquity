@@ -46,6 +46,7 @@ data/
 !/contracts/migrations/*/valuation_metrics.md
 !/contracts/migrations/*/receipts.md
 !/contracts/migrations/*/returns.md
+!/contracts/migrations/*/security_events.md
 !/docs/methodology.md
 !/docs/en/index.md
 !/docs/en/development.md

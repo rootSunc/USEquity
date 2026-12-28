@@ -1,4 +1,6 @@
-"""Spin-offs and share exchanges read from issuer filings, where the vendors have none.
+"""Spin-offs, share exchanges and large cash payments read from issuer filings.
+
+They are here where the vendors have none, or have them wrong.
 
 Alpaca reports hardly any spin-off before 2021 as one. It has most of them as a
 split instead: either the shares distributed (Armstrong's one flooring share for
@@ -10,8 +12,12 @@ to them.
 Each row was checked against the filing its accession names, and against prices:
 the parent's close on the ex-date plus the shares received comes back to the
 close before. Left out are distributions of shares with no bars here and those
-whose parent's ticker history does not connect across the day (Hertz 2016,
-Alcoa 2016, Delphi 2017, Wyndham 2018, Fox and DowDuPont 2019).
+whose parent's ticker history does not connect across the day (Alcoa 2016,
+DowDuPont 2019).
+
+A company that sells itself in parts pays most of its price out in cash and
+trades on (Altaba's $51.50 of $70.80). The vendors miss these payments, which
+leaves a loss of the whole amount in the returns; :data:`PAYMENTS` has them.
 """
 
 from datetime import date, timedelta
@@ -36,7 +42,7 @@ class Distribution(NamedTuple):
     units: float
     accession: str
     #: Old shares per new one, when the parent consolidated the same day.
-    reverse: int = 1
+    reverse: float = 1
     #: The other ticker a vendor filed its report of this under.
     reported: str | None = None
 
@@ -50,6 +56,16 @@ class Exchange(NamedTuple):
     accession: str
 
 
+class Payment(NamedTuple):
+    """Cash per share, in the shares of the ex-date, to holders who keep them."""
+
+    ex_date: date
+    symbol: str
+    cash: float
+    #: None where only the company's release states it.
+    accession: str | None
+
+
 D = date.fromisoformat
 
 # fmt: off
@@ -58,6 +74,7 @@ DISTRIBUTIONS = (
     Distribution(D("2016-03-04"), "MTW", "MFS", 1, "0001193125-16-498390"),
     Distribution(D("2016-03-14"), "GB", "NVTR", 1 / 3, "0001171843-16-008087"),
     Distribution(D("2016-04-04"), "AWI", "AFI", 1 / 2, "0001193125-16-517086"),
+    Distribution(D("2016-04-27"), "ENIA", "ENIC", 1, "0001292814-16-004324"),
     Distribution(D("2016-05-02"), "CYH", "QHC", 1 / 4, "0001193125-16-527969"),
     Distribution(D("2016-05-13"), "HOT", "IILG", 0.4309, "0001104659-16-121436"),
     Distribution(D("2016-05-16"), "WRK", "NGVT", 1 / 6, "0001571049-16-014681"),
@@ -65,6 +82,7 @@ DISTRIBUTIONS = (
     Distribution(D("2016-06-21"), "LBTYA", "LILA", 1 / 8.01482, "0001570585-16-000695"),
     Distribution(D("2016-06-21"), "LBTYB", "LILAB", 1 / 8.01482, "0001570585-16-000695"),
     Distribution(D("2016-06-21"), "LBTYK", "LILAK", 1 / 8.01482, "0001570585-16-000695"),
+    Distribution(D("2016-07-01"), "HRI", "HTZ", 1 / 5, "0001104659-16-131328", reverse=15),
     Distribution(D("2016-07-05"), "DHR", "FTV", 1 / 2, "0001193125-16-622499"),
     Distribution(D("2016-07-25"), "LVNTA", "CHUBA", 0.1, "0001355096-16-000102"),
     Distribution(D("2016-07-25"), "LVNTA", "CHUBK", 0.2, "0001355096-16-000102"),
@@ -92,6 +110,7 @@ DISTRIBUTIONS = (
     Distribution(D("2017-10-02"), "NC", "HBB", 2, "0000789933-17-000056"),
     Distribution(D("2017-11-02"), "TWO", "GPMT", 0.094765, "0001465740-17-000103", reverse=2),
     Distribution(D("2017-11-29"), "CNX", "CEIX", 1 / 8, "0001193125-17-359478"),
+    Distribution(D("2017-12-05"), "APTV", "DLPH", 1 / 3, "0001193125-17-363912", reported="DLPH"),
     Distribution(D("2018-03-27"), "COGT", "RDVT", 1 / 7.5, "0001193125-18-097860"),
     Distribution(D("2018-03-27"), "IDT", "RFL", 1 / 2, "0001213900-18-003530"),
     Distribution(D("2018-05-01"), "BH", "BH.A", 0.1, "0001193125-18-143824"),
@@ -99,6 +118,7 @@ DISTRIBUTIONS = (
     Distribution(D("2018-05-09"), "DOV", "APY", 1 / 2, "0000029905-18-000024"),
     Distribution(D("2018-06-01"), "DXC", "PRSP", 1 / 2, "0001193125-18-185743"),
     Distribution(D("2018-06-01"), "SRC", "SMTA", 1 / 10, "0001308606-18-000054"),
+    Distribution(D("2018-06-01"), "WYND", "WH", 1, "0001104659-18-037818"),
     Distribution(D("2018-07-02"), "ALV", "VNE", 1, "0001193125-18-173487"),
     Distribution(D("2018-07-02"), "DDR", "RVI", 1 / 10, "0001193125-18-212423"),
     Distribution(D("2018-09-17"), "KLXI", "KLXE", 0.4, "0001104659-18-057602"),
@@ -113,6 +133,9 @@ DISTRIBUTIONS = (
     Distribution(D("2019-01-02"), "NTGR", "ARLO", 1.980295, "0001122904-18-000292"),
     Distribution(D("2019-02-08"), "HSIC", "CVET", 0.4, "0001193125-19-030715"),
     Distribution(D("2019-03-04"), "FMC", "LTHM", 0.935301, "0001742924-19-000016"),
+    # A third of a new share for each old one, of which 0.736817 was kept.
+    Distribution(D("2019-03-19"), "TFCF", "FOX", 1 / 3 / 0.736817, "0001193125-19-079034"),
+    Distribution(D("2019-03-19"), "TFCFA", "FOXA", 1 / 3 / 0.736817, "0001193125-19-079034"),
     Distribution(D("2019-03-28"), "CPLP", "DSSI", 1 / 10.19149, "0001144204-19-013945", reverse=7),
     Distribution(D("2019-04-02"), "DWDP", "DOW", 1 / 3, "0001193125-19-095042"),
     Distribution(D("2019-04-02"), "IRWD", "CYCN", 1 / 10, "0001104659-19-019416"),
@@ -140,28 +163,54 @@ DISTRIBUTIONS = (
     Distribution(D("2020-12-01"), "SNX", "CNXC", 1, "0001564590-20-049806"),
     Distribution(D("2020-12-15"), "AIV", "AIRC", 1, "0001193125-20-305789"),
     Distribution(D("2021-02-02"), "VRNT", "CGNT", 1, "0001193125-21-024760"),
+    Distribution(D("2021-03-08"), "CBD", "ASAI", 1, "0001292814-21-000497"),
     Distribution(D("2021-05-25"), "IAC", "VMEO", 1.6235, "0001104659-21-073207"),
     Distribution(D("2021-06-03"), "MRK", "OGN", 1 / 10, "0001193125-21-180657"),
     Distribution(D("2021-07-20"), "SWI", "NABL", 1 / 2, "0001628280-21-014064"),
     Distribution(D("2021-08-02"), "XPO", "GXO", 1, "0001628280-21-015382"),
     Distribution(D("2021-08-03"), "BBWI", "VSCO", 1 / 3, "0001140361-21-026658"),
+    Distribution(D("2021-10-05"), "ZWS", "RRX", 0.22296103, "0001104659-21-123795", reported="RXN"),
+    Distribution(D("2021-10-08"), "ZD", "CCSI", 1 / 3, "0001193125-21-294838", reported="JCOM"),
     Distribution(D("2021-11-02"), "DELL", "VMW", 0.440626, "0001193125-21-315488"),
     Distribution(D("2021-11-04"), "IBM", "KD", 1 / 5, "0001558370-21-014643"),
+    Distribution(D("2022-04-05"), "ENOV", "ESAB", 1 / 3, "0001193125-22-100359", reverse=3, reported="CFX"),
+    Distribution(D("2022-10-03"), "ADEA", "XPER", 0.4, "0001193125-22-258605"),
+    Distribution(D("2023-03-31"), "SAFE", "STHO", 0.153, "0001104659-23-041210", reverse=6.25, reported="STAR"),
     Distribution(D("2023-04-04"), "CXT", "CR", 1, "0001193125-23-089723"),
     Distribution(D("2023-04-21"), "SPHR", "MSGE", 1, "0001193125-23-112865"),
+    Distribution(D("2026-06-29"), "HON", "HONA", 1 / 2, "0000773840-26-000084", reverse=2),
     Distribution(D("2026-12-18"), "HAFN", "TRMD", 0.038, "0001140361-26-047440"),
 )
 
 # Alpaca has the first not at all, and the others as mergers without an acquirer.
 EXCHANGES = (
     Exchange(D("2016-05-18"), "CHTR", 0.9042, "0001193125-16-593941"),
+    Exchange(D("2018-05-01"), "ASX", 1.25, "0000950103-18-005418"),
+    Exchange(D("2019-03-19"), "TFCF", 0.736817, "0001193125-19-079034"),
+    Exchange(D("2019-03-19"), "TFCFA", 0.736817, "0001193125-19-079034"),
+    Exchange(D("2019-08-15"), "HONE", 1.7954, "0001104659-19-045961"),
     Exchange(D("2021-07-15"), "MGYR", 1.2213, "0001193125-21-212148"),
     Exchange(D("2022-01-28"), "PDLB", 1.3952, "0001564590-22-002699"),
+)
+
+# Where the filing gives no ex-date it is the session after payment, the exchanges'
+# rule for a payment over a quarter of the price, and the closes drop on that day.
+PAYMENTS = (
+    Payment(D("2018-01-29"), "NYRT", 2.0, "0001193125-18-157638"),
+    Payment(D("2018-02-02"), "ACTA", 14.89, "0001193125-18-014144"),
+    Payment(D("2018-05-10"), "NYRT", 4.85, "0001193125-18-157638"),
+    Payment(D("2018-08-15"), "SIGM", 6.0, "0001437749-18-014443"),
+    Payment(D("2019-09-24"), "AABA", 51.5, "0001193125-20-046600"),
+    Payment(D("2019-10-24"), "SMTA", 8.0, "0001564590-20-014171"),
+    Payment(D("2021-10-08"), "MIC", 37.386817, "0001104659-21-118596"),
+    Payment(D("2024-12-09"), "EQC", 19.0, "0000803649-25-000020"),
+    # Alpaca reports it as a merger for cash; the shares traded on for a week.
+    Payment(D("2026-10-30"), "ARI", 4.1, None),
 )
 # fmt: on
 
 
-def _consolidates(reverse: int) -> pl.Expr:
+def _consolidates(reverse: float) -> pl.Expr:
     ratio = pl.col("split_from") / pl.col("split_to")
     return (pl.col("action_type") == "reverse_split") & (
         (ratio / reverse - 1).abs() <= TOLERANCE
@@ -228,6 +277,33 @@ def supplement(actions: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
                 kind=action,
                 split_from=1.0,
                 split_to=swap.units,
+                source=SOURCE,
+            )
+        )
+    for paid in PAYMENTS:
+        if paid.symbol not in held:
+            continue
+        near = (
+            (pl.col("symbol") == paid.symbol)
+            & pl.col("ex_date").is_between(paid.ex_date - WINDOW, paid.ex_date + WINDOW)
+            & ((pl.col("cash") / paid.cash - 1).abs() <= TOLERANCE)
+        ).fill_null(False)
+        dropped = dropped | (near & (pl.col("action_type") == "cash_merger"))
+        if actions.filter(near & (pl.col("action_type") == "cash_dividend")).height:
+            continue
+        added.append(
+            dict(
+                ex_date=paid.ex_date,
+                symbol=paid.symbol,
+                action_type="cash_dividend",
+                seq=actions.filter(
+                    pl.col("symbol") == paid.symbol,
+                    pl.col("ex_date") == paid.ex_date,
+                    pl.col("action_type") == "cash_dividend",
+                ).height,
+                kind="special",
+                cash=paid.cash,
+                currency="USD",
                 source=SOURCE,
             )
         )

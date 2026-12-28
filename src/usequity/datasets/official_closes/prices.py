@@ -24,7 +24,7 @@ def factors(
         prices = closes(lake, actions, history)
         whole = Lake.load(lake, "daily_bars", columns=["symbol", "trade_date", "close", "volume"])
     else:
-        prices = bars.select("symbol", "trade_date", "close")
+        prices = bars.select("symbol", "trade_date", "close", "volume")
         whole = bars.select("symbol", "trade_date", "close", "volume")
     found = infer.jumps(whole, history)
     del whole
@@ -53,7 +53,7 @@ def _present(lake: Lake, name: str, columns: list[str], where) -> pl.DataFrame:
 def closes(
     lake: Lake, actions: pl.DataFrame | None = None, history: pl.DataFrame | None = None
 ) -> pl.DataFrame:
-    """Every stored session's close for pricing dividends: ``symbol``, ``trade_date``, ``close``.
+    """Every stored session's close for pricing dividends: ``symbol``, ``trade_date``, ``close``, ``volume``.
 
     A bar's ``close`` is already the official close where one is known
     (:mod:`usequity.datasets.daily_bars.closes`). Given the *actions* to derive
@@ -62,7 +62,7 @@ def closes(
     and the whole price history (27 million rows in 2026) is never held at once.
     """
     if actions is None:
-        return Lake.load(lake, "daily_bars", columns=["symbol", "trade_date", "close"])
+        return Lake.load(lake, "daily_bars", columns=["symbol", "trade_date", "close", "volume"])
     priced = Lake.load(lake, "daily_bars", columns=["symbol", "trade_date"], where=_HAS_CLOSE)
     wanted = needed_sessions(actions, priced, history)
     del priced
@@ -70,7 +70,7 @@ def closes(
     return Lake.load(
         lake,
         "daily_bars",
-        columns=["symbol", "trade_date", "close"],
+        columns=["symbol", "trade_date", "close", "volume"],
         where=_KEY.is_in(keys.implode()),
     )
 

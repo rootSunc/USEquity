@@ -160,7 +160,7 @@ Add USEquity to **Claude Desktop**, **Cursor**, **Claude Code**, or any MCP clie
 </picture>
 </p>
 
-Every table is stored as local Parquet managed by DuckLake and queryable via Polars, DuckDB SQL, CLI, or MCP. See the [full methodology](https://github.com/rootSunc/USEquity/blob/main/docs/methodology.md) and [schema contract](https://github.com/rootSunc/USEquity/blob/main/contracts/v1.0.0.json).
+Every table is stored as local Parquet managed by DuckLake and queryable via Polars, DuckDB SQL, CLI, or MCP. See the [full methodology](https://github.com/rootSunc/USEquity/blob/main/docs/methodology.md) and [schema contract](https://github.com/rootSunc/USEquity/blob/main/contracts/v1.1.0.json).
 
 | Category | Datasets | Key Research Capabilities |
 | --- | --- | --- |

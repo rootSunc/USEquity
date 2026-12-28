@@ -60,7 +60,7 @@ DERIVATIONS: dict[str, Derivation] = {
     for d in (
         _derivation(
             "adj_factors",
-            7,
+            8,
             {
                 "corporate_actions",
                 "daily_bars",
@@ -72,6 +72,9 @@ DERIVATIONS: dict[str, Derivation] = {
             {"corporate_actions"},
             (
                 "usequity.datasets.corporate_actions.notices",
+                "usequity.datasets.corporate_actions.settlements",
+                "usequity.datasets.corporate_actions.disclosures",
+                "usequity.datasets.corporate_actions.spinoffs",
                 "usequity.datasets.adj_factors.derive",
                 "usequity.datasets.adj_factors.infer",
                 "usequity.datasets.official_closes.prices",
@@ -79,14 +82,14 @@ DERIVATIONS: dict[str, Derivation] = {
         ),
         _derivation(
             "security_events",
-            2,
+            3,
             {"securities", "security_attributes", "filings", "issuers", "daily_bars"},
             {"securities", "security_attributes"},
             ("usequity.datasets.security_events.derive", "usequity.steps.events"),
         ),
         _derivation(
             "returns",
-            10,
+            11,
             {
                 "otc_settlements",
                 "securities",
@@ -108,8 +111,9 @@ DERIVATIONS: dict[str, Derivation] = {
         ),
         _derivation(
             "shares_outstanding",
-            5,
+            6,
             {
+                "issuers",
                 "cover_pages",
                 "financial_facts",
                 "filings",
@@ -121,6 +125,7 @@ DERIVATIONS: dict[str, Derivation] = {
             (
                 "usequity.datasets.shares_outstanding.derive",
                 "usequity.datasets.shares_outstanding.depositary",
+                "usequity.datasets.shares_outstanding.owners",
                 "usequity.datasets.shares_outstanding.units",
                 "usequity.steps.shares",
             ),

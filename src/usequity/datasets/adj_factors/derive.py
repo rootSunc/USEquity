@@ -15,7 +15,11 @@ earlier prices are multiplied by ``close / (close + new_shares * new close)``.
 Both prices are from the same moment, so no market move between two days
 enters the factor (the new ticker's when-issued price before the ex-date is
 not in the lake). The new ticker's first close within ``SPIN_OFF_PRICE_DAYS``
-stands in when it starts late. A spin-off moves ``price_factor`` and not
+stands in when it starts late, and only a session it traded in counts: the
+ticker can still carry the frozen last close of a company that used it before
+(BTC's 99.11 when Grayscale's fund took the ticker). Alpaca counts the shares
+received per share before a consolidation of the same day, so they are put in
+terms of the shares after it (Honeywell's 2026 1-for-2). A spin-off moves ``price_factor`` and not
 ``share_factor``, because the number of shares does not change. One without
 both prices is left out and flagged.
 
@@ -25,8 +29,8 @@ dividend counts only where Massive has none (``cross_check`` is
 close shows it, or when the ratio is under ``SPLIT_VISIBLE`` and too small to
 see in prices. For agreeing reverse splits dated differently, the earlier
 report can also establish the effective session when prices show the move.
-The closes show a split when their move is nearer its ratio
-than no change, on a log scale: a penny stock can move 40% past the ratio on
+The closes show a split when their move, less a spin-off's of the same day, is
+nearer its ratio than no change, on a log scale: a penny stock can move 40% past the ratio on
 the day, so a tolerance around the ratio flags real splits. Any other split
 of a visible ratio the closes do not show is left out and flagged too: the
 bars are not in pre-split shares, so it would only put its ratio into that
@@ -385,8 +389,13 @@ def needed_sessions(
     return pl.concat([part.select(schema.keys()).cast(schema) for part in parts]).unique()
 
 
-def _spin_off_values(actions: pl.DataFrame, bars: pl.DataFrame) -> pl.DataFrame:
-    """``symbol``, ``ex_date``, ``spin_m`` (the multiplier) and ``unpriced`` of each spin-off day."""
+def _spin_off_values(
+    actions: pl.DataFrame, bars: pl.DataFrame, steps: pl.DataFrame
+) -> pl.DataFrame:
+    """``symbol``, ``ex_date``, ``spin_m`` (the multiplier) and ``unpriced`` of each spin-off day.
+
+    *steps* is :func:`_share_steps`, for the consolidations of the same day.
+    """
     schema = {"symbol": pl.String, "ex_date": pl.Date, "spin_m": pl.Float64, "unpriced": pl.Boolean}
     if "new_symbol" not in actions.columns:
         return pl.DataFrame(schema=schema)
@@ -394,9 +403,26 @@ def _spin_off_values(actions: pl.DataFrame, bars: pl.DataFrame) -> pl.DataFrame:
     if spins.is_empty():
         return pl.DataFrame(schema=schema)
     closes = bars.select("symbol", "trade_date", "close").drop_nulls()
-    new = closes.select(
-        pl.col("symbol").alias("new_symbol"), "trade_date", pl.col("close").alias("new_close")
-    ).sort("new_symbol", "trade_date")
+    traded = bars.filter(pl.col("volume") > 0) if "volume" in bars.columns else bars
+    if "source" in spins.columns and steps.height:
+        merged = (
+            steps.with_columns(m=pl.coalesce("split_m", "alpaca_m"))
+            .filter(pl.col("m") > 1)
+            .group_by("symbol", "ex_date")
+            .agg(pl.col("m").first())
+        )
+        old_shares = (pl.col("source") == CHECKER).fill_null(False) & pl.col("m").is_not_null()
+        spins = spins.join(merged, on=["symbol", "ex_date"], how="left").with_columns(
+            new_shares=pl.col("new_shares") * pl.when(old_shares).then("m").otherwise(1.0)
+        )
+    new = (
+        traded.select("symbol", "trade_date", "close")
+        .drop_nulls()
+        .select(
+            pl.col("symbol").alias("new_symbol"), "trade_date", pl.col("close").alias("new_close")
+        )
+        .sort("new_symbol", "trade_date")
+    )
     priced = (
         spins.select("symbol", "ex_date", "new_symbol", "new_shares")
         .join(
@@ -475,12 +501,14 @@ def _share_steps(actions: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _shows(move: pl.Expr, m: pl.Expr) -> pl.Expr:
+def _shows(move: pl.Expr, m: pl.Expr, spun: pl.Expr | None = None) -> pl.Expr:
     """Whether a close-to-close *move* is nearer the price multiplier *m* than 1, in logs.
 
     Only a move the same way as *m* and more than half of it, in logs, is.
+    *spun* is what a spin-off of that day takes from the price; it is set aside first.
     """
-    return (move / m).log().abs() < move.log().abs()
+    rest = move if spun is None else move / spun
+    return (rest / m).log().abs() < rest.log().abs()
 
 
 def _visible(m: pl.Expr) -> pl.Expr:
@@ -528,12 +556,7 @@ def _place(
         _resolve(parts, history)
         .with_row_index("_part")
         .join(spins.select("symbol", "ex_date", "spin_m"), on=["symbol", "ex_date"], how="left")
-        .with_columns(
-            pl.when(pl.col("_alone"))
-            .then(1.0)
-            .otherwise(pl.col("spin_m").fill_null(1.0))
-            .alias("spin_m")
-        )
+        .with_columns(pl.col("spin_m").fill_null(1.0))
     )
     prior = _prior_closes(parts.rename({"_part": "_event"}), bars, history).rename(
         {"_event": "_part"}
@@ -557,7 +580,7 @@ def _place(
             pl.col("trade_date").alias("_f_date"),
             pl.col("symbol").alias("_f_symbol"),
             pl.col("_prev").is_not_null().alias("_priced"),
-            _shows(move, pl.col("m") * spun).fill_null(False).alias("_f_shows"),
+            _shows(move, pl.col("m"), spun).fill_null(False).alias("_f_shows"),
         )
     )
     later = (
@@ -648,7 +671,8 @@ def derive(
     filings: pl.DataFrame | None = None,
     types: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
-    """The change points in *actions*, using *bars* (``symbol``, ``trade_date``, ``close``) for prices.
+    """The change points in *actions*, using *bars* (``symbol``, ``trade_date``, ``close``,
+    and ``volume`` where known) for prices.
 
     *history* is ``security_attributes``; without it every ticker is its own security.
     An event after the last session in *bars* has not happened yet and is left
@@ -718,14 +742,13 @@ def _recorded(actions: pl.DataFrame, bars: pl.DataFrame, history: pl.DataFrame) 
         if "cash" in actions.columns
         else no_dividends
     )
-    spins = _spin_off_values(actions, bars)
     # The simultaneous cash return masks the reverse split in the raw close.
     # Resolve both legs to the new ticker before calculating the cash basis.
     confirmed = notices.confirmed(actions, history)
     share_actions = actions.filter(~notices.leg()) if confirmed else actions
-    shares, basis = _place(
-        _share_steps(share_actions), _exchanges(share_actions), spins, bars, history
-    )
+    steps = _share_steps(share_actions)
+    spins = _spin_off_values(actions, bars, steps)
+    shares, basis = _place(steps, _exchanges(share_actions), spins, bars, history)
     if confirmed:
         event = {"symbol": notices.NEW, "ex_date": notices.EX_DATE}
         shares = shares.vstack(

@@ -18,6 +18,10 @@ A delisting's reason is the first of these its issuer's filings from
 11. ``unknown``          filings, but none of the above
 
 The deciding filing is the latest of its kind in the window.
+
+The reference list has no delisting date for some securities it calls inactive
+(1,109 on 2026-12-28, Anadarko and U.S. Steel among them). Theirs is the day
+after the last bar, which is what most dated ones have.
 """
 
 from __future__ import annotations
@@ -117,6 +121,21 @@ def _renames(regular: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _dated(securities: pl.DataFrame, last_bars: pl.DataFrame) -> pl.DataFrame:
+    """*securities* with the day after the last bar for a missing ``delist_date``."""
+    ended = last_bars.select("security_id", pl.col("last_trade").alias("_last"))
+    return (
+        securities.join(ended, on="security_id", how="left")
+        .with_columns(
+            pl.when(~pl.col("active").fill_null(False))
+            .then(pl.coalesce("delist_date", pl.col("_last") + timedelta(days=1)))
+            .otherwise(pl.col("delist_date"))
+            .alias("delist_date")
+        )
+        .drop("_last")
+    )
+
+
 def _delistings(
     regular: pl.DataFrame,
     securities: pl.DataFrame,
@@ -125,6 +144,7 @@ def _delistings(
     last_bars: pl.DataFrame,
     filed: pl.DataFrame | None,
 ) -> pl.DataFrame:
+    securities = _dated(securities, last_bars)
     gone = securities.filter(
         ~pl.col("active").fill_null(False)
         & pl.col("delist_date").is_not_null()
@@ -141,12 +161,13 @@ def _delistings(
         "asset_type",
         pl.col("security_id").alias("successor"),
         pl.col("delist_date").alias("_until"),
+        pl.col("active").fill_null(False).alias("_active"),
     )
     continues = (
         gone.join(later, on=["cik", "asset_type"])
         .filter(
             (pl.col("successor") != pl.col("security_id"))
-            & (pl.col("_until").is_null() | (pl.col("_until") > pl.col("event_date") + CONTINUES))
+            & (pl.col("_active") | (pl.col("_until") > pl.col("event_date") + CONTINUES))
         )
         .sort("successor")
         .group_by("security_id", maintain_order=True)

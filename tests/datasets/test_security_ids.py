@@ -203,7 +203,7 @@ def test_the_migration_hashes_lake_only_identifiers_everywhere(tmp_path):
         write.put("security_events", events)
         write.commit()
     assert owes_ids(lake)
-    assert "security-ids" in [item.id for item in migrations(root) if item.needed()]
+    assert "security-ids" in [item.id for item in migrations(root) if item.needed and item.needed()]
     report = migrate(lake, apply=True)
     new = ids.mint("OLD", "unknown")
     assert report["affected"] == 1 and report["minted"] == 1

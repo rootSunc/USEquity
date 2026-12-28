@@ -35,7 +35,13 @@ def compute(lake: Lake) -> pl.DataFrame:
         _present(
             lake,
             "filings",
-            {"cik": pl.String, "accession": pl.String, "accepted_at": pl.Datetime("us", "UTC")},
+            {
+                "cik": pl.String,
+                "accession": pl.String,
+                "accepted_at": pl.Datetime("us", "UTC"),
+                "form": pl.String,
+                "filed": pl.Date,
+            },
         ),
         history,
         _present(
@@ -49,6 +55,11 @@ def compute(lake: Lake) -> pl.DataFrame:
             },
         ),
         spans(_present(lake, "daily_bars", {"symbol": pl.String, "trade_date": pl.Date}), history),
+        _present(
+            lake,
+            "issuers",
+            {"cik": pl.String, "name": pl.String, "former_names": pl.List(pl.String)},
+        ),
     )
 
 

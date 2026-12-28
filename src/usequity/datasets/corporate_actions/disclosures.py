@@ -25,6 +25,8 @@ class Receipt(NamedTuple):
     quote_from: date | None = None
     # A separate distribution to outgoing holders after the last bar.
     distribution: float = 0.0
+    # The recipient's ticker as a vendor gives it, where no bars are under that one.
+    reported: str | None = None
 
 
 D = date.fromisoformat
@@ -64,7 +66,18 @@ RECEIPTS = (
     Receipt("BBG00L2X8YN0", "CMLS", D("2025-05-02"), D("2026-10-16"), "0001104659-26-116470", "worthless"),
     Receipt("BBG001SR0LS0", "QVCGB", D("2025-05-28"), D("2026-08-06"), "0001104659-26-092423", "worthless"),
     Receipt("US96DE2D51F3", "OPI", D("2026-06-17"), D("2026-06-17"), "0001104659-26-076652", "worthless"),
+    # A merger that gave the ticker to another company the next session.
+    # Pinnacle's holders also got 0.85 share of GLPI, at its close of $32.79 that day.
+    Receipt("USACFE48494E", "PNK", D("2016-04-28"), D("2016-04-29"), "0001193125-16-564256", "stock_merger", "BBG007HJ3457", "PNK", 1.0, distribution=27.8715),
+    Receipt("US1BCEB6A060", "ETP", D("2017-04-28"), D("2017-05-01"), "0001193125-17-148980", "stock_merger", "USDCA0AB4BFD", "ETP", 1.5),
+    Receipt("USEA204539A5", "GOLD", D("2018-12-31"), D("2019-01-02"), "0001193125-18-294727", "stock_merger", "US95E5BE1CD7", "GOLD", 6.128, distribution=2.69),
+    Receipt("US1BC5474A77", "WES", D("2019-02-27"), D("2019-02-28"), "0001193125-19-058073", "stock_merger", "BBG003M3V2V9", "WES", 1.525),
+    Receipt("US1062E05D51", "AM", D("2019-03-12"), D("2019-03-13"), "0001104659-19-014276", "stock_merger", "BBG00GBNZ4N9", "AM", 1.635, cash=3.415),
+    Receipt("US78D20DE420", "GRUB", D("2021-06-14"), D("2021-06-15"), "0001140361-21-016935", "stock_merger", "BBG010R8CF04", "GRUB", 3.355, reported="JETKD"),
+    Receipt("US2B74FDDF3B", "SAFE", D("2023-03-30"), D("2023-03-31"), "0001104659-23-041210", "stock_merger", "BBG001SDG572", "SAFE", 1.0),
     # Cash per ordinary share in USD.
+    Receipt("US590AA17545", "TFCF", D("2019-03-19"), D("2019-03-20"), "0000950157-19-000308", "cash_merger", cash=51.572626),
+    Receipt("US3E460F390E", "TFCFA", D("2019-03-19"), D("2019-03-20"), "0000950157-19-000308", "cash_merger", cash=51.572626),
     Receipt("USFD0C17920B", "PRE", D("2016-03-17"), D("2016-03-18"), "0000911421-16-000117", "cash_merger", cash=140.5),
     Receipt("BBG001T3LHR9", "HTWR", D("2016-08-22"), D("2016-08-23"), "0001193125-16-688166", "cash_merger", cash=58.0),
     Receipt("USCB55179003", "AXLL", D("2016-08-30"), D("2016-08-31"), "0001193125-16-697967", "cash_merger", cash=33.0),

@@ -388,7 +388,7 @@ wheels = [
 
 [[package]]
 name = "openbb-usequity"
-version = "1.0.0"
+version = "1.1.0"
 source = { editable = "plugins/openbb" }
 dependencies = [
     { name = "usequity" },
@@ -859,7 +859,7 @@ wheels = [
 
 [[package]]
 name = "usequity"
-version = "1.0.0"
+version = "1.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
@@ -906,7 +906,7 @@ dev = [
 
 [[package]]
 name = "usequity-yahoo"
-version = "1.0.0"
+version = "1.1.0"
 source = { editable = "plugins/yahoo" }
 dependencies = [
     { name = "equitylake-core" },

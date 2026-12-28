@@ -1,4 +1,21 @@
-# Open a development lake with USEquity 1.0.0
+# Upgrade a lake
+
+## From 1.0.0 to 1.1.0
+
+The [1.1.0 contract](../v1.1.0.json) adds flags and corrects derived tables.
+No column or key changes.
+
+1. Stop scheduled runs and note the current snapshot from `useq status`.
+2. Run `useq upgrade` to list the repairs, then `useq upgrade --apply`. It
+   puts the last sale back where an official close lies far outside the day's
+   trades, and splits tickers another company took over. It downloads nothing
+   and backs up the catalog first.
+3. Run `useq sync`. It rebuilds [events](1.1.0/security_events.md),
+   [factors](1.1.0/adj_factors.md), [returns](1.1.0/returns.md),
+   [share counts](1.1.0/shares_outstanding.md) and valuations from stored
+   rows. Allow space for a second copy of these tables.
+
+## From a development build to 1.0.0
 
 The first public release uses the [1.0.0 contract](../v1.0.0.json).
 New lakes created with this release need no migration. Follow these steps

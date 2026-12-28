@@ -56,9 +56,10 @@ def test_a_write_points_to_the_upgrade_and_the_upgrade_lets_it_go_on(lean, capsy
             write.put("trading_calendar", _calendar())
             write.commit()
 
+    before = (lean / upgrade.RECORD).read_text()
     assert main(["--root", str(lean), "upgrade"]) == 0
     assert "owed: core.revision-history" in capsys.readouterr().out
-    assert not (lean / upgrade.RECORD).exists()  # listing changes nothing
+    assert (lean / upgrade.RECORD).read_text() == before  # listing changes nothing
 
     assert main(["--root", str(lean), "upgrade", "--apply"]) == 0
     out = capsys.readouterr().out
@@ -101,3 +102,64 @@ def test_retention_keeps_the_snapshot_an_upgrade_held(lean):
 
     upgrade.holds(lean).release(held)
     assert snapshot not in kept()
+
+
+def test_an_older_lake_owes_the_repairs_of_stored_rows_until_they_ran(tmp_path):
+    from usequity.datasets.daily_bars import closes
+    from usequity.steps import identity
+
+    root = tmp_path / "lake"
+    try:
+        lake = USLake.init(root, REGISTRY)
+    except ExtensionUnavailableError as exc:
+        pytest.skip(str(exc))
+    first, last = date(2018, 11, 1), date(2019, 2, 28)
+    days = [first + timedelta(days=n) for n in range((last - first).days + 1)]
+    sessions = [d for d in days if d.weekday() < 5 and d != date(2019, 1, 1)]
+    held = {"GOLD": sessions, "ABX": [d for d in sessions if d < date(2019, 1, 2)]}
+    rows = [(d, s) for s, traded in held.items() for d in traded]
+    bars = pl.DataFrame(rows, schema=["trade_date", "symbol"], orient="row").with_columns(
+        *(pl.lit(10.0).alias(c) for c in ("open", "high", "low", "close", "last")),
+        volume=pl.lit(1000),
+        close_basis=pl.lit("last_sale"),
+    )
+    with lake.write("identity") as write:
+        write.put("daily_bars", bars)
+        write.put(
+            "securities",
+            pl.DataFrame(
+                {"security_id": ["B"], "symbol": ["GOLD"], "name": ["Barrick Gold"]}
+            ).with_columns(asset_type=pl.lit("CS"), active=pl.lit(True)),
+        )
+        write.put(
+            "security_attributes",
+            pl.DataFrame(
+                {
+                    "symbol": ["GOLD"],
+                    "security_id": ["B"],
+                    "line": ["regular"],
+                    "basis": ["directory"],
+                    "start_basis": ["unknown"],
+                    "status": ["listed"],
+                    "asset_type": ["CS"],
+                    "start_date": [None],
+                },
+                schema_overrides={"start_date": pl.Date},
+            ),
+        )
+        write.commit()
+    ours = [closes.OUTLIERS, identity.MIGRATION]
+    assert [m.id for m in upgrade.owed(root)] == []  # made by this version
+    record = json.loads((root / upgrade.RECORD).read_text())
+    (root / upgrade.RECORD).write_text(json.dumps({**record, "created_with": "1.0.0"}))
+    assert [m.id for m in upgrade.owed(root)] == ours
+    done = upgrade.apply(root, "1.1.0")
+    assert done["done"] and [m["affected"] > 0 for m in done["migrations"]] == [False, True]
+    assert upgrade.owed(root) == []
+    spans = lake.load("security_attributes").sort("symbol", "end_date", nulls_last=True)
+    assert spans.select("symbol", "end_date").rows() == [
+        ("ABX", date(2019, 1, 1)),
+        ("GOLD", date(2019, 1, 1)),
+        ("GOLD", None),
+    ]
+    assert identity.migrate(lake, apply=True) == {"affected": 0}

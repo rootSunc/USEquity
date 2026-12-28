@@ -62,6 +62,17 @@ def supplement(actions: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
                 f"Check separately reported {r.symbol} closing dividend before combining terms"
             )
 
+        if r.distribution:
+            # Paid to the outgoing holders but dated on a day the symbol was already
+            # another company's (Randgold's $2.69 on Barrick's first day as GOLD).
+            actions = actions.remove(
+                pl.col("symbol") == r.symbol,
+                pl.col("action_type") == "cash_dividend",
+                pl.col("cash") == r.distribution,
+                pl.col("ex_date") > r.last_trade,
+                pl.col("ex_date") <= r.effective,
+            )
+
     reported = set()
     patches = []
     for row in actions.filter(pl.col("action_type").is_in(TERMINAL)).iter_rows(named=True):
@@ -73,12 +84,12 @@ def supplement(actions: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
             row["action_type"] != r.basis
             or row["cash"] != r.cash
             or row["new_shares"] != r.units
-            or row["new_symbol"] not in (None, r.recipient)
+            or row["new_symbol"] not in (None, r.recipient, r.reported)
             or (r.cash is not None and row["currency"] not in (None, "USD"))
         ):
             raise ValueError(f"Conflicting settlement terms for {r.symbol} on {r.effective}")
         reported.add(key)
-        if r.recipient and row["new_symbol"] is None:
+        if r.recipient and row["new_symbol"] != r.recipient:
             patches.append((r.symbol, r.effective, row["seq"], r.recipient))
     if patches:
         actions = (
@@ -100,7 +111,7 @@ def supplement(actions: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
             )
             .with_columns(
                 new_symbol=pl.when(pl.col("action_type") == "stock_merger")
-                .then(pl.coalesce("new_symbol", "_recipient"))
+                .then(pl.coalesce("_recipient", "new_symbol"))
                 .otherwise(pl.col("new_symbol"))
             )
             .drop("_recipient")

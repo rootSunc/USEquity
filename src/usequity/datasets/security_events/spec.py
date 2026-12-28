@@ -26,6 +26,7 @@ def _listed(values: tuple[str, ...]) -> str:
 
 SPEC = DatasetSpec(
     name="security_events",
+    schema_version=2,
     description=(
         "What happened to each security, derived from `security_attributes`, `securities`, "
         "`filings` and `daily_bars`, recomputed when they change. `listing`: its first ticker "

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "usequity"
-version = "1.0.0"
+version = "1.1.0"
 description = "Open-source, local CRSP & Compustat alternative on DuckDB and DuckLake — survivorship-bias-free, point-in-time US equity data for Python, SQL, and AI agents (MCP)."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -98,8 +98,13 @@ include = [
     "/contracts/migrations/1.0.0/valuation_metrics.md",
     "/contracts/migrations/1.0.0/receipts.md",
     "/contracts/migrations/1.0.0/returns.md",
+    "/contracts/migrations/1.1.0/adj_factors.md",
+    "/contracts/migrations/1.1.0/returns.md",
+    "/contracts/migrations/1.1.0/security_events.md",
+    "/contracts/migrations/1.1.0/shares_outstanding.md",
     "/contracts/migrations/README.md",
     "/contracts/v1.0.0.json",
+    "/contracts/v1.1.0.json",
     "/src/usequity/console/assets/guides.json",
     "/src/usequity/console/assets/ops.css",
     "/src/usequity/console/assets/ops.js",
@@ -224,8 +229,13 @@ include = [
     "/contracts/migrations/1.0.0/valuation_metrics.md",
     "/contracts/migrations/1.0.0/receipts.md",
     "/contracts/migrations/1.0.0/returns.md",
+    "/contracts/migrations/1.1.0/adj_factors.md",
+    "/contracts/migrations/1.1.0/returns.md",
+    "/contracts/migrations/1.1.0/security_events.md",
+    "/contracts/migrations/1.1.0/shares_outstanding.md",
     "/contracts/migrations/README.md",
     "/contracts/v1.0.0.json",
+    "/contracts/v1.1.0.json",
     "/src/usequity/console/assets/guides.json",
     "/src/usequity/console/assets/ops.css",
     "/src/usequity/console/assets/ops.js",

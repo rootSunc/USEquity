@@ -7,7 +7,7 @@ from equitylake_core import hooks
 from usequity.market import REGISTRY
 from usequity.query.lake import DEFAULT_ROOT, ROOT_ENV, USLake, lake_root, open_lake
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # Name the command a write refusal points to, before any lake is opened.
 hooks.install(upgrade_command=lambda: "`useq upgrade --apply`")

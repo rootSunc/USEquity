@@ -151,7 +151,7 @@ USEquity 内置只读 **Model Context Protocol (MCP)** 服务（`useq mcp`），
 <img src="docs/assets/data-flow.svg" width="900" alt="USEquity 将行情、SEC 申报和宏观数据写入本地 Parquet 文件，由 DuckLake 管理，支持 Python、DuckDB SQL、useq 命令行与 MCP 查询。">
 </p>
 
-全部数据集均以本地 Parquet + DuckLake 管理，详见[数据口径说明](docs/methodology.md)与[数据契约](contracts/v1.0.0.json)。
+全部数据集均以本地 Parquet + DuckLake 管理，详见[数据口径说明](docs/methodology.md)与[数据契约](contracts/v1.1.0.json)。
 
 | 分类 | 数据集 | 核心研究能力 |
 | --- | --- | --- |

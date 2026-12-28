@@ -13,7 +13,7 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from usequity.datasets.securities import ids, types
+from usequity.datasets.securities import handovers, ids, types
 
 DAY = timedelta(days=1)
 NEVER = date.max
@@ -32,6 +32,17 @@ def _conversions(index, rows):
             "BBG001SG8WT1",
             "ADRC",
             "0001125259",
+            None,
+        ),
+        # Glacier issued one share for each of Guaranty's and kept its own ticker.
+        (
+            "GNTY",
+            "GBCI",
+            date(2025, 9, 30),
+            "BBG001S6HGM5",
+            None,
+            "CS",
+            "0001058867",
             None,
         ),
         (
@@ -156,7 +167,7 @@ def _distribution_lines(rows, observed):
     for group in holders.values():
         for r in group:
             title = (r["name"] or "").lower().replace("-", " ")
-            if r["line"] != "regular" or not r["end_date"] or "when issued" not in title:
+            if r["line"] != "regular" or not r["end_date"]:
                 continue
             next_rows = [
                 h
@@ -166,6 +177,10 @@ def _distribution_lines(rows, observed):
             if len(next_rows) != 1:
                 continue
             nxt = next_rows[0]
+            # TORO also traded as TOROV for the days before a distribution.
+            suffixed = r["symbol"] == nxt["symbol"] + "V"
+            if "when issued" not in title and not suffixed:
+                continue
             if nxt["asset_type"] in ("WARRANT", "RIGHT", "UNIT", "BOND"):
                 continue
             # A prior issue may have traded years earlier under this name.
@@ -177,19 +192,79 @@ def _distribution_lines(rows, observed):
                 ),
                 None,
             )
-            if not start or not r["start_date"] or start >= r["start_date"]:
+            if not start or not r["start_date"]:
                 continue
-            if len(by_symbol[nxt["symbol"]]) != 1 or any(
-                x is not nxt
+            # The reference list can date the temporary line back to the listing.
+            if start >= r["start_date"] and not (
+                suffixed and r["end_date"] - start > timedelta(days=30)
+            ):
+                continue
+            beside = [
+                x
+                for x in group
+                if x is not nxt
                 and x is not r
                 and x["line"] == "regular"
                 and (x["end_date"] or NEVER) >= start
                 and (x["start_date"] or date.min) <= r["end_date"]
-                for x in group
-            ):
+            ]
+            # An earlier ticker recorded a few days past the change is the same line.
+            late = all(
+                (x["start_date"] or date.min) < start
+                and (x["end_date"] or NEVER) <= start + timedelta(days=7)
+                for x in beside
+            )
+            if len(by_symbol[nxt["symbol"]]) != 1 or not late:
                 continue
+            for x in beside:
+                x.update(end_date=start - DAY)
             r.update(line="when_issued")
             nxt.update(start_date=start, start_basis="first_bar", basis="directory")
+
+
+def _first_sessions(rows, observed):
+    """Start a new ticker on its first session, where a source dates the change later.
+
+    Name changes are often dated a day late, and a merged SPAC's by weeks, which
+    leaves the first bars under the new ticker with no owner and stretches one
+    return across them. The new ticker must begin trading within a week after
+    the old one stops, with no trade under it for half a year before.
+    """
+    runs = defaultdict(list)
+    for symbol, start, end in observed.select("symbol", "first", "last").iter_rows():
+        runs[symbol].append((start, end))
+    holders = defaultdict(list)
+    by_symbol = defaultdict(list)
+    for r in rows:
+        if r["line"] == "regular":
+            holders[r["security_id"]].append(r)
+            by_symbol[r["symbol"]].append(r)
+    for group in holders.values():
+        ordered = sorted(group, key=lambda r: r["start_date"] or date.min)
+        for old, new in zip(ordered, ordered[1:], strict=False):
+            if old["symbol"] == new["symbol"] or not old["end_date"] or not new["start_date"]:
+                continue
+            floor = old["start_date"] or date.min
+            stops = [b for a, b in runs[old["symbol"]] if floor <= b <= new["start_date"]]
+            if not stops:
+                continue
+            last = max(stops)
+            if any(a <= last + DAY <= b for a, b in runs[old["symbol"]]):
+                continue
+            starts = [
+                a
+                for a, b in runs[new["symbol"]]
+                if last < a < new["start_date"] <= b and a - last <= timedelta(days=7)
+            ]
+            if not starts or any(
+                r is not new
+                and (r["start_date"] or date.min) < new["start_date"]
+                and (r["end_date"] or NEVER) >= starts[0]
+                for r in by_symbol[new["symbol"]]
+            ):
+                continue
+            old.update(end_date=min(old["end_date"], starts[0] - DAY))
+            new.update(start_date=starts[0], start_basis="first_bar")
 
 
 def reconcile(
@@ -210,6 +285,7 @@ def reconcile(
     rows = history.to_dicts()
     _conversions(index, rows)
     _reuse(rows)
+    handovers.apply(index, rows, observed)
     _separate_warrant(index, rows, observed, listings)
     _restore_class(index, rows, observed, listings)
     # SEC 0001362705-23-000097. SNMP resumed trading under the same
@@ -228,6 +304,7 @@ def reconcile(
             rows = [r for r in rows if r["security_id"] != old]
             del index[old]
     _distribution_lines(rows, observed)
+    _first_sessions(rows, observed)
     holders = defaultdict(list)
     names = defaultdict(list)
     for r in rows:

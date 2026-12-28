@@ -1,9 +1,9 @@
-adj_factors v7 9632afe7d92fa816
+adj_factors v8 2833cbd8eeebae6d
 earnings_announcements v1 9bd0631c5a9bd87f
 filing_events v1 9252a019e3d2815a
 market_breadth v1 e3aee0f90517800c
-returns v10 ced59682ea550c07
+returns v11 054130460cfdb079
 security_cusips v1 9561ae2c551e10fa
-security_events v2 9770aed6da2e8127
-shares_outstanding v5 0051a64e04ae8dc3
+security_events v3 efb5f7464f9e8550
+shares_outstanding v6 0a1e76852ac05823
 valuation_metrics v3 78af728344a312f9
