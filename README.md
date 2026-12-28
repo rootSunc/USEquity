@@ -7,7 +7,7 @@
 *Delisted stocks, historical tickers and point-in-time SEC fundamentals. Query them with Python, DuckDB SQL or AI agents.*
 
 [![CI](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/usequity?style=flat-square&color=0969da)](https://pypi.org/project/usequity/)
+[![PyPI](https://img.shields.io/pypi/v/usequity?label=PyPI&style=flat-square&color=0969da)](https://pypi.org/project/usequity/)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-0969da?style=flat-square)](https://github.com/rootSunc/USEquity/blob/main/pyproject.toml)
 [![Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-1a7f37?style=flat-square)](https://github.com/rootSunc/USEquity/blob/main/LICENSE)
 [![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-0a7a6a?style=flat-square)](https://rootsunc.github.io/USEquity/)
