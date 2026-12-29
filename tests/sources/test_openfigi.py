@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from datetime import UTC, date, datetime
 
 import polars as pl
+from equitylake_core.raw import RawArchive
 from equitylake_core.source import Fetcher, Policy, Response
 
 from usequity.datasets.securities import Ticker
@@ -107,3 +110,72 @@ def test_a_ticker_openfigi_had_no_figi_for_is_asked_again_only_while_listed():
         ("GONE", None, "openfigi"),
         ("LIVE", None, "openfigi"),
     ]
+
+
+def test_a_renamed_securitys_former_ticker_keeps_the_figi_an_earlier_answer_gave(tmp_path):
+    """The list's delisted RACC record, after the stored table moved on to OAKH."""
+    earlier = {
+        "RACC": [
+            {
+                "ticker": "RACC",
+                "name": "RESEARCH ALLIANCE CORP CL A",
+                "shareClassFIGI": "BBG1",
+                "compositeFIGI": "C1",
+            }
+        ],
+        "TAKEN": [{"ticker": "TAKEN", "name": "SOMEONE ELSE", "shareClassFIGI": "BBG2"}],
+    }
+    answers = dict(earlier)
+
+    def transport(url, headers, timeout, body=None):
+        jobs = json.loads(body)
+        return Response(
+            200, json.dumps([{"data": answers.get(j["idValue"], [])} for j in jobs]).encode()
+        )
+
+    fetcher = Fetcher(
+        {"openfigi": Policy("openfigi")},
+        transport=transport,
+        sleep=lambda _s: None,
+        archive=RawArchive(tmp_path),
+    )
+    first = [Ticker("RACC", "Research Alliance Corporation III"), Ticker("TAKEN", "Our Company")]
+    filled, _ = fill_figis(fetcher, first)
+    assert [t.share_class_figi for t in filled] == ["BBG1", None]
+    answers.clear()
+    renamed = pl.DataFrame(
+        {
+            "symbol": ["OAKH"],
+            "name": ["Oak Hill Bio Inc."],
+            "share_class_figi": ["BBG1"],
+            "figi": ["C1"],
+            "figi_source": ["massive"],
+        }
+    )
+    today = datetime.now(UTC).date()
+    gone = [replace(record, active=False, delisted=today) for record in first]
+    # An earlier holder of the ticker, by a like name, is not what the answer was about.
+    former = Ticker(
+        "RACC", "Research Alliance Corporation II", active=False, delisted=date(2021, 3, 1)
+    )
+    filled, _ = fill_figis(fetcher, [former], renamed)
+    assert filled[0].share_class_figi is None
+    for previous in (
+        renamed,
+        # A build that already lost it, and so no longer asks.
+        pl.DataFrame(
+            {
+                "symbol": ["RACC", "TAKEN"],
+                "name": [record.name for record in gone],
+                "share_class_figi": [None, None],
+                "figi": [None, None],
+                "figi_source": ["openfigi", "openfigi"],
+            },
+            schema_overrides={"share_class_figi": pl.String, "figi": pl.String},
+        ),
+    ):
+        filled, _ = fill_figis(fetcher, gone, previous)
+        assert [(t.symbol, t.share_class_figi, t.figi) for t in filled] == [
+            ("RACC", "BBG1", "C1"),
+            ("TAKEN", None, None),
+        ]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from bisect import bisect_left
 from collections.abc import Callable
@@ -7,6 +8,8 @@ from dataclasses import replace
 from datetime import date, timedelta
 
 import polars as pl
+from equitylake_core.raw import RawArchive
+from equitylake_core.raw_store import RawArchiveError
 from equitylake_core.source import Fetcher, gather
 
 from usequity.datasets.securities import ids, overlaps, types, when_issued
@@ -72,6 +75,32 @@ def ticker(record: dict) -> Ticker:
 _LOOKUP = re.compile(r"^[A-Z]+(\.[A-Z]+)?$")
 
 
+def saved_figis(archive: RawArchive, symbols: set[str]) -> dict[str, list[tuple[date, list[dict]]]]:
+    """What OpenFIGI said of *symbols* in earlier answers, and when, newest first.
+
+    A candidate names its own ticker, in OpenFIGI's spelling (``BRK/B``).
+    """
+    found: dict[str, list[tuple[date, list[dict]]]] = {}
+    entries = [entry for _, entry in archive.store.sidecars("mapping", openfigi.NAME)]
+    for entry in sorted(entries, key=lambda entry: entry["captured_at"], reverse=True):
+        if entry.get("response_status") != 200:
+            continue
+        try:
+            answers = json.loads(archive.body(openfigi.NAME, entry))
+        except (OSError, RawArchiveError, ValueError):
+            continue
+        day = date.fromisoformat(entry["captured_at"][:10])
+        for answer in answers if isinstance(answers, list) else []:
+            by_ticker: dict[str, list[dict]] = {}
+            for item in answer.get("data") or []:
+                symbol = (item.get("ticker") or "").replace("/", ".")
+                if symbol in symbols:
+                    by_ticker.setdefault(symbol, []).append(item)
+            for symbol, items in by_ticker.items():
+                found.setdefault(symbol, []).append((day, items))
+    return found
+
+
 def fill_figis(
     fetcher: Fetcher,
     tickers: list[Ticker],
@@ -85,6 +114,12 @@ def fill_figis(
     ticker that it has none (``figi_source`` openfigi without a FIGI); an
     active ticker without one is asked again. A batch that fails leaves its
     tickers without a FIGI until the next build.
+
+    OpenFIGI knows a security by its last ticker only, and the stored table
+    keeps a renamed security under its new one. A ticker still without a FIGI
+    therefore gets the one an archived answer gave it under the same name while
+    it was listed. A later answer is about a later holder: the KCAC of 2026 is
+    not the one that became WBX in 2021, though both are Kensington's.
     """
     kept: dict[tuple[str, str | None], tuple[str, str | None]] = {}
     if previous is not None and "figi_source" in previous.columns:
@@ -110,7 +145,7 @@ def fill_figis(
             ask.append(record.symbol)
         filled.append(record)
     if not ask:
-        return filled, []
+        return _from_archive(fetcher, filled), []
     policy = fetcher.policies.get(openfigi.NAME)
     keyed = policy is not None and openfigi.KEY_HEADER in policy.headers
     size = openfigi.KEYED_JOBS if keyed else openfigi.JOBS
@@ -148,7 +183,38 @@ def fill_figis(
     notes = [f"openfigi: a FIGI for {chosen:,} of {len(ask):,} tickers without one"]
     if failed:
         notes.append(f"openfigi: {failed:,} tickers not looked up (requests failed)")
-    return filled, notes
+    return _from_archive(fetcher, filled), notes
+
+
+def _from_archive(fetcher: Fetcher, tickers: list[Ticker]) -> list[Ticker]:
+    """*tickers* with the FIGIs only an earlier OpenFIGI answer has."""
+    archive = getattr(fetcher, "archive", None)
+    lacking = {
+        record.symbol
+        for record in tickers
+        if record.share_class_figi is None and _LOOKUP.match(record.symbol)
+    }
+    if not lacking or not isinstance(archive, RawArchive):
+        return tickers
+    saved = saved_figis(archive, lacking)
+    filled = []
+    for record in tickers:
+        if record.share_class_figi is None:
+            matches = (
+                choose(record.name, items)
+                for day, items in saved.get(record.symbol, [])
+                if record.active or (record.delisted is not None and day <= record.delisted)
+            )
+            match = next((match for match in matches if match is not None), None)
+            if match is not None:
+                record = replace(
+                    record,
+                    share_class_figi=match[0],
+                    figi=record.figi or match[1],
+                    figi_source=openfigi.NAME,
+                )
+        filled.append(record)
+    return filled
 
 
 #: Delisting dates this close apart are one record the list still has.

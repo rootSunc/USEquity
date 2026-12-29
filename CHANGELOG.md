@@ -88,6 +88,10 @@ before refreshing an existing lake.
   about 15 more no longer share an identifier with a later company or fund. A
   change of the last week that the reference list does not have yet no longer
   gives the old ticker's history to another security.
+- **FIGIs after a ticker change.** A security whose FIGI came from OpenFIGI
+  keeps it when its ticker changes. The weekly refresh after the change could
+  lose it, which gave CSTE, AFJK and ASPC new identifiers and separated RACC
+  from OAKH and CCHH from FDVS. The next refresh restores them.
 - **Securities without a name.** About 35 securities that had left their ticker
   (such as AKTS, SPWR, OPI, NINE and VRM, renamed in bankruptcy, and the first
   VXX and JJC notes) have the name, type, CIK and FIGI the dated directory gave
