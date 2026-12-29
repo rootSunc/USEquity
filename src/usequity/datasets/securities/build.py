@@ -199,6 +199,7 @@ def build(
     retired: list[Ticker] = (),
     first_bar: Callable[[str], date | None] | None = None,
     since: date | None = None,
+    today: date | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """The rows of ``securities`` and of ``security_attributes``.
 
@@ -212,7 +213,8 @@ def build(
     reverse ticker never traded (:func:`drop_untraded_swaps`). *retired* are delisted
     records the list no longer has, because their ticker went to another
     security: each keeps its ticker up to its delisting, and the ticker's
-    holder now starts after it.
+    holder now starts after it. *today* is the day the list was read: it can
+    still have the old ticker of a change of the last week.
     """
     renames = drop_untraded_swaps(
         settle_repeats(
@@ -264,7 +266,13 @@ def build(
         if record.end is not None and abs(record.end - day) <= _SAME_EVENT:
             return True
         if record.record.active:
-            return False
+            # Unless the list lags behind the change: it has the old ticker
+            # and not yet the new one (HTCO to HTI, read that day).
+            return (
+                today is not None
+                and today - day <= _SAME_EVENT
+                and (successor is None or not successor.record.active)
+            )
         # The list still has the old ticker, inactive, under the same CIK:
         # the company renamed and the vendor kept the old record (GLT to MAGN).
         if (
@@ -324,10 +332,12 @@ def build(
             ),
             current.get(change.new),
         )
+        lagging = old.record is not None and old.record.active
         if (
             record is not None
             and (record.end is None or record.end >= day)
             and not passes_on(record, day)
+            and not (lagging and record.record is not None and not record.record.active)
         ):
             new = record
             new.start = max(new.start, day)

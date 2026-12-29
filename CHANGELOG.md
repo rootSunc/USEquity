@@ -83,6 +83,11 @@ before refreshing an existing lake.
   IVES, BTC and PTNT. If the reference list omits the end date of a former
   ticker such as FMTO, PSJ or TSW, the security can still use its
   FIGI as identifier. The next weekly identity refresh applies both.
+- **Former holders of a reused ticker.** They stay a security of their own when
+  the later holder is delisted or renamed too: CA, EV, PX, KEM, LMNX, INST and
+  about 15 more no longer share an identifier with a later company or fund. A
+  change of the last week that the reference list does not have yet no longer
+  gives the old ticker's history to another security.
 - **Securities without a name.** About 35 securities that had left their ticker
   (such as AKTS, SPWR, OPI, NINE and VRM, renamed in bankruptcy, and the first
   VXX and JJC notes) have the name, type, CIK and FIGI the dated directory gave

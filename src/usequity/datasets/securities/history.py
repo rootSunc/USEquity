@@ -422,18 +422,13 @@ def reconcile(
                 continue
             owner = owners[0]
             if (
-                owner["end_date"] is not None
-                or owner["basis"] != "directory"
+                owner["basis"] != "directory"
                 or owner["start_basis"] == "stated"
                 or not overlaps(owner, following, following)
             ):
                 continue
             successor = index[owner["security_id"]]
-            if (
-                not successor.get("active")
-                or not successor.get("share_class_figi")
-                or successor["share_class_figi"] == figi
-            ):
+            if not successor.get("share_class_figi") or successor["share_class_figi"] == figi:
                 continue
             if any(overlaps(r, following, NEVER) and r is not owner for r in names[symbol]):
                 continue

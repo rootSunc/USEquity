@@ -72,6 +72,21 @@ def test_reuse_requires_one_historical_class_and_a_separate_later_holder():
     assert history.reconcile(current, spans, **args)[1].equals(spans)
 
 
+def test_a_reused_tickers_former_holder_stays_apart_when_the_later_one_ends_too():
+    listing = dict(
+        name="First Inc.", primary_exchange="XNYS", cik="1", share_class_figi=OLD, type="CS"
+    )
+    ended = security().with_columns(active=pl.lit(False), delist_date=pl.lit(D))
+    spans = pl.DataFrame([interval(end_date=D)], schema=ATTRIBUTES_SCHEMA)
+    args = dict(first={"ABC": A}, observed=runs(), listings={"ABC": [(A, listing)]})
+    result = history.reconcile(ended, spans, **args)
+    assert result[1].select("security_id", "start_date", "end_date").rows() == [
+        (OLD, A, B),
+        (NEW, C, D),
+    ]
+    assert all(x.equals(y) for x, y in zip(result, history.reconcile(*result, **args), strict=True))
+
+
 @pytest.mark.parametrize("overlap", [True, False])
 def test_when_issued_requires_a_continuous_regular_line_through_the_handover(overlap):
     temp = interval(

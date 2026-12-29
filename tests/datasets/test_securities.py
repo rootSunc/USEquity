@@ -583,6 +583,25 @@ def test_a_change_reported_months_early_waits_for_the_report_the_bars_agree_with
     assert len(settle_repeats(back, on)) == 3
 
 
+def test_a_change_the_list_does_not_have_yet_keeps_the_old_tickers_history():
+    day = date(2026, 12, 29)
+    now = Ticker("HTCO", "High-Trend International Group", "CS", cik="1928948")
+    stale = Ticker("HTI", "HALOZYME THERAPEUTICS INC", cik="1159036", active=False)
+    changes = [Rename("CACO", "HTCO", date(2024, 9, 30)), Rename("HTCO", "HTI", day)]
+    traded = _bars(CACO=[("2022-12-19", "2024-09-27")], HTCO=[("2024-09-30", "2026-12-28")])
+    for listed in ([now, stale], [now]):
+        securities, history = build(listed, changes, traded=traded, today=day)
+        owner = _owners(history)
+        assert owner["CACO", "None"] == owner["HTCO", "2024-09-30"] == owner["HTI", str(day)]
+        held = {row["security_id"]: row for row in securities}[owner["HTI", str(day)]]
+        assert (held["name"], held["symbol"], held["active"]) == (now.name, "HTI", True)
+        assert ("HTCO", str(day)) not in owner
+    # Weeks later a listed record of the old ticker is its next holder's.
+    _, history = build([now], changes, traded=traded, today=date(2027, 2, 1))
+    owner = _owners(history)
+    assert owner["HTCO", "2024-09-30"] == owner["HTI", str(day)] != owner["HTCO", str(day)]
+
+
 def test_a_stored_security_the_list_dropped_is_retired_but_one_it_still_has_is_not():
     known = pl.DataFrame(
         {

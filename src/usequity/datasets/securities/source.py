@@ -304,6 +304,7 @@ def fetch(
         retired_records(known, tickers),
         first_bar=firsts.get,
         since=since,
+        today=today,
     )
     folded, kept, _ = when_issued.fold(
         pl.DataFrame(
