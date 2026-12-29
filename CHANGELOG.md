@@ -92,6 +92,9 @@ before refreshing an existing lake.
   keeps it when its ticker changes. The weekly refresh after the change could
   lose it, which gave CSTE, AFJK and ASPC new identifiers and separated RACC
   from OAKH and CCHH from FDVS. The next refresh restores them.
+- **A reused ticker listed with the last holder's CIK.** The former holder keeps
+  its FIGI and delisting date. The reference list gives the new IPXXU the CIK
+  of the old one, which replaced the old unit's record.
 - **First day under a new ticker.** Eight securities, including OAKH, AATD, TLRA
   and GLIBK, now own the bar of the day they changed ticker. It had no owner
   when the reference list dated the old ticker's end on that same day.

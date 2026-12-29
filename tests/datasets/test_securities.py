@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import polars as pl
@@ -657,3 +658,29 @@ def test_a_stored_security_the_list_dropped_is_retired_but_one_it_still_has_is_n
         "Horizon Global Corporation",
         date(2023, 2, 9),
     )
+
+
+def test_a_reused_ticker_listed_with_its_last_holders_cik_does_not_replace_it():
+    known = pl.DataFrame(
+        {
+            "symbol": ["IPXXU"],
+            "name": ["Inflection Point Acquisition Corp. II Unit"],
+            "asset_type": ["UNIT"],
+            "exchange": ["XNAS"],
+            "cik": ["0001970622"],
+            "figi": ["BBG01G53MJG8"],
+            "share_class_figi": ["BBG01G53MK93"],
+            "figi_source": ["openfigi"],
+            "active": [False],
+            "delist_date": [date(2025, 3, 14)],
+        }
+    )
+    new = Ticker(
+        "IPXXU", "Inflection Point Mach X Bleichroeder Corp. Units", "UNIT", cik="0001970622"
+    )
+    (kept,) = retired_records(known, [new])
+    assert (kept.share_class_figi, kept.delisted) == ("BBG01G53MK93", date(2025, 3, 14))
+    # Listed again under its own name, or still listed as delisted, it is the same one.
+    again = replace(new, name="Inflection Point Acquisition Corp. II Units")
+    assert retired_records(known, [again]) == []
+    assert retired_records(known, [replace(new, active=False)]) == []

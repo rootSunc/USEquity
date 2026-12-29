@@ -229,7 +229,9 @@ def retired_records(known: pl.DataFrame | None, tickers: list[Ticker]) -> list[T
     delisted security is kept while the list has nothing of it: no record of
     its ticker that is the same (share-class FIGI or CIK where both have one,
     else name) or delisted the same week, and none under another ticker with
-    its FIGI or CIK and its name (Audacy as AUDAQ).
+    its FIGI or CIK and its name (Audacy as AUDAQ). An active record needs the
+    name as well as the CIK: the list gives a sponsor's new company the CIK of
+    its last one (Inflection Point as IPXXU).
     """
     if known is None or known.is_empty():
         return []
@@ -240,7 +242,7 @@ def retired_records(known: pl.DataFrame | None, tickers: list[Ticker]) -> list[T
     def same(row: dict, record: Ticker) -> bool:
         if row["share_class_figi"] and record.share_class_figi:
             return row["share_class_figi"] == record.share_class_figi
-        if row["cik"] and record.cik:
+        if row["cik"] and record.cik and (row["cik"] != record.cik or not record.active):
             return row["cik"] == record.cik
         return named_alike(row["name"], record.name)
 
