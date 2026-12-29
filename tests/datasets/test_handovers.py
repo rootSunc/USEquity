@@ -104,6 +104,23 @@ def test_a_merger_that_took_the_targets_ticker_leaves_two_companies():
     )
 
 
+def test_the_refresh_after_a_handover_dates_both_holders_the_same():
+    # A refresh brings the stored earlier holder back up to its delisting, the handover's day.
+    day = date(2019, 1, 2)
+    securities = _securities(("B", "GOLD", "Barrick Gold Corporation", "0000756894"))
+    runs = _runs(("GOLD", START, END), ("ABX", START, date(2018, 12, 31)))
+    first = _reconciled(securities, _spans(("GOLD", "B", None, None)), runs)
+    rows = first[1].to_dicts()
+    for row in rows:
+        if row["symbol"] == "GOLD" and row["security_id"] == "B":
+            row["start_date"] = day + DAY
+        elif row["symbol"] == "GOLD":
+            row["end_date"] = day
+    again = _reconciled(first[0], pl.DataFrame(rows, schema=ATTRIBUTES_SCHEMA), runs)
+    key = ["symbol", "security_id", "start_date", "end_date"]
+    assert again[1].select(key).sort(key).equals(first[1].select(key).sort(key))
+
+
 def test_a_ticker_left_to_a_new_class_keeps_its_first_holder():
     # Under Armour's class A went on as UAA; UA became the class C.
     day = date(2016, 12, 7)

@@ -105,7 +105,11 @@ def _apply(item: Handover, index: dict[str, dict], rows: list[dict], runs) -> No
         began, basis = (run[0] if run else None), "first_bar"
     later.update(start_date=day, start_basis="stated", basis="exchange")
     _take_over(item, index, rows, runs, owner, source)
-    if done or run is None:
+    if done:
+        # A stored earlier holder comes back dated to its last day or to the handover's.
+        earlier.update(end_date=eve)
+        return
+    if run is None:
         return
     if target is not None:
         holder = target["security_id"]

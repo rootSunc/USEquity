@@ -96,7 +96,7 @@ def migrations(root: Path) -> tuple[core.Migration, ...]:
         ),
         core.Migration(
             id=identity.MIGRATION,
-            title="Split tickers another company took over; start new tickers on their first session",
+            title="Give every traded day to the security that held the ticker then",
             run=lambda apply: identity.migrate(Lake(root, REGISTRY), apply=apply),
             introduced_in="1.1.0",
         ),

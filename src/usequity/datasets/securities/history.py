@@ -8,12 +8,13 @@ boundary. They are safe to replay and do not claim a ticker for all time.
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from datetime import date, timedelta
 
 import polars as pl
 
-from usequity.datasets.securities import handovers, ids, types
+from usequity.datasets.securities import handovers, ids, types, unowned
 
 DAY = timedelta(days=1)
 NEVER = date.max
@@ -267,6 +268,67 @@ def _first_sessions(rows, observed):
             new.update(start_date=starts[0], start_basis="first_bar")
 
 
+def _taken_over(rows, evidence):
+    """Give a ticker's new holder the first session the sources leave with its former one.
+
+    CHFC took over TCF on 2019-08-01, and the change is dated 08-02. The old
+    ticker had stopped the session before, and the price says whose bar it is:
+    within 10% of the old ticker's last close, and at least three times as far
+    from the former holder's. Returns how many bars moved.
+    """
+    holders = defaultdict(list)
+    by_symbol = defaultdict(list)
+    for r in rows:
+        if r["line"] == "regular":
+            holders[r["security_id"]].append(r)
+            by_symbol[r["symbol"]].append(r)
+    handed = []
+    for group in holders.values():
+        ordered = sorted(group, key=lambda r: r["start_date"] or date.min)
+        for old, new in zip(ordered, ordered[1:], strict=False):
+            if old["symbol"] == new["symbol"] or not new["start_date"]:
+                continue
+            handed += [
+                (old, new, former)
+                for former in by_symbol[new["symbol"]]
+                if former["security_id"] != new["security_id"]
+                and former["end_date"] == new["start_date"] - DAY == old["end_date"]
+            ]
+    if not handed:
+        return 0
+    closes = defaultdict(dict)
+    asked = {r["symbol"] for old, new, _ in handed for r in (old, new)}
+    for symbol, day, close in (
+        evidence.bars(asked).select("symbol", "trade_date", "close").iter_rows()
+    ):
+        closes[symbol][day] = close
+    moved = 0
+    for old, new, former in handed:
+        cut = new["start_date"]
+        before = [d for d in closes[old["symbol"]] if (old["start_date"] or date.min) <= d < cut]
+        if not before:
+            continue
+        last = max(before)
+        between = [d for d in closes[new["symbol"]] if last < d < cut]
+        earlier = [
+            d for d in closes[new["symbol"]] if (former["start_date"] or date.min) <= d <= last
+        ]
+        if len(between) != 1 or not earlier or cut - last > timedelta(days=7):
+            continue
+        day, quote = between[0], closes[new["symbol"]]
+        prices = (quote[day], closes[old["symbol"]][last], quote[max(earlier)])
+        if min(prices) <= 0:
+            continue
+        own, theirs = (abs(math.log(prices[0] / price)) for price in prices[1:])
+        if own > math.log(1.1) or theirs < max(3 * own, math.log(1.1)):
+            continue
+        for r in (old, former):
+            r.update(end_date=day - DAY)
+        new.update(start_date=day, start_basis="first_bar")
+        moved += 1
+    return moved
+
+
 def reconcile(
     securities: pl.DataFrame,
     history: pl.DataFrame,
@@ -274,12 +336,16 @@ def reconcile(
     first: dict[str, date],
     observed: pl.DataFrame,
     listings: dict[str, list[tuple[date, dict]]],
+    evidence: unowned.Evidence | None = None,
+    counts: dict[str, int] | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """Recover former owners only within observed runs of positive volume.
 
     A dated share-class FIGI must be unique throughout the run. Never
     extrapolate across an owner boundary or attach overlapping regular
     lines to a class. A final observation is not a delisting announcement.
+    With *evidence*, bars still without a security then go to whoever dated
+    sources say held the ticker (:mod:`.unowned`); *counts* gets how.
     """
     index = {r["security_id"]: r for r in securities.iter_rows(named=True)}
     rows = history.to_dicts()
@@ -432,6 +498,21 @@ def reconcile(
         for h in holders.get(sid, []):
             if h["symbol"] == symbol and h["end_date"] == last:
                 index[sid]["delist_date"] = day
+    if evidence is not None:
+        found = unowned.assign(
+            index,
+            rows,
+            listings=listings,
+            evidence=evidence,
+            schema=history.schema,
+            since=min(first.values(), default=None),
+        )
+        found["first_session"] = _taken_over(rows, evidence)
+        if counts is not None:
+            counts.update(found)
+    names = defaultdict(list)
+    for r in rows:
+        names[r["symbol"]].append(r)
     for symbol, spans in names.items():
         ordered = sorted(spans, key=lambda r: r["start_date"] or date.min)
         if any(

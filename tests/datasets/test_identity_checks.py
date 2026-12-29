@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 import polars as pl
 
@@ -202,3 +202,55 @@ def test_a_jump_after_a_bankruptcy_cuts_the_old_stock_off():
         False,
         date(2021, 5, 17),
     )
+
+
+def _reporting(name="Raytheon Company", listed=False, forms=("10-Q",), others=(), kind="CS"):
+    """The CIK and vendor CIK of a security traded 2016 to 2019 and given the older registrant's."""
+    first, last = date(2016, 1, 4), date(2019, 12, 31)
+    quarters = [date(year, month, 1) for year in range(2016, 2020) for month in (2, 5, 8, 11)]
+    issuers = [
+        ("0000000001", "RAYTHEON CO", []),
+        ("0000000002", "RAYTHEON CO/", ["HUGHES AIRCRAFT CO"]),
+    ]
+    issuers += [(cik, "RAYTHEON CO /DE/", []) for cik in others]
+    filed = [("0000000001", "10-K", date(1997, 3, 1)), ("0000000001", "SC 13G", quarters[0])]
+    filed += [(cik, form, day) for cik in ("0000000002", *others) for form in forms
+              for day in quarters]  # fmt: skip
+    if name == "alive":
+        name = "Raytheon"
+        filed += [("0000000001", "4", first + timedelta(days=9 * n)) for n in range(60)]
+    securities = _securities([("S1", "RTN", kind, "0000000001", name)]).with_columns(
+        active=pl.lit(listed), cik_check=pl.lit("ok")
+    )
+    out = ciks.reporting(
+        securities,
+        pl.DataFrame(issuers, schema=["cik", "name", "former_names"], orient="row"),
+        pl.DataFrame({"security_id": ["S1"], "first": [first], "last": [last]}),
+        pl.DataFrame(filed, schema=["cik", "form", "filed"], orient="row"),
+    )
+    again = ciks.reporting(
+        out,
+        pl.DataFrame(issuers, schema=["cik", "name", "former_names"], orient="row"),
+        pl.DataFrame({"security_id": ["S1"], "first": [first], "last": [last]}),
+        pl.DataFrame(filed, schema=["cik", "form", "filed"], orient="row"),
+    )
+    assert again.equals(out)
+    return out.select("cik", "vendor_cik").row(0)
+
+
+def test_the_cik_is_of_the_registrant_that_reported_while_it_traded():
+    assert _reporting() == ("0000000002", "0000000001")
+    assert _reporting("Hughes Aircraft") == ("0000000002", "0000000001")
+    unchanged = ("0000000001", None)
+    assert _reporting("Raytheon Technologies") == unchanged  # another name
+    assert _reporting(listed=True) == unchanged  # SEC's own list names it
+    assert _reporting(forms=("4",)) == unchanged  # no reports either
+    assert _reporting("alive") == unchanged  # insiders report: a co-registrant (Carnival plc)
+    assert _reporting(others=("0000000003",)) == unchanged  # two could be it
+    assert _reporting(kind="ETF") == unchanged  # funds file other reports
+
+
+def test_a_numeral_tells_two_registrants_of_one_sponsor_apart():
+    assert ciks._title("Research Alliance Corp. IV") != ciks._title("Research Alliance Corp V")
+    assert ciks._title("BARD C R INC /NJ/") == ciks._title("BARD C R INC (PRED)")
+    assert ciks._title("CR Bard Inc.") == ciks._title("BARD C R INC /NJ/")

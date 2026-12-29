@@ -16,6 +16,16 @@ for an existing lake.
   returns.
 - **Late ticker changes.** About 350 renames the source dates late start on
   the new ticker's first session.
+- **Bars without a security.** 231 tickers had bars no `security_id` covered,
+  because a later change gave the ticker to someone else (such as PARA, CBS,
+  CZR, COHR, BAM and ARNC). About 99,700 bars now belong to the security that
+  traded, named by dated listings and CUSIPs; 181 bars nothing names are left.
+  Eight tickers taken over a day late, such as TCF, start on the right session.
+- **Wrong issuers.** About 50 ended securities (such as RTN, AET, BCR, VRX and
+  DISCA) carried the CIK of a registrant that had stopped reporting. They now
+  have the one that reported while they traded; `vendor_cik` keeps the other.
+- **Weekly identity refresh.** It no longer stops with `Overlapping owners`
+  after a ticker handover.
 - **Spin-offs and exchanges.** `corporate_actions` gains 13 distributions, four
   share exchanges and nine liquidating payments read from filings. A new
   ticker's frozen earlier close no longer prices the shares received, and a

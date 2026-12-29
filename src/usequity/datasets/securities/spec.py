@@ -42,7 +42,8 @@ SECURITIES = DatasetSpec(
         # ok, name_only, mismatch (`cik` removed), sec_ticker (SEC's list gives the listed
         # ticker to another registrant, whose CIK it takes), unknown or none.
         "cik_check": "VARCHAR",
-        # The reference list's CIK where `cik` is not it.
+        # The reference list's CIK where `cik` is not it: removed, or replaced by the CIK of
+        # SEC's list or of the registrant that filed reports while the security traded.
         "vendor_cik": "VARCHAR",
     },
     key=("security_id",),
@@ -78,8 +79,9 @@ ATTRIBUTES = DatasetSpec(
         "name": "VARCHAR",
         "asset_type": "VARCHAR",
         "exchange": "VARCHAR",
-        # What ties the interval to its security: directory, name_change, figi, retired
-        # or earlier_holder.
+        # What ties the interval to its security: directory, name_change, figi, retired,
+        # earlier_holder, exchange, dated_directory (the reference list as of a day inside
+        # it) or dated_cusip (the CUSIP of its fails to deliver).
         "basis": "VARCHAR",
         # Where `start_date` comes from: stated (a ticker change or a handover says so),
         # first_bar (the first stored bar, after the lake's first session) or unknown.

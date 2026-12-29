@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime
 
 import polars as pl
@@ -10,7 +10,7 @@ from equitylake_core.lake import Commit, Lake
 from equitylake_core.source import Fetcher
 
 from usequity.datasets import securities
-from usequity.datasets.securities import breaks, ciks, ids
+from usequity.datasets.securities import breaks, ciks, ids, unowned
 from usequity.health import refreshed_label
 from usequity.roles import Assignment, sources_for
 from usequity.sources import alpaca, openfigi
@@ -155,8 +155,71 @@ def traded_runs(lake: Lake) -> pl.DataFrame:
         )
 
 
+def _evidence(lake: Lake) -> unowned.Evidence:
+    """Stored bars, fails to deliver and registrants, for the tickers in question."""
+
+    def query(sql: str, schema: dict, **frames: pl.DataFrame) -> pl.DataFrame:
+        with lake.catalog() as catalog:
+            for name, frame in frames.items():
+                catalog.con.register(name, frame.to_arrow())
+            return pl.from_arrow(catalog.con.sql(sql).to_arrow_table()).cast(schema)
+
+    bars = {"symbol": pl.String, "trade_date": pl.Date, "close": pl.Float64}
+    with lake.catalog() as catalog:
+        has = {name for name in ("fails_to_deliver", "issuers") if catalog.has_table(name)}
+
+    def fails(symbols: Iterable[str]) -> pl.DataFrame:
+        if "fails_to_deliver" not in has:
+            return pl.DataFrame(schema=unowned.FAILS_SCHEMA)
+        return query(
+            """
+            SELECT symbol, cusip, settlement_date, description
+            FROM lake.fails_to_deliver
+            WHERE cusip IN (
+                SELECT DISTINCT cusip FROM lake.fails_to_deliver SEMI JOIN asked USING (symbol)
+            )
+            """,
+            unowned.FAILS_SCHEMA,
+            asked=pl.DataFrame({"symbol": list(symbols)}, schema={"symbol": pl.String}),
+        )
+
+    named: dict[str, list[str]] = {}
+    if "issuers" in has:
+        for row in Lake.load(lake, "issuers").iter_rows(named=True):
+            named[row["cik"]] = [row["name"], *(row.get("former_names") or [])]
+    return unowned.Evidence(
+        unowned=lambda rows: query(
+            """
+            SELECT symbol, trade_date, close FROM lake.daily_bars b
+            WHERE volume > 0 AND NOT EXISTS (
+                SELECT 1 FROM held h WHERE h.symbol = b.symbol
+                AND (h.start_date IS NULL OR h.start_date <= b.trade_date)
+                AND (h.end_date IS NULL OR h.end_date >= b.trade_date)
+            )
+            """,
+            bars,
+            held=rows.filter(pl.col("line") == "regular").select(
+                "symbol", "start_date", "end_date"
+            ),
+        ),
+        bars=lambda symbols: query(
+            "SELECT symbol, trade_date, close FROM lake.daily_bars SEMI JOIN asked USING (symbol)"
+            " WHERE volume > 0",
+            bars,
+            asked=pl.DataFrame({"symbol": list(symbols)}, schema={"symbol": pl.String}),
+        ),
+        fails=fails,
+        names=lambda cik: named.get(cik or "", []),
+    )
+
+
 def reconcile(
-    lake: Lake, found: pl.DataFrame, history: pl.DataFrame, aliases: pl.DataFrame, today
+    lake: Lake,
+    found: pl.DataFrame,
+    history: pl.DataFrame,
+    aliases: pl.DataFrame,
+    today,
+    counts: dict[str, int] | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     """Use the same refinement for a weekly refresh and a historical replay."""
     from equitylake_core.raw import RawArchive
@@ -170,13 +233,52 @@ def reconcile(
     first = dict(observed.group_by("symbol").agg(pl.col("first").min()).iter_rows())
     records = dated_classes(RawArchive(lake.root))
     revised, spans = dated.reconcile(
-        found, history, first=first, observed=observed, listings=records
+        found,
+        history,
+        first=first,
+        observed=observed,
+        listings=records,
+        evidence=_evidence(lake),
+        counts=counts,
     )
-    return ids.assign(revised, spans, previous=history, aliases=aliases, today=today)
+    found, spans, aliases = ids.assign(
+        revised, spans, previous=history, aliases=aliases, today=today
+    )
+    return _reporting(lake, found, spans), spans, aliases
+
+
+def _reporting(lake: Lake, found: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
+    """:func:`ciks.reporting` over the stored bars, issuers and filings."""
+    with lake.catalog() as catalog:
+        if not all(catalog.has_table(name) for name in ("issuers", "filings")):
+            return found
+        catalog.con.register(
+            "held",
+            history.filter(pl.col("line") == "regular")
+            .select("security_id", "symbol", "start_date", "end_date")
+            .to_arrow(),
+        )
+        spans = pl.from_arrow(
+            catalog.con.sql("""
+        SELECT security_id, min(trade_date) AS "first", max(trade_date) AS "last"
+        FROM lake.daily_bars b JOIN held h ON h.symbol = b.symbol
+            AND (h.start_date IS NULL OR h.start_date <= b.trade_date)
+            AND (h.end_date IS NULL OR h.end_date >= b.trade_date)
+        WHERE volume > 0 GROUP BY 1
+        """).to_arrow_table()
+        )
+    filed = Lake.load(
+        lake,
+        "filings",
+        columns=["cik", "form", "filed"],
+        where=pl.col("form").is_in([*ciks.REPORTS, *ciks.ALIVE])
+        & (pl.col("filed") >= spans["first"].min()),
+    )
+    return ciks.reporting(found, Lake.load(lake, "issuers"), spans, filed)
 
 
 #: The upgrade that applies today's identity rules to the stored tables.
-MIGRATION = "securities-handovers"
+MIGRATION = "securities-traded-days"
 
 
 def migrate(lake: Lake, *, apply: bool) -> dict[str, int]:
