@@ -77,7 +77,6 @@ def compute(
     history,
     events,
     actions,
-    filings,
     types,
     *,
     otc: pl.DataFrame | None = None,
@@ -87,7 +86,7 @@ def compute(
     from usequity.datasets.returns.derive import derive
 
     if bars.height <= limit:
-        return derive(bars, factors, history, events, actions, filings, types, otc=otc)
+        return derive(bars, factors, history, events, actions, types, otc=otc)
     sizes = dict(bars.group_by("symbol").len().iter_rows())
     blocks = groups(history, actions, sizes, limit, otc=otc)
     lookup = {symbol: i for i, group in enumerate(blocks) for symbol in group}
@@ -108,7 +107,6 @@ def compute(
             spans,
             events.filter(own),
             actions.filter(held),
-            filings,
             types.filter(own),
             otc=otc.filter(own) if otc is not None else None,
         )

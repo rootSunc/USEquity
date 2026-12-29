@@ -21,8 +21,10 @@ FLAGS = {
         "across more than 30 days make the prior close stale"
     ),
     DELISTING_RETURN_ESTIMATED: (
-        "the delisting value is a noncash property estimate, an issuer redemption estimate or the last close (a merger that looks like "
-        "cash, a SPAC returning its trust, or a fund closing); only the last-close estimate forces a zero return"
+        "the delisting value is a noncash property estimate, an issuer redemption estimate, "
+        "a merger's terms where holders chose between cash and shares or got a right that never "
+        "traded, or the last close (a merger without terms or a price for its shares, or whose "
+        "cash is less than that close and not all that was paid, a SPAC returning its trust, or a fund closing); only the last close forces a zero return"
     ),
     DELISTING_RETURN_MISSING: (
         "the security left with no known value after its last bar: the delisting return is empty"
@@ -70,7 +72,7 @@ SPEC = DatasetSpec(
     schema_version=8,
     description=(
         "One row per row of `daily_bars`, like CRSP's daily RET and RETX, derived from the "
-        "bars, `adj_factors`, `corporate_actions`, `security_events` and `filings` and "
+        "bars, `adj_factors`, `corporate_actions` and `security_events` and "
         "recomputed when they change. `ret` is the total return from the close on `prev_date` "
         "(the security's previous bar, under whatever ticker it had) to this close, cash "
         "dividends and spin-offs included: (close + dividend + distribution) / previous close "
@@ -97,8 +99,12 @@ SPEC = DatasetSpec(
         "A settled non-traded trust unit or contingent right received directly at an "
         "exchange exit uses `cash_distribution`, including initial merger cash once. "
         "These outcomes can be determined long after trading stopped. "
-        "A merger without "
-        "Alpaca's terms where the target filed no 425 (cash-like), a SPAC that liquidated, or "
+        "Where a merger also paid a contingent value right or an escrow claim that never "
+        "traded, or let holders choose between cash and shares, the value is flagged "
+        "`delisting_return_estimated`: the cash, or the last close where that is higher, since "
+        "it prices the rest; with shares, the usual choice. "
+        "A merger without known terms or without a price here for the shares paid, a SPAC that "
+        "liquidated, or "
         "an exchange-traded fund or note that closed is valued at the last close and flagged "
         "`delisting_return_estimated`; an unknown terminal value is flagged "
         "`delisting_return_missing`. Events without a last trade have no terminal row. "

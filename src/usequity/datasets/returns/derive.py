@@ -26,16 +26,22 @@ has at most one. Its value, first that applies:
 1. a cash or stock merger of the last ticker from three days before
    the last bar to ``MERGER_DAYS`` after the delisting: the cash, plus the
    shares at the acquirer's first traded close on or after the merger day (within
-   ``ACQUIRER_DAYS``); an acquirer with no trade leaves it missing;
+   ``ACQUIRER_DAYS``). Where the holders also got a right that never traded
+   (``UNQUOTED``: a contingent value right, an escrow claim) or chose between
+   cash and shares, the cash is a floor: the last close, which prices what
+   comes on top, stands in where it is higher; both flagged estimated. Another
+   security under the acquirer's ticker leaves it missing; an acquirer with no
+   trade here (listed abroad) leaves it to 6;
 2. a worthless removal in that window or a verified later cancellation: nothing;
 3. a documented continuation into a specific line at its first traded close;
 4. a reviewed OTC distribution or confirmed zero recovery on that holding;
 5. an issuer estimate of redemption proceeds from a full SPAC wind-down;
-6. a merger whose target filed no 425 around it (so no stock part is
-   known), a SPAC liquidation, or an exchange-traded fund or note (``FUNDS``)
-   closing: the last close, flagged estimated. E1: a cash merger's last
-   close is within 2% of its price 94% of the time; a SPAC returns its trust
-   and a fund its net asset value, both near the last close;
+6. a merger with no terms or no price for the shares, a SPAC liquidation,
+   or an exchange-traded fund or note (``FUNDS``) closing: the last close,
+   flagged estimated. Where the terms are known, the value is within 3% of
+   the last close in 94% of cash mergers and 74% of stock ones (91% within
+   10%, median +0.1%; 2026-12-28); a SPAC returns its trust and a fund its
+   net asset value, both near the last close;
 7. anything else: missing, flagged.
 
 The ``continues`` reason's successor is not a value: it is another security
@@ -46,6 +52,7 @@ to EDZ) and for a stock may be a class at another ratio. Valued 1:1, only
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import timedelta
 
@@ -75,15 +82,16 @@ SCHEMA = {
     "delisting_basis": pl.String,
     "flags": pl.List(pl.String),
 }
+#: The placeholder a vendor names instead of a ticker for a right that is not traded:
+#: the issuer's six-character CUSIP cut to three, ``CVR`` or ``ESC``, and a number.
+UNQUOTED = re.compile(r"[0-9A-Z]{3}(CVR|ESC)\d{3}")
 #: How long after the delisting an Alpaca merger may take effect.
 MERGER_DAYS = timedelta(days=30)
 #: How long before the last bar it may (Alpaca dates some on the last trading day).
 MERGER_BEFORE = timedelta(days=3)
 #: Exchange-traded funds and notes, which close at about their last price.
 FUNDS = ("ETF", "ETN", "ETS", "ETV")
-#: The window around the delisting in which a 425 by the target means a stock part.
-FILED_BEFORE, FILED_AFTER = timedelta(days=365), timedelta(days=90)
-ESTIMATED_REASONS = ("spac_liquidation",)
+ESTIMATED_REASONS = ("merger", "spac_liquidation")
 #: Bars without a trade before a bar after which its previous close is too old (measured
 #: 2026-12-09: before a jump over 10x there are either 0-4 such bars or 20 and more).
 STALE_BARS = 20
@@ -282,7 +290,6 @@ def delisting_returns(
     rows: pl.DataFrame,
     events: pl.DataFrame,
     actions: pl.DataFrame,
-    filings: pl.DataFrame,
     types: pl.DataFrame,
     *,
     otc: pl.DataFrame | None = None,
@@ -290,8 +297,8 @@ def delisting_returns(
     """``trade_date``, ``symbol``, ``delisting_return``, ``delisting_basis``, ``flags`` of last bars.
 
     *rows* is :func:`chain`'s output, *events* ``security_events``, *actions*
-    ``corporate_actions``, *filings* the ``cik``, ``form``, ``filed`` of 425s
-    and *types* ``security_id`` and ``asset_type`` from ``securities``.
+    ``corporate_actions`` and *types* ``security_id`` and ``asset_type`` from
+    ``securities``.
     """
     schema = {
         "trade_date": pl.Date,
@@ -321,35 +328,23 @@ def delisting_returns(
     if last.is_empty():
         return pl.DataFrame(schema=schema)
     terms = _terms(last, actions, rows, otc)
-    stock_part = _filed_425(last, filings)
-    found = (
-        last.join(terms, on="security_id", how="left")
-        .join(stock_part, on="security_id", how="left")
-        .join(
-            types.select("security_id", "asset_type").unique("security_id"),
-            on="security_id",
-            how="left",
-        )
-        .with_columns(pl.col("_has_425").fill_null(False))
+    found = last.join(terms, on="security_id", how="left").join(
+        types.select("security_id", "asset_type").unique("security_id"),
+        on="security_id",
+        how="left",
     )
-    cash_like = (pl.col("reason") == "merger") & ~pl.col("_has_425")
     estimated = (
-        cash_like
+        pl.col("_unpriced")
         | pl.col("reason").is_in(ESTIMATED_REASONS)
-        | pl.col("asset_type").is_in(FUNDS).fill_null(False)
-    )
-    basis = (
-        pl.when(pl.col("_basis").is_not_null())
-        .then(pl.col("_basis"))
-        .when(estimated)
-        .then(pl.lit("last_close"))
-    )
-    value = (
-        pl.when(pl.col("_basis").is_not_null())
-        .then(pl.col("_value"))
-        .when(estimated)
-        .then(pl.col("close"))
-    )
+        | pl.col("asset_type").is_in(FUNDS)
+    ).fill_null(False)
+    # The cash alone is at least what holders got; the market priced the rest.
+    more = pl.col("_partial") & (pl.col("_basis") == "cash_merger")
+    more &= pl.col("close") > pl.col("_value")
+    estimated |= more.fill_null(False)
+    known = pl.col("_basis").is_not_null() & ~pl.col("_unpriced") & ~more
+    basis = pl.when(known).then(pl.col("_basis")).when(estimated).then(pl.lit("last_close"))
+    value = pl.when(known).then(pl.col("_value")).when(estimated).then(pl.col("close"))
     result = found.with_columns(basis.alias("delisting_basis"), value.alias("_v")).with_columns(
         (pl.col("_v") / pl.col("close") - 1).alias("delisting_return")
     )
@@ -360,7 +355,7 @@ def delisting_returns(
             pl.col("delisting_basis").is_in(
                 ["last_close", "redemption_estimate", "otc_property_estimate"]
             )
-            | pl.col("_pro_rata")
+            | pl.col("_partial")
         )
         .then(pl.lit([DELISTING_RETURN_ESTIMATED]))
         .otherwise(pl.lit([], dtype=pl.List(pl.String)))
@@ -378,7 +373,8 @@ def _terms(
         "security_id": pl.String,
         "_basis": pl.String,
         "_value": pl.Float64,
-        "_pro_rata": pl.Boolean,
+        "_partial": pl.Boolean,
+        "_unpriced": pl.Boolean,
     }
     by_symbol = defaultdict(list)
     for row in actions.filter(pl.col("action_type").is_in(TERMINAL)).iter_rows(named=True):
@@ -394,7 +390,8 @@ def _terms(
     # Match the final exchange bar, never the ticker owner on the later OTC
     # payment date. A zero-volume carry can run past the OTC opening.
     reviewed = {}
-    pro_rata = []
+    # Whose value leaves something out or is an average: flagged estimated.
+    partial = []
     if otc is not None and not otc.is_empty():
         matched = last.select("security_id", "symbol", "trade_date", "_traded").join(
             otc.rename({"last_trade": "trade_date"}),
@@ -420,7 +417,7 @@ def _terms(
             reviewed[item["security_id"]] = item
             # A stock bridge values both ratios before holder-level rounding.
             if any(part.startswith("Pro rata estimate ") for part in item["evidence"].split(" | ")):
-                pro_rata.append(item["security_id"])
+                partial.append(item["security_id"])
     selected = []
     for sid, ticker, final, day, removed in last.select(
         "security_id", "symbol", "_last_symbol", "trade_date", "_delisted"
@@ -430,6 +427,9 @@ def _terms(
             for event in by_symbol[symbol]:
                 ex = event["ex_date"]
                 kind = event["action_type"]
+                if _unquoted(event) and not event["cash"]:
+                    # The right alone says nothing of what else was paid.
+                    continue
                 receipt = disclosed.get((symbol, ex))
                 if receipt and (receipt.security_id != sid or receipt.last_trade != day):
                     continue
@@ -470,10 +470,13 @@ def _terms(
             )
         elif choices:
             _, event, receipt = min(choices, key=lambda c: c[0])
+            basis = "cash_merger" if _unquoted(event) else event["action_type"]
+            if _unquoted(event) or (receipt and receipt.estimated):
+                partial.append(sid)
             selected.append(
                 (
                     sid,
-                    event["action_type"],
+                    basis,
                     event["ex_date"],
                     (receipt.quote_from if receipt else None) or event["ex_date"],
                     receipt.recipient if receipt else event["new_symbol"],
@@ -485,12 +488,14 @@ def _terms(
                 )
             )
         elif r := other.get((sid, day, ticker)):
+            if r.estimated:
+                partial.append(sid)
             selected.append(
                 (
                     sid,
                     r.basis,
                     r.effective,
-                    r.effective,
+                    r.quote_from or r.effective,
                     r.recipient,
                     r.recipient_id,
                     r.units,
@@ -570,22 +575,21 @@ def _terms(
         "security_id",
         pl.col("action_type").alias("_basis"),
         value.alias("_value"),
-        pl.col("security_id").is_in(pro_rata).alias("_pro_rata"),
+        pl.col("security_id").is_in(partial).alias("_partial"),
+        # Nothing traded under the acquirer's ticker: listed abroad, or not at all.
+        # A disclosed receiving class has a quote; without it the terms are in doubt.
+        (
+            pl.col("action_type").eq("stock_merger")
+            & pl.col("_on").is_null()
+            & pl.col("_target").is_null()
+        ).alias("_unpriced"),
     ).cast(schema)  # type: ignore[arg-type]
 
 
-def _filed_425(last: pl.DataFrame, filings: pl.DataFrame) -> pl.DataFrame:
-    """``security_id`` and ``_has_425`` for targets that filed a 425 around their delisting."""
-    return (
-        last.filter(pl.col("cik").is_not_null())
-        .select("security_id", "cik", "_delisted")
-        .join(filings.filter(pl.col("form") == "425").select("cik", "filed"), on="cik")
-        .filter(
-            pl.col("filed") >= pl.col("_delisted") - FILED_BEFORE,
-            pl.col("filed") <= pl.col("_delisted") + FILED_AFTER,
-        )
-        .select("security_id", pl.lit(True).alias("_has_425"))
-        .unique()
+def _unquoted(event: dict) -> bool:
+    """Whether a stock merger's recipient is a right that never traded."""
+    return event["action_type"] == "stock_merger" and bool(
+        UNQUOTED.fullmatch(event["new_symbol"] or "")
     )
 
 
@@ -636,7 +640,6 @@ def derive(
     history: pl.DataFrame,
     events: pl.DataFrame,
     actions: pl.DataFrame,
-    filings: pl.DataFrame,
     types: pl.DataFrame,
     *,
     otc: pl.DataFrame | None = None,
@@ -645,7 +648,7 @@ def derive(
     if bars.is_empty():
         return pl.DataFrame(schema=SCHEMA)
     rows = _reverse_mergers(chain(bars, factors, history), history)
-    ends = delisting_returns(rows, events, actions, filings, types, otc=otc)
+    ends = delisting_returns(rows, events, actions, types, otc=otc)
     return (
         rows.join(ends, on=["trade_date", "symbol"], how="left")
         .with_columns(pl.col("flags").fill_null(_NO_FLAGS))

@@ -40,7 +40,6 @@ NO_ACTIONS = pl.DataFrame(
         "new_shares": pl.Float64,
     }
 )
-NO_FILINGS = pl.DataFrame(schema={"cik": pl.String, "form": pl.String, "filed": pl.Date})
 
 
 def _history(rows: list[tuple]) -> pl.DataFrame:
@@ -225,7 +224,7 @@ def test_the_nearest_usual_ratio_is_chosen_on_a_log_scale():
 
 def _returns(bars: pl.DataFrame, factors: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
     types = pl.DataFrame({"security_id": ["S"], "asset_type": ["CS"]})
-    return returns(bars, factors, history, NO_EVENTS, NO_ACTIONS, NO_FILINGS, types)
+    return returns(bars, factors, history, NO_EVENTS, NO_ACTIONS, types)
 
 
 FACTORS = {

@@ -30,6 +30,12 @@ for an existing lake.
   a parent holds. Market values above $10 trillion are gone.
 - **Delistings.** Securities the source calls inactive without a date now have a
   `delisting` event and a `delisting_return` or `delisting_return_missing`.
+- **Merger proceeds.** About 270 mergers and ticker changes read from filings
+  (such as Raytheon, Celgene, Aetna, Anadarko and Time Warner Cable) now value
+  the last bar. Where a contingent value right that never traded came with cash,
+  the value is the cash or the last close, whichever is higher. A merger without
+  terms or a price for its shares takes the last close. The last two are flagged
+  `delisting_return_estimated`.
 
 ### Added
 

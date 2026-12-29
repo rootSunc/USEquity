@@ -17,25 +17,12 @@ _TERMINAL = ("cash_merger", "stock_merger", "worthless")
 
 def compute(lake: Lake) -> pl.DataFrame:
     """``returns`` from what the lake stores now."""
-    events = _load(lake, "security_events")
-    ciks = (
-        events.filter(pl.col("event_type") == "delisting")["cik"].drop_nulls().unique().to_list()
-        if events.height
-        else []
-    )
-    filings = _load(
-        lake,
-        "filings",
-        columns=["cik", "form", "filed"],
-        where=pl.col("cik").is_in(ciks) & (pl.col("form") == "425"),
-    )
     return batches.compute(
         Lake.load(lake, "daily_bars", columns=["symbol", "trade_date", "close", "volume"]),
         _load(lake, "adj_factors"),
         Lake.load(lake, "security_attributes"),
-        events,
+        _load(lake, "security_events"),
         _load(lake, "corporate_actions", where=pl.col("action_type").is_in(_TERMINAL)),
-        filings,
         Lake.load(lake, "securities", columns=["security_id", "asset_type"]),
         otc=_load(lake, "otc_settlements"),
     )

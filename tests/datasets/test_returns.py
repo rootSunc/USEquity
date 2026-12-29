@@ -54,7 +54,6 @@ NO_ACTIONS = pl.DataFrame(
         "new_shares": pl.Float64,
     }
 )
-NO_FILINGS = pl.DataFrame(schema={"cik": pl.String, "form": pl.String, "filed": pl.Date})
 TYPES = pl.DataFrame(
     {"security_id": ["S1", "ST", "SA", "SF", "SB"], "asset_type": ["CS", "CS", "CS", "ETF", "CS"]}
 )
@@ -85,7 +84,7 @@ def test_a_return_runs_through_a_rename_and_counts_dividends_and_splits():
             (D[4], "NEW", 0.9, 1.0, 1.0),
         ]
     )
-    found = derive(bars, factors, HISTORY, NO_EVENTS, NO_ACTIONS, NO_FILINGS, TYPES)
+    found = derive(bars, factors, HISTORY, NO_EVENTS, NO_ACTIONS, TYPES)
     assert found["prev_date"].to_list() == [None, D[0], D[1], D[2], D[3]]
     assert found["ret"].to_list() == pytest.approx(
         [None, 0.02, 51.5 * 2 / 102 - 1, (50 + 1) / 51.5 - 1, 45 / (50 * 0.9) - 1],
@@ -150,7 +149,7 @@ def test_delisting_returns_take_the_first_value_that_applies():
         ]
     )
     actions = _actions([(D[2], "T", "stock_merger", 1.0, "ACQ", 0.5)])
-    found = derive(bars, _factors([]), history, events, actions, NO_FILINGS, TYPES).filter(
+    found = derive(bars, _factors([]), history, events, actions, TYPES).filter(
         pl.col("delisting_basis").is_not_null() | (pl.col("flags").list.len() > 0)
     )
     assert found.select("symbol", "delisting_basis", "delisting_return", "flags").sort(
@@ -161,17 +160,17 @@ def test_delisting_returns_take_the_first_value_that_applies():
         ("NEW", "last_close", 0.0, ["delisting_return_estimated"]),
         ("T", "stock_merger", pytest.approx((0.5 * 44 + 1) / 20 - 1), []),
     ]
-    # A target that filed a 425 had a stock part nobody priced: missing, not estimated.
-    filed = pl.DataFrame({"cik": ["cik-S1"], "form": ["425"], "filed": [D[0]]})
-    again = derive(bars, _factors([]), history, events, actions, filed, TYPES)
-    assert again.filter(pl.col("symbol") == "NEW")["flags"].to_list() == [
-        ["delisting_return_missing"]
-    ]
+    # The acquirer is listed abroad: no price for the shares, so the last close.
+    abroad = _actions([(D[2], "T", "stock_merger", None, "XYZF", 0.5)])
+    again = derive(bars, _factors([]), history, events, abroad, TYPES)
+    assert again.filter(pl.col("symbol") == "T", pl.col("trade_date") == D[1]).select(
+        "delisting_basis", "delisting_return", "flags"
+    ).rows() == [("last_close", 0.0, ["delisting_return_estimated"])]
     # A cash merger, and a worthless removal behind it, of the same ticker.
     cash = _actions(
         [(D[3], "T", "worthless", None, None, None), (D[2], "T", "cash_merger", 21.0, None, None)]
     )
-    paid = derive(bars, _factors([]), history, events, cash, NO_FILINGS, TYPES)
+    paid = derive(bars, _factors([]), history, events, cash, TYPES)
     assert paid.filter(pl.col("symbol") == "T", pl.col("trade_date") == D[1]).select(
         "delisting_basis", "delisting_return"
     ).rows() == [("cash_merger", pytest.approx(0.05))]
@@ -247,7 +246,7 @@ def test_a_return_after_a_long_run_without_trades_is_empty_and_flagged():
     closes = [0.5] * (STALE_BARS + 1) + [30.0, 31.0]
     volumes = [100.0] + [0.0] * STALE_BARS + [500.0, 400.0]
     bars = pl.DataFrame({"symbol": "T", "trade_date": days, "close": closes, "volume": volumes})
-    found = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, NO_FILINGS, TYPES)
+    found = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, TYPES)
     jump, after = found.row(-2, named=True), found.row(-1, named=True)
     assert (jump["ret"], jump["retx"], jump["prev_date"]) == (None, None, days[-3])
     assert jump["flags"] == ["stale_prev"]
@@ -259,7 +258,6 @@ def test_a_return_after_a_long_run_without_trades_is_empty_and_flagged():
         HISTORY,
         NO_EVENTS,
         NO_ACTIONS,
-        NO_FILINGS,
         TYPES,
     )
     assert short.row(-2, named=True)["ret"] == pytest.approx(59.0)
@@ -288,14 +286,14 @@ def test_terminal_counts_exclude_nonterminal_flags_and_split_estimates():
     assert counts["estimated"] == counts["unestimated"] == counts["missing"] == 1
 
 
-@pytest.mark.parametrize("prior", [2, 3, 4, 5, 6, 7, 8, 9, 10])
+@pytest.mark.parametrize("prior", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
 def test_a_rebuild_runs_once_and_preserves_unaffected_returns(lake, monkeypatch, prior):
     from dataclasses import replace
 
     from usequity.steps import derivations
 
     rule = derivations.DERIVATIONS["returns"]
-    assert rule.version == 11
+    assert rule.version == 12
     with monkeypatch.context() as old:
         old.setitem(derivations.DERIVATIONS, "returns", replace(rule, version=prior))
         test_the_step_writes_returns_once_per_change_of_its_inputs(lake)
@@ -354,7 +352,6 @@ def test_batches_preserve_complete_rename_and_acquirer_chains():
         HISTORY,
         _gone([("ST", "T", D[1], "merger")]),
         actions,
-        NO_FILINGS,
         TYPES,
     )
     expected = derive(*args)
@@ -372,9 +369,7 @@ def test_gaps_without_a_single_frozen_bar(gap, price, stale):
     from datetime import timedelta
 
     bars = _bars([("T", D[0], 1.0), ("T", D[0] + timedelta(days=gap), price)])
-    row = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, NO_FILINGS, TYPES).row(
-        -1, named=True
-    )
+    row = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, TYPES).row(-1, named=True)
     assert ("stale_prev" in row["flags"]) == stale
     assert (row["retx"] is None) == stale
 
@@ -407,13 +402,12 @@ def test_cancellation_after_suspension_requires_the_actual_security_and_notice()
             history.with_columns(security_id=pl.lit(owner)),
             events,
             actions.with_columns(source=pl.lit(source)),
-            NO_FILINGS,
             TYPES,
         )
         assert out["delisting_return"].item() == answer
 
 
-@pytest.mark.parametrize("volume,expected", [(10, 1.29 * 7.65 / 10.05 - 1), (0, None)])
+@pytest.mark.parametrize("volume,expected", [(10, 1.29 * 7.65 / 10.05 - 1), (0, 0.0)])
 def test_acquirer_price_skips_a_frozen_quote_from_a_previous_owner(volume, expected):
     bars = _bars([("T", D[1], 10.05), ("ACQ", D[1], 140.52), ("ACQ", D[2], 7.65)]).with_columns(
         volume=pl.Series([20, 0, volume])
@@ -421,22 +415,20 @@ def test_acquirer_price_skips_a_frozen_quote_from_a_previous_owner(volume, expec
     events = _gone([("ST", "T", D[1], "merger")])
     actions = _actions([(D[1], "T", "stock_merger", None, "ACQ", 1.29)])
     row = (
-        derive(bars, _factors([]), HISTORY, events, actions, NO_FILINGS, TYPES)
+        derive(bars, _factors([]), HISTORY, events, actions, TYPES)
         .filter(pl.col("symbol") == "T")
         .row(0, named=True)
     )
-    if expected is None:
-        assert row["delisting_return"] is None
-        assert "delisting_return_missing" in row["flags"]
-    else:
-        assert row["delisting_return"] == pytest.approx(expected)
+    assert row["delisting_return"] == pytest.approx(expected)
+    # With no trade of the acquirer's own the last close stands in.
+    assert row["delisting_basis"] == ("stock_merger" if volume else "last_close")
 
 
 def test_incremental_write_keeps_flag_only_corrections_and_falls_back_on_deletion(lake):
     from usequity.steps.returns import changes
 
     bars = _bars([("T", D[0], 10.0), ("T", D[1], 11.0), ("T", D[2], 11.0)])
-    rows = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, NO_FILINGS, TYPES)
+    rows = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, TYPES)
     assert changes(lake, rows) is None
     with lake.write("seed") as write:
         assert write.put("returns", rows.head(2)) == 2
@@ -469,10 +461,9 @@ def test_receipts_identify_unique_exits_and_complete_terms():
         assert r.effective.toordinal() >= r.last_trade.toordinal() - 3
         assert r.basis in (*TERMINAL, "continuation", "redemption_estimate")
         if r.basis in ("stock_merger", "continuation"):
-            assert (
-                r.recipient and r.recipient_id and r.recipient_id != r.security_id and r.units > 0
-            )
+            assert r.recipient and r.recipient_id != r.security_id and r.units > 0
             if r.quote_from:
+                assert r.recipient_id
                 assert 0 < (r.quote_from - r.effective).days <= 10
         else:
             assert r.recipient is r.recipient_id is r.units is r.quote_from is None
@@ -480,6 +471,48 @@ def test_receipts_identify_unique_exits_and_complete_terms():
                 assert r.cash is None
             else:
                 assert r.cash > 0
+
+
+@pytest.mark.parametrize(
+    ("cash", "right", "expected"),
+    [
+        # The last close prices the right that comes with the cash.
+        (14.5, "282CVR028", (0.0, "last_close", ["delisting_return_estimated"])),
+        # The cash is a floor.
+        (15.0, "931ESC019", (15.0 / 14.84 - 1, "cash_merger", ["delisting_return_estimated"])),
+        # The right alone does not say what else was paid.
+        (None, "282CVR028", (0.0, "last_close", ["delisting_return_estimated"])),
+    ],
+)
+def test_a_right_that_never_traded_puts_a_floor_under_the_last_close(cash, right, expected):
+    bars = _bars([("T", D[1], 14.84)])
+    events = _gone([("ST", "T", D[1], "merger")])
+    actions = _actions([(D[2], "T", "stock_merger", cash, right, 1.0)])
+    row = derive(bars, _factors([]), HISTORY, events, actions, TYPES)
+    value, basis, flags = row.select("delisting_return", "delisting_basis", "flags").row(0)
+    assert (value, basis, flags) == (pytest.approx(expected[0]), *expected[1:])
+
+
+@pytest.mark.parametrize(
+    ("symbol", "price", "first", "expected", "flags"),
+    [
+        ("RTN", 116.96, (date(2020, 4, 3), 51.0), 2.3348 * 51.0, []),
+        ("AET", 212.70, (date(2018, 11, 28), 80.0), 145 + 0.8378 * 80.0, []),
+        ("APC", 72.77, (date(2019, 8, 8), 46.0), 59 + 0.2934 * 46.0, []),
+        # A contingent value right came on top.
+        ("CELG", 108.24, (date(2019, 11, 21), 56.0), 106.0, ["delisting_return_estimated"]),
+        ("RGC", 22.99, None, 23.0, []),
+        # The new ticker's line starts in the directory after its first trade.
+        ("CBS", 40.77, (date(2019, 12, 5), 39.8), 39.8, []),
+        ("NYLD", 20.10, (date(2018, 9, 17), 20.0), 20.0, []),
+    ],
+)
+def test_disclosed_terms_value_the_last_bar(symbol, price, first, expected, flags):
+    owner = "unmapped" if symbol in ("CBS", "NYLD") else None
+    opening = [(*first, 10)] if first else None
+    value, _, found = _receipt_case(symbol, price, owner=owner, opening=opening)
+    assert value == pytest.approx(expected / price - 1)
+    assert found == flags
 
 
 def _receipt_case(symbol, price, *, owner=None, opening=None, old=None, shift=0):
@@ -504,7 +537,7 @@ def _receipt_case(symbol, price, *, owner=None, opening=None, old=None, shift=0)
     events = _gone([(sid, symbol, day, "continues")]).with_columns(event_date=pl.lit(day))
     actions = supplement(pl.DataFrame(schema=SCHEMA), history)
     data = pl.DataFrame(bars, schema=["symbol", "trade_date", "close", "volume"], orient="row")
-    args = (data, _factors([]), history, events, actions, NO_FILINGS, TYPES)
+    args = (data, _factors([]), history, events, actions, TYPES)
     full = derive(*args)
     assert batches.compute(*args, limit=1).equals(full)
     return full.filter(symbol=symbol).select("delisting_return", "delisting_basis", "flags").row(0)
@@ -669,7 +702,6 @@ def _otc_result(otc, *, actions=NO_ACTIONS, frozen=False, recipient_volume=2):
         HISTORY,
         _gone([("ST", "T", D[0], "bankruptcy")]),
         actions,
-        NO_FILINGS,
         TYPES,
     )
     full = derive(*args, otc=otc)
@@ -753,7 +785,7 @@ def test_deferred_cash_requires_matching_right_and_counts_the_initial_cash_once(
         events = _gone([(sid, r.symbol, r.last_trade, "merger")]).with_columns(
             event_date=pl.lit(r.last_trade)
         )
-        args = (bars, _factors([]), history, events, _actions(actions), NO_FILINGS, TYPES)
+        args = (bars, _factors([]), history, events, _actions(actions), TYPES)
         result = derive(*args)
         assert batches.compute(*args, limit=1).equals(result)
         return result.select("delisting_return", "delisting_basis", "flags").row(0)
@@ -816,7 +848,7 @@ def test_a_security_starts_with_the_first_bar_it_traded_in():
     bars = _bars([("T", D[0], 72.8), ("T", D[1], 13.8), ("T", D[2], 14.0)]).with_columns(
         volume=pl.Series([0, 500, 0])
     )
-    found = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, NO_FILINGS, TYPES)
+    found = derive(bars, _factors([]), HISTORY, NO_EVENTS, NO_ACTIONS, TYPES)
     assert found.sort("trade_date").select("prev_date", "ret").rows() == [
         (None, None),
         (None, None),
@@ -832,5 +864,5 @@ def test_a_distribution_without_a_price_is_marked_on_the_return_it_leaves_out():
         schema=FACTORS_SCHEMA,
         orient="row",
     )
-    found = derive(bars, factors, HISTORY, NO_EVENTS, NO_ACTIONS, NO_FILINGS, TYPES)
+    found = derive(bars, factors, HISTORY, NO_EVENTS, NO_ACTIONS, TYPES)
     assert found.sort("trade_date")["flags"].to_list() == [[], ["missing_spin_off_price"]]

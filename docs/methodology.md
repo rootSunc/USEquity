@@ -143,7 +143,8 @@ unknown price.
 
 Check `delisting_return` on the last bar of a delisted security. Treat
 `delisting_return_estimated` as an estimate of the last close, redemption,
-pro rata stock or delivered property and
+pro rata stock or delivered property, or merger terms where holders also got
+a right that never traded or chose between cash and shares, and
 `delisting_return_missing` as an unknown payout. A `continuation` bridges a
 change in trading line. An `otc_` basis includes the later OTC holding
 period. Both are retrospective. Avoid counting a handover, distribution or

@@ -11,5 +11,12 @@ no return stretches across the days between.
 distributed at a price the lake does not hold. `ret` leaves their value out
 and is too low. Filter these bars or supply the value yourself.
 
+About 1,180 more delisted securities have a `delisting_return`. Some 270
+mergers and ticker changes use the terms in the filing. Cash paid with a
+contingent value right that never traded is a floor under the last close, and
+a merger without terms or a price for its shares takes the last close. These
+estimates carry `delisting_return_estimated`. Leave them out if a study needs
+only confirmed proceeds.
+
 Every delisted security with a known last bar now has a `delisting_return`
 or `delisting_return_missing`. Run `useq upgrade --apply`, then `useq sync`.
