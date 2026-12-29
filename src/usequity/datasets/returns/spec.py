@@ -23,8 +23,9 @@ FLAGS = {
     DELISTING_RETURN_ESTIMATED: (
         "the delisting value is a noncash property estimate, an issuer redemption estimate, "
         "a merger's terms where holders chose between cash and shares or got a right that never "
-        "traded, or the last close (a merger without terms or a price for its shares, or whose "
-        "cash is less than that close and not all that was paid, a SPAC returning its trust, or a fund closing); only the last close forces a zero return"
+        "traded, or the last close (a merger without terms or a price for its shares, whose "
+        "terms no filing confirms and are more than 25% from that close, or whose "
+        "cash is less than it and not all that was paid, a SPAC returning its trust, or a fund closing); only the last close forces a zero return"
     ),
     DELISTING_RETURN_MISSING: (
         "the security left with no known value after its last bar: the delisting return is empty"
@@ -105,7 +106,8 @@ SPEC = DatasetSpec(
         "value is nearest the last close, which prices what holders who had not chosen got, or "
         "that close where it is more than 10% from each. Both are "
         "flagged `delisting_return_estimated`. "
-        "A merger without known terms or without a price here for the shares paid, a SPAC that "
+        "A merger without known terms or without a price here for the shares paid, one whose terms "
+        "no filing confirms and are more than 25% from the last close, a SPAC that "
         "liquidated, or "
         "an exchange-traded fund or note that closed is valued at the last close and flagged "
         "`delisting_return_estimated`; an unknown terminal value is flagged "

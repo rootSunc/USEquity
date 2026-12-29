@@ -120,6 +120,12 @@ before refreshing an existing lake.
   chose between cash and shares (such as PARA, FG, POPE and VMW) it takes the
   choice the last close prices, flagged `delisting_return_estimated`. SUPN is
   priced after its acquirer's special dividend, which its holders did not get.
+- **Mergers reported in part.** `delisting_return` now counts closing dividends
+  and second companies' shares the source leaves out (MDP, CDR, GLOP, NGHC,
+  STAY, CHNG, BRG, LVGO, AUY, GDEN), and prices HR and NFBK on the shares
+  holders got. Terms no filing confirms that are more than 25% from the last
+  close, such as a warrant's redemption price (CPTNW was up 46,518%), give way
+  to that close, flagged `delisting_return_estimated`.
 - **Weekly identity refresh.** It no longer stops with `Overlapping owners`
   after a ticker handover.
 - **Spin-offs and exchanges.** `corporate_actions` gains 13 distributions, four

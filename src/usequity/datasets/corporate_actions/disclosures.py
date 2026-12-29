@@ -24,7 +24,8 @@ class Receipt(NamedTuple):
     units: float | None = None
     cash: float | None = None
     quote_from: date | None = None
-    # A separate distribution to outgoing holders after the last bar.
+    # What outgoing holders got beside the terms after the last bar: a closing dividend,
+    # or shares of a second company at their first close.
     distribution: float = 0.0
     # The recipient's ticker as a vendor gives it, where no bars are under that one.
     reported: str | None = None
@@ -81,6 +82,32 @@ RECEIPTS = (
     Receipt("US2B74FDDF3B", "SAFE", D("2023-03-30"), D("2023-03-31"), "0001104659-23-041210", "stock_merger", "BBG001SDG572", "SAFE", 1.0),
     # Indivior paid its own holders a special dividend first: ex on its first day as SUPN.
     Receipt("BBG001SFKFF1", "SUPN", D("2026-10-30"), D("2026-11-02"), "0001104659-26-121013", "stock_merger", "BBG01ZTXFLX8", "SUPN", 1.5401, quote_from=D("2026-11-03"), reported="INDV"),
+    # A share of the acquirer, which took the ticker over the day its own holders' $4.82 left it.
+    Receipt("BBG001S5S022", "HR", D("2022-07-20"), D("2022-07-20"), "0001193125-22-202185", "stock_merger", "BBG001T5WP21", "HR", 1.0, quote_from=D("2022-07-21"), reported="HTA"),
+    # Terms the source gives in part: a closing dividend or a second company's shares came on top.
+    # Gray paid $16.99 for the stations, then Dotdash $42.18 for the rest of the company.
+    Receipt("BBG001S5T2J9", "MDP", D("2021-12-01"), D("2021-12-01"), "0001104659-21-145542", "cash_merger", cash=16.99, distribution=42.18),
+    Receipt("BBG004N1KPL2", "NGHC", D("2020-12-31"), D("2021-01-04"), "0001193125-21-001004", "cash_merger", cash=32.0, distribution=2.5),
+    Receipt("BBG0055XMF11", "STAY", D("2021-06-15"), D("2021-06-16"), "0001193125-21-192102", "cash_merger", cash=18.75, distribution=1.75),
+    Receipt("BBG001S5PMW4", "CDR", D("2022-08-22"), D("2022-08-22"), "0001213900-22-050097", "cash_merger", cash=9.47648, distribution=19.52),
+    Receipt("BBG0059KNH29", "CHNG", D("2022-09-30"), D("2022-10-03"), "0001193125-22-256246", "cash_merger", cash=25.75, distribution=2.0),
+    # An eighth of a BHM share, at its first close of $23.02.
+    Receipt("BBG005NDV009", "BRG", D("2022-10-05"), D("2022-10-06"), "0001104659-22-106715", "cash_merger", cash=24.25, distribution=2.8775),
+    Receipt("BBG0069J9W96", "GLOP", D("2023-07-12"), D("2023-07-17"), "0000950157-23-000772", "cash_merger", cash=5.37, distribution=3.28),
+    Receipt("BBG0073X4TC7", "LVGO", D("2020-10-29"), D("2020-10-30"), "0001104659-20-119767", "stock_merger", "BBG001TG5PC6", "TDOC", 0.592, cash=4.24, distribution=7.09),
+    # $1.0406 and 0.0376 of an AEM share, at its close of $52.53 that day.
+    Receipt("BBG001S7X4Y9", "AUY", D("2023-03-31"), D("2023-04-03"), "0001104659-23-041323", "stock_merger", "BBG001S5ZXR5", "PAAS", 0.1598, distribution=3.015728),
+    Receipt("BBG001S69CW2", "GDEN", D("2026-04-29"), D("2026-04-30"), "0001104659-26-052390", "stock_merger", "BBG00HVVB4B6", "VICI", 0.902, distribution=2.75),
+    # What a holder who had not chosen got, in shares of the converted company: first traded July 21.
+    Receipt("BBG001T0M0Z2", "NFBK", D("2026-07-20"), D("2026-07-20"), "0001193125-26-312412", "stock_merger", "BBG023TM45X9", "CLBK", 0.6185258, cash=8.0647423, quote_from=D("2026-07-21"), estimated=True),
+    # A contingent value right that never traded came with the cash.
+    Receipt("BBG0026ZG0N8", "STML", D("2020-06-09"), D("2020-06-10"), "0001104659-20-071766", "cash_merger", cash=11.5, estimated=True),
+    Receipt("BBG001TZ63B3", "TTPH", D("2020-07-28"), D("2020-07-28"), "0001193125-20-201936", "cash_merger", cash=2.0, estimated=True),
+    Receipt("BBG001V0FXQ5", "PFNX", D("2020-09-30"), D("2020-10-01"), "0001193125-20-260581", "cash_merger", cash=12.0, estimated=True),
+    Receipt("BBG00K7JZBF7", "PRVL", D("2021-01-21"), D("2021-01-22"), "0001193125-21-014276", "cash_merger", cash=22.5, estimated=True),
+    # Complete terms far from the last close: a buyout below the market, and notes repaid at par.
+    Receipt("BBG001SB9XH2", "TAT", D("2020-12-17"), D("2020-12-18"), "0001564590-20-057649", "cash_merger", cash=0.13),
+    Receipt("US1B44733E51", "TFSA", D("2026-03-30"), D("2026-04-01"), "0001674356-26-000014", "cash_merger", cash=25.004861),
     # Cash per ordinary share in USD.
     Receipt("US590AA17545", "TFCF", D("2019-03-19"), D("2019-03-20"), "0000950157-19-000308", "cash_merger", cash=51.572626),
     Receipt("US3E460F390E", "TFCFA", D("2019-03-19"), D("2019-03-20"), "0000950157-19-000308", "cash_merger", cash=51.572626),
@@ -538,7 +565,7 @@ RECEIPTS = (
     Receipt("BBG001S91TD8", "ARQL", D("2020-01-15"), D("2020-01-16"), "0001104659-20-004500", "cash_merger", cash=20.0),
     Receipt("USBE4950BD15", "TOO", D("2020-01-22"), D("2020-01-23"), "0001104659-20-006065", "cash_merger", cash=1.55),
     Receipt("BBG0026263L8", "DERM", D("2020-02-19"), D("2020-02-20"), "0001628280-20-001842", "cash_merger", cash=18.75),
-    Receipt("BBG001T7VGC7", "FLXN", D("2021-11-18"), D("2021-11-19"), "0001104659-21-141653", "cash_merger", cash=8.5),
+    Receipt("BBG001T7VGC7", "FLXN", D("2021-11-18"), D("2021-11-19"), "0001104659-21-141653", "cash_merger", cash=8.5, estimated=True),
     Receipt("BBG001V1FGB6", "RDUS", D("2022-08-12"), D("2022-08-15"), "0001193125-22-220887", "cash_merger", cash=10.0),
     Receipt("BBG001T91ZT6", "BLUE", D("2025-05-30"), D("2025-06-02"), "0001193125-25-132850", "cash_merger", cash=5.0, estimated=True),
     Receipt("BBG00DXB1HL8", "PLYA", D("2025-06-13"), D("2025-06-16"), "0001104659-25-060328", "cash_merger", cash=13.5),

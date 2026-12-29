@@ -62,7 +62,7 @@ def supplement(actions: pl.DataFrame, history: pl.DataFrame) -> pl.DataFrame:
                 f"Check separately reported {r.symbol} closing dividend before combining terms"
             )
 
-        if r.distribution:
+        if r.distribution and r.recipient == r.symbol:
             # Paid to the outgoing holders but dated on a day the symbol was already
             # another company's (Randgold's $2.69 on Barrick's first day as GOLD).
             actions = actions.remove(

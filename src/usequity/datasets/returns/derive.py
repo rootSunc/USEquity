@@ -31,7 +31,9 @@ has at most one. Its value, first that applies:
    floor: the last close, which prices what comes on top, stands in where it is
    higher. Where they chose between cash and shares, the value is the option
    the last close prices, or that close if it is near none (:func:`_elections`).
-   Both are flagged estimated. Another security under the acquirer's ticker
+   Both are flagged estimated. Terms only the source gives that are more than
+   ``DOUBT`` from the last close go to 6: they are a part of what was paid, or not
+   for this class. Another security under the acquirer's ticker
    leaves it missing; an acquirer with no trade here (listed abroad) leaves it to 6;
 2. a worthless removal in that window or a verified later cancellation: nothing;
 3. a documented continuation into a specific line at its first traded close;
@@ -96,6 +98,9 @@ ESTIMATED_REASONS = ("merger", "spac_liquidation")
 #: How near the last close, as a share of it, one of several merger terms must be to be
 #: the one it prices. Terms without a choice are this near in 9 of 10 mergers.
 NEAR = 0.1
+#: How far from the last close, as a share of it, terms no filing confirms may be. A merger's
+#: cash is known before the last trade: of 1,660, none is between 18% and 37% from it (2026-12-29).
+DOUBT = 0.25
 #: Two rows of one ratio or payment may be rounded differently.
 ROUNDING = 1.0001
 #: Bars without a trade before a bar after which its previous close is too old (measured
@@ -409,6 +414,8 @@ def _terms(
     partial = []
     # Whose holders chose between several considerations.
     elected = []
+    # Whose terms only the source gives, without a filing.
+    unconfirmed = []
     if otc is not None and not otc.is_empty():
         matched = last.select("security_id", "symbol", "trade_date", "_traded").join(
             otc.rename({"last_trade": "trade_date"}),
@@ -494,6 +501,8 @@ def _terms(
             options = [first] if settled_by_filing else _options([e for _, e, _ in choices])
             if len(options) > 1:
                 elected.append(sid)
+            elif not settled_by_filing:
+                unconfirmed.append(sid)
             for event in options:
                 basis = "cash_merger" if _unquoted(event) else event["action_type"]
                 if rights or _unquoted(event) or (receipt and receipt.estimated):
@@ -514,8 +523,8 @@ def _terms(
                         recipient,
                         receipt.recipient_id if receipt else None,
                         event["new_shares"],
-                        (event["cash"] or 0) + (receipt.distribution if receipt else 0)
-                        if event["action_type"] == "stock_merger"
+                        (event["cash"] or 0) + receipt.distribution
+                        if receipt and receipt.distribution
                         else event["cash"],
                     )
                 )
@@ -571,6 +580,7 @@ def _terms(
         tolerance=f"{ACQUIRER_DAYS}d",
         check_sortedness=False,
     )
+    priced = _doubt(priced, closes, last)
     # Do not silently skip a conflicting owner or wait indefinitely for a quote.
     # Some new listings first appear in the directory weeks after trading
     # begins. A dated issuer notice can identify that specific opening print
@@ -609,18 +619,58 @@ def _terms(
         value.alias("_value"),
         pl.col("security_id").is_in(partial).alias("_partial"),
         pl.col("security_id").is_in(elected).alias("_elected"),
-        # Nothing traded under the acquirer's ticker: listed abroad, or not at all.
-        # A disclosed receiving class has a quote; without it the terms are in doubt.
         (
-            pl.col("action_type").eq("stock_merger")
-            & pl.col("_on").is_null()
-            & pl.col("_target").is_null()
+            (pl.col("_doubt") & pl.col("security_id").is_in(unconfirmed))
+            # Nothing traded under the acquirer's ticker: listed abroad, or not at all.
+            # A disclosed receiving class has a quote; without it the terms are in doubt.
+            | (
+                pl.col("action_type").eq("stock_merger")
+                & pl.col("_on").is_null()
+                & pl.col("_target").is_null()
+            )
         ).alias("_unpriced"),
     )
     chosen = pl.col("_elected")
     return pl.concat(
         [valued.filter(~chosen), _elections(valued.filter(chosen), last)], how="vertical"
     ).cast(schema)  # type: ignore[arg-type]
+
+
+def _doubt(priced: pl.DataFrame, closes: pl.DataFrame, last: pl.DataFrame) -> pl.DataFrame:
+    """*priced* with ``_doubt``: the terms are more than :data:`DOUBT` from a traded last close.
+
+    Cash is known before the last trade, so a close far from it prices something else:
+    a dividend at closing (MDP, HCAP), or a warrant the source gives the price of its
+    redemption or the share's. Shares are doubted only where the acquirer's close
+    of the same day is that far off too, on the same side: what it did after is a return.
+    """
+    ended = last.filter("_traded").select(
+        "security_id", pl.col("trade_date").alias("_on"), pl.col("close").alias("_last")
+    )
+    then = closes.select("new_symbol", "_on", "_owner", pl.col("close").alias("_then"))
+    asked = priced.select(
+        "security_id", "action_type", "new_symbol", "_owner", "new_shares", "cash"
+    )
+    asked = (
+        asked.with_columns(pl.Series("_close", priced["close"]))
+        .join(ended, on="security_id")
+        .join(then, on=["new_symbol", "_on", "_owner"], how="left", nulls_equal=True)
+    )
+    cash = pl.col("cash").fill_null(0.0)
+
+    def off(price: pl.Expr) -> pl.Expr:
+        shares = pl.when(pl.col("action_type") == "stock_merger").then(pl.col("new_shares") * price)
+        paid = pl.when(pl.col("action_type") == "cash_merger").then(pl.col("cash"))
+        return pl.coalesce(shares + cash, paid) / pl.col("_last") - 1
+
+    doubted = asked.filter(
+        pl.min_horizontal(off(pl.col("_then")).abs(), off(pl.col("_close")).abs()) > DOUBT,
+        off(pl.col("_then")) * off(pl.col("_close")) > 0,
+        pl.col("_then").is_not_null() | (pl.col("action_type") == "cash_merger"),
+    )
+    return priced.with_columns(
+        pl.col("security_id").is_in(doubted["security_id"].to_list()).alias("_doubt")
+    )
 
 
 def _options(events: list[dict]) -> list[dict]:

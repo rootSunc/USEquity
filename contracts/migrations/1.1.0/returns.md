@@ -29,5 +29,11 @@ choice nearest the last close, or that close where it is more than 10% from
 each. It carries `delisting_return_estimated`: a holder who chose otherwise got
 another amount.
 
+The source gives some mergers in part. Closing dividends, a second company's
+shares and contingent value rights now count, from the filing (such as MDP,
+GLOP and AUY). Terms no filing confirms that are more than 25% from the last
+close, such as the redemption price of a warrant, are no longer used: the value
+is that close, with `delisting_return_estimated`.
+
 Every delisted security with a known last bar now has a `delisting_return`
 or `delisting_return_missing`. Run `useq upgrade --apply`, then `useq sync`.
