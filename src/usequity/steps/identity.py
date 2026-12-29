@@ -155,6 +155,30 @@ def traded_runs(lake: Lake) -> pl.DataFrame:
         )
 
 
+class _Bars:
+    """The bars of some tickers, from one read of the table.
+
+    The rules ask for one ticker at a time, hundreds of times, and a scan of
+    ``daily_bars`` for one costs about as much as reading them all.
+    """
+
+    def __init__(self, read: Callable[[], pl.DataFrame]):
+        self._read = read  # every ticker's bars, sorted by ticker
+        self._rows: pl.DataFrame | None = None
+        self._at: dict[str, tuple[int, int]] = {}
+
+    def __call__(self, symbols: Iterable[str]) -> pl.DataFrame:
+        if self._rows is None:
+            self._rows = self._read()
+            start = 0
+            runs = self._rows.select(pl.col("symbol").rle()).unnest("symbol")
+            for length, symbol in runs.select("len", "value").iter_rows():
+                self._at[symbol] = (start, length)
+                start += length
+        found = [self._rows.slice(*self._at[s]) for s in sorted(set(symbols)) if s in self._at]
+        return pl.concat(found) if found else self._rows.clear()
+
+
 def _evidence(lake: Lake) -> unowned.Evidence:
     """Stored bars, fails to deliver and registrants, for the tickers in question."""
 
@@ -202,11 +226,12 @@ def _evidence(lake: Lake) -> unowned.Evidence:
                 "symbol", "start_date", "end_date"
             ),
         ),
-        bars=lambda symbols: query(
-            "SELECT symbol, trade_date, close FROM lake.daily_bars SEMI JOIN asked USING (symbol)"
-            " WHERE volume > 0",
-            bars,
-            asked=pl.DataFrame({"symbol": list(symbols)}, schema={"symbol": pl.String}),
+        bars=_Bars(
+            lambda: query(
+                "SELECT symbol, trade_date, close FROM lake.daily_bars WHERE volume > 0"
+                " ORDER BY symbol, trade_date",
+                bars,
+            )
         ),
         fails=fails,
         names=lambda cik: named.get(cik or "", []),

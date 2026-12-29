@@ -500,18 +500,19 @@ def _successor(item: _Stretch, lines: _Lines) -> str | None:
         ):
             continue
         owner = row["security_id"]
-        if any((r["start_date"] or date.min) < start for r in lines.of(owner)):
-            continue
-        opens = lines.next(row["symbol"], start)
-        if opens is None or not _close(opens[1], item.closed):
-            continue
         record = lines.index[owner]
         if record["asset_type"] != kind and {record["asset_type"], kind} & set(BESIDE):
             continue
         known = [record.get("name"), *lines.evidence.names(record.get("cik"))]
-        if (record.get("cik") and record["cik"] in registrants) or any(
+        if not (record.get("cik") and record["cik"] in registrants) and not any(
             words(mine) and words(mine) == words(theirs) for mine in names for theirs in known
         ):
+            continue
+        # Last, for the few of the same issuer: these read every row, or bars.
+        if any((r["start_date"] or date.min) < start for r in lines.of(owner)):
+            continue
+        opens = lines.next(row["symbol"], start)
+        if opens is not None and _close(opens[1], item.closed):
             found.append(owner)
     return found[0] if len(set(found)) == 1 else None
 
