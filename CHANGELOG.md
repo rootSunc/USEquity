@@ -111,6 +111,12 @@ before refreshing an existing lake.
 - **Exchanges into the same ticker.** `delisting_return` prices them on the new
   shares' first bar (NORW), and takes the last close where the source reports a
   separation as a merger too (LAC).
+- **Mergers reported in several rows.** `delisting_return` took one row alone
+  where the source gives a merger's cash and shares in several, up to 99% too
+  low (ANH, MMP, DO, TRTN). It now counts all of what holders got. Where they
+  chose between cash and shares (such as PARA, FG, POPE and VMW) it takes the
+  choice the last close prices, flagged `delisting_return_estimated`. SUPN is
+  priced after its acquirer's special dividend, which its holders did not get.
 - **Weekly identity refresh.** It no longer stops with `Overlapping owners`
   after a ticker handover.
 - **Spin-offs and exchanges.** `corporate_actions` gains 13 distributions, four

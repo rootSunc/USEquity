@@ -23,5 +23,11 @@ and a delisting value; their bars had no `security_id` before. Shares exchanged
 for others under the same ticker are priced on the new shares' first bar, and a
 separation the source also calls a merger takes the last close.
 
+A merger the source reports in several rows is worth all of what holders got,
+not one row alone. Where they chose between cash and shares, the value is the
+choice nearest the last close, or that close where it is more than 10% from
+each. It carries `delisting_return_estimated`: a holder who chose otherwise got
+another amount.
+
 Every delisted security with a known last bar now has a `delisting_return`
 or `delisting_return_missing`. Run `useq upgrade --apply`, then `useq sync`.

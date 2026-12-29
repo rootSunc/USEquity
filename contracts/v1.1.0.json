@@ -23,7 +23,7 @@
       ],
       "partition": "none",
       "prices": [],
-      "rule_version": 9,
+      "rule_version": 10,
       "rules": [
         {
           "name": "price_factor_positive",
@@ -1283,7 +1283,7 @@
       ],
       "partition": "month",
       "prices": [],
-      "rule_version": 13,
+      "rule_version": 14,
       "rules": [
         {
           "name": "returns_have_a_previous_close",

@@ -27,11 +27,12 @@ has at most one. Its value, first that applies:
    the last bar to ``MERGER_DAYS`` after the delisting: the cash, plus the
    shares at the acquirer's first traded close on or after the merger day (within
    ``ACQUIRER_DAYS``). Where the holders also got a right that never traded
-   (``UNQUOTED``: a contingent value right, an escrow claim) or chose between
-   cash and shares, the cash is a floor: the last close, which prices what
-   comes on top, stands in where it is higher; both flagged estimated. Another
-   security under the acquirer's ticker leaves it missing; an acquirer with no
-   trade here (listed abroad) leaves it to 6;
+   (``UNQUOTED``: a contingent value right, an escrow claim), the cash is a
+   floor: the last close, which prices what comes on top, stands in where it is
+   higher. Where they chose between cash and shares, the value is the option
+   the last close prices, or that close if it is near none (:func:`_elections`).
+   Both are flagged estimated. Another security under the acquirer's ticker
+   leaves it missing; an acquirer with no trade here (listed abroad) leaves it to 6;
 2. a worthless removal in that window or a verified later cancellation: nothing;
 3. a documented continuation into a specific line at its first traded close;
 4. a reviewed OTC distribution or confirmed zero recovery on that holding;
@@ -92,6 +93,11 @@ MERGER_BEFORE = timedelta(days=3)
 #: Exchange-traded funds and notes, which close at about their last price.
 FUNDS = ("ETF", "ETN", "ETS", "ETV")
 ESTIMATED_REASONS = ("merger", "spac_liquidation")
+#: How near the last close, as a share of it, one of several merger terms must be to be
+#: the one it prices. Terms without a choice are this near in 9 of 10 mergers.
+NEAR = 0.1
+#: Two rows of one ratio or payment may be rounded differently.
+ROUNDING = 1.0001
 #: Bars without a trade before a bar after which its previous close is too old (measured
 #: 2026-12-09: before a jump over 10x there are either 0-4 such bars or 20 and more).
 STALE_BARS = 20
@@ -340,7 +346,7 @@ def delisting_returns(
     ).fill_null(False)
     # The cash alone is at least what holders got; the market priced the rest.
     more = pl.col("_partial") & (pl.col("_basis") == "cash_merger")
-    more &= pl.col("close") > pl.col("_value")
+    more &= (pl.col("close") > pl.col("_value")) & ~pl.col("_elected")
     estimated |= more.fill_null(False)
     known = pl.col("_basis").is_not_null() & ~pl.col("_unpriced") & ~more
     basis = pl.when(known).then(pl.col("_basis")).when(estimated).then(pl.lit("last_close"))
@@ -356,6 +362,7 @@ def delisting_returns(
                 ["last_close", "redemption_estimate", "otc_property_estimate"]
             )
             | pl.col("_partial")
+            | pl.col("_elected")
         )
         .then(pl.lit([DELISTING_RETURN_ESTIMATED]))
         .otherwise(pl.lit([], dtype=pl.List(pl.String)))
@@ -374,6 +381,7 @@ def _terms(
         "_basis": pl.String,
         "_value": pl.Float64,
         "_partial": pl.Boolean,
+        "_elected": pl.Boolean,
         "_unpriced": pl.Boolean,
     }
     by_symbol = defaultdict(list)
@@ -399,6 +407,8 @@ def _terms(
     reviewed = {}
     # Whose value leaves something out or is an average: flagged estimated.
     partial = []
+    # Whose holders chose between several considerations.
+    elected = []
     if otc is not None and not otc.is_empty():
         matched = last.select("security_id", "symbol", "trade_date", "_traded").join(
             otc.rename({"last_trade": "trade_date"}),
@@ -430,12 +440,14 @@ def _terms(
         "security_id", "symbol", "_last_symbol", "trade_date", "_delisted"
     ).iter_rows():
         choices = []
+        rights = False
         for symbol in dict.fromkeys((ticker, final)):
             for event in by_symbol[symbol]:
                 ex = event["ex_date"]
                 kind = event["action_type"]
                 if _unquoted(event) and not event["cash"]:
                     # The right alone says nothing of what else was paid.
+                    rights |= day - MERGER_BEFORE <= ex <= removed + MERGER_DAYS
                     continue
                 receipt = disclosed.get((symbol, ex))
                 if receipt and (receipt.security_id != sid or receipt.last_trade != day):
@@ -476,31 +488,37 @@ def _terms(
                 )
             )
         elif choices:
-            _, event, receipt = min(choices, key=lambda c: c[0])
-            basis = "cash_merger" if _unquoted(event) else event["action_type"]
-            if _unquoted(event) or (receipt and receipt.estimated):
-                partial.append(sid)
-            quoted = (receipt.quote_from if receipt else None) or event["ex_date"]
-            recipient = receipt.recipient if receipt else event["new_symbol"]
-            if not receipt and (event["symbol"], event["ex_date"], recipient) in separated:
-                recipient = None
-            elif recipient in (ticker, final):
-                # The successor took the ticker over: its first bar follows this last one.
-                quoted = max(quoted, day + timedelta(days=1))
-            selected.append(
-                (
-                    sid,
-                    basis,
-                    event["ex_date"],
-                    quoted,
-                    recipient,
-                    receipt.recipient_id if receipt else None,
-                    event["new_shares"],
-                    (event["cash"] or 0) + (receipt.distribution if receipt else 0)
-                    if event["action_type"] == "stock_merger"
-                    else event["cash"],
+            choices.sort(key=lambda c: c[0])
+            _, first, receipt = choices[0]
+            settled_by_filing = any(r for _, _, r in choices)
+            options = [first] if settled_by_filing else _options([e for _, e, _ in choices])
+            if len(options) > 1:
+                elected.append(sid)
+            for event in options:
+                basis = "cash_merger" if _unquoted(event) else event["action_type"]
+                if rights or _unquoted(event) or (receipt and receipt.estimated):
+                    partial.append(sid)
+                quoted = (receipt.quote_from if receipt else None) or event["ex_date"]
+                recipient = receipt.recipient if receipt else event["new_symbol"]
+                if not receipt and (event["symbol"], event["ex_date"], recipient) in separated:
+                    recipient = None
+                elif recipient in (ticker, final):
+                    # The successor took the ticker over: its first bar follows this last one.
+                    quoted = max(quoted, day + timedelta(days=1))
+                selected.append(
+                    (
+                        sid,
+                        basis,
+                        event["ex_date"],
+                        quoted,
+                        recipient,
+                        receipt.recipient_id if receipt else None,
+                        event["new_shares"],
+                        (event["cash"] or 0) + (receipt.distribution if receipt else 0)
+                        if event["action_type"] == "stock_merger"
+                        else event["cash"],
+                    )
                 )
-            )
         elif r := other.get((sid, day, ticker)):
             if r.estimated:
                 partial.append(sid)
@@ -585,11 +603,12 @@ def _terms(
         .when(received)
         .then(pl.col("new_shares") * pl.col("close") + pl.col("cash").fill_null(0.0))
     )
-    return priced.select(
+    valued = priced.select(
         "security_id",
         pl.col("action_type").alias("_basis"),
         value.alias("_value"),
         pl.col("security_id").is_in(partial).alias("_partial"),
+        pl.col("security_id").is_in(elected).alias("_elected"),
         # Nothing traded under the acquirer's ticker: listed abroad, or not at all.
         # A disclosed receiving class has a quote; without it the terms are in doubt.
         (
@@ -597,7 +616,73 @@ def _terms(
             & pl.col("_on").is_null()
             & pl.col("_target").is_null()
         ).alias("_unpriced"),
+    )
+    chosen = pl.col("_elected")
+    return pl.concat(
+        [valued.filter(~chosen), _elections(valued.filter(chosen), last)], how="vertical"
     ).cast(schema)  # type: ignore[arg-type]
+
+
+def _options(events: list[dict]) -> list[dict]:
+    """The considerations holders chose between, of *events* in order; one if there was no choice.
+
+    The source gives cash with shares one row, and often repeats a part of it in
+    another (MMP: $25, and $25 with 0.667 OKE), some days apart (TRTN), or adds a
+    small later payment (ANH). Nobody would choose less of the same, so a row another
+    one covers is no option. What is left are alternatives (PARA: $15, or one PSKY).
+    Where cash alone and shares alone are both there, a row with all of both adds the
+    alternatives up (FSBC: $17.80, 0.4394 EVBN, and both) and is none itself.
+    """
+    if events[0]["action_type"] == "worthless":
+        return events[:1]
+    rows = [e for e in events if e["action_type"] != "worthless"]
+    cash = [e for e in rows if not e["new_shares"]]
+    shares = [e for e in rows if e["new_shares"] and not e["cash"]]
+    rows = [
+        e
+        for e in rows
+        if not (e["new_shares"] and e["cash"])
+        or not any(_covers(e, c) for c in cash)
+        or not any(_covers(e, s) for s in shares)
+    ]
+    kept: list[dict] = []
+    for event in rows:
+        if not any(_covers(other, event) for other in kept):
+            kept = [other for other in kept if not _covers(event, other)] + [event]
+    return kept
+
+
+def _covers(whole: dict, part: dict) -> bool:
+    """Whether *whole* gives the cash and the shares of *part*, up to their rounding."""
+    if (part["cash"] or 0) > (whole["cash"] or 0) * ROUNDING:
+        return False
+    if not part["new_shares"]:
+        return True
+    return part["new_symbol"] in (None, whole["new_symbol"]) and (
+        part["new_shares"] <= (whole["new_shares"] or 0) * ROUNDING
+    )
+
+
+def _elections(options: pl.DataFrame, last: pl.DataFrame) -> pl.DataFrame:
+    """One row per security of *options*, the values its holders chose between.
+
+    The election is over by the last bar, so its close prices what holders who had not
+    chosen got: shares mostly (FG, POPE), cash (FL, INFN), or a prorated mix. That is
+    the option nearest the close, within :data:`NEAR` of it. With none that near the
+    close prices a mix (SWKH), shares the source does not name (MSBF) or something it
+    leaves out (SG's preference shares), and stands itself.
+    """
+    away = (pl.col("_value") - pl.col("_close")).abs()
+    return (
+        options.join(last.select("security_id", pl.col("close").alias("_close")), on="security_id")
+        .with_columns(away.alias("_away"))
+        .sort("security_id", "_away", "_basis", nulls_last=True)
+        .unique("security_id", keep="first", maintain_order=True)
+        .with_columns(
+            (pl.col("_away") > NEAR * pl.col("_close")).fill_null(True).alias("_unpriced")
+        )
+        .select(options.columns)
+    )
 
 
 def _unquoted(event: dict) -> bool:

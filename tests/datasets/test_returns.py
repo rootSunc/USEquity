@@ -286,14 +286,14 @@ def test_terminal_counts_exclude_nonterminal_flags_and_split_estimates():
     assert counts["estimated"] == counts["unestimated"] == counts["missing"] == 1
 
 
-@pytest.mark.parametrize("prior", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+@pytest.mark.parametrize("prior", [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
 def test_a_rebuild_runs_once_and_preserves_unaffected_returns(lake, monkeypatch, prior):
     from dataclasses import replace
 
     from usequity.steps import derivations
 
     rule = derivations.DERIVATIONS["returns"]
-    assert rule.version == 13
+    assert rule.version == 14
     with monkeypatch.context() as old:
         old.setitem(derivations.DERIVATIONS, "returns", replace(rule, version=prior))
         test_the_step_writes_returns_once_per_change_of_its_inputs(lake)
@@ -529,6 +529,123 @@ def test_a_right_that_never_traded_puts_a_floor_under_the_last_close(cash, right
     assert (value, basis, flags) == (pytest.approx(expected[0]), *expected[1:])
 
 
+def _merger_case(price, acquirer, *terms, later=()):
+    """The delisting value of T, which last closed at *price*, under rows of merger terms.
+
+    The rows of *later* are dated a day after those of *terms*.
+    """
+    bars = _bars([("T", D[1], price), ("ACQ", D[2], acquirer), ("ACQ", D[3], acquirer * 1.01)])
+    events = _gone([("ST", "T", D[1], "merger")])
+    seen: dict[str, int] = {}
+    rows = []
+    for day, (cash, new, shares) in [(D[2], t) for t in terms] + [(D[3], t) for t in later]:
+        kind = "stock_merger" if shares else "cash_merger"
+        seq = seen[kind] = seen.get(kind, -1) + 1
+        rows.append((day, "T", kind, seq, cash, new, shares))
+    found = []
+    for order in (rows, rows[::-1]):
+        actions = pl.DataFrame(order, schema=NO_ACTIONS.schema, orient="row")
+        full = derive(bars, _factors([]), HISTORY, events, actions, TYPES)
+        found.append(
+            full.filter(symbol="T").select("delisting_return", "delisting_basis", "flags").row(0)
+        )
+    assert found[0] == found[1]
+    value, basis, flags = found[0]
+    assert flags in ([], ["delisting_return_estimated"])
+    return price * (1 + value), basis, bool(flags)
+
+
+@pytest.mark.parametrize(
+    ("price", "acquirer", "cash", "terms"),
+    [
+        (69.0, 66.0, 25.0, (25.0, "ACQ", 0.667)),  # MMP repeats the cash leg
+        (2.94, 14.0, 0.01974, (0.61, "ACQ", 0.1688)),  # ANH: a small payment made later
+    ],
+)
+def test_cash_reported_beside_cash_and_shares_is_a_part_of_them(price, acquirer, cash, terms):
+    value, basis, estimated = _merger_case(price, acquirer, (cash, None, None), terms)
+    assert value == pytest.approx(terms[0] + terms[2] * acquirer)
+    assert (basis, estimated) == ("stock_merger", False)
+
+
+def test_shares_reported_beside_the_same_shares_with_cash_are_a_part_of_them():
+    # GPP, and closed-end funds whose ratio comes twice at another rounding.
+    both = _merger_case(12.0, 24.0, (2.5, "ACQ", 0.405), (None, "ACQ", 0.405))
+    assert both == (pytest.approx(2.5 + 0.405 * 24.0), "stock_merger", False)
+    twice = _merger_case(12.0, 12.2, (None, "ACQ", 0.98737), (None, "ACQ", 0.987366))
+    assert twice == (pytest.approx(0.98737 * 12.2), "stock_merger", False)
+
+
+@pytest.mark.parametrize(
+    ("price", "acquirer", "expected", "basis"),
+    [
+        (11.04, 11.74, 11.74, "stock_merger"),  # PARA: who had not chosen got the share
+        (12.0, 11.74, 11.74, "stock_merger"),
+        (15.1, 11.74, 15.0, "cash_merger"),  # FL: who had not chosen got the cash
+        (13.0, 11.0, 13.0, "last_close"),  # a mix, near neither
+        (19.0, 11.0, 19.0, "last_close"),  # SG: the source leaves something out
+    ],
+)
+def test_a_choice_of_cash_or_shares_is_worth_the_one_the_last_close_prices(
+    price, acquirer, expected, basis
+):
+    options = ((15.0, None, None), (None, "ACQ", 1.0))
+    assert _merger_case(price, acquirer, *options) == (pytest.approx(expected), basis, True)
+
+
+def test_a_choice_with_mixed_terms_or_without_a_price_is_an_estimate():
+    # TIXT: cash, shares, or half of each.
+    mixed = ((4.5, None, None), (2.25, "ACQ", 0.136), (None, "ACQ", 0.273))
+    half = pytest.approx(2.25 + 0.136 * 14.7)
+    assert _merger_case(4.31, 14.7, *mixed) == (half, "stock_merger", True)
+    # SWKH: two rows of shares and cash, prorated.
+    pair = ((15.09, "ACQ", 0.5234), (0.74, "ACQ", 1.7264))
+    assert _merger_case(15.9, 6.6, *pair) == (pytest.approx(15.9), "last_close", True)
+    # MSBF and CZR: the source does not name the shares.
+    assert _merger_case(10.4, 8.0, (18.0, None, None), (None, None, 1.3)) == (
+        pytest.approx(10.4),
+        "last_close",
+        True,
+    )
+    assert _merger_case(12.37, 40.0, (12.41, None, None), (None, None, 0.30846)) == (
+        pytest.approx(12.41),
+        "cash_merger",
+        True,
+    )
+
+
+def test_rows_of_one_merger_may_be_dated_days_apart():
+    # TRTN: the cash first, then the cash with the shares.
+    whole = _merger_case(79.55, 33.0, (54.61, None, None), later=[(54.61, "ACQ", 0.7585)])
+    assert whole == (pytest.approx(54.61 + 0.7585 * 33.33), "stock_merger", False)
+    # VMW: a choice whose cash comes later; who had not chosen got it.
+    choice = _merger_case(142.48, 975.0, (None, "ACQ", 0.252), later=[(142.5, None, None)])
+    assert choice == (pytest.approx(142.5), "cash_merger", True)
+    # The same terms again, rounded differently or without the acquirer: the first date's price.
+    for again in ((None, "ACQ", 0.6675003), (None, None, 0.6675)):
+        both = _merger_case(16.0, 24.0, (None, "ACQ", 0.6675), later=[again])
+        assert both == (pytest.approx(0.6675 * 24.0), "stock_merger", False)
+    # A right reported later still came on top of the cash.
+    right = _merger_case(5.6, 1.0, (5.5, None, None), later=[(None, "016CVR029", 1.0)])
+    assert right == (pytest.approx(5.6), "last_close", True)
+
+
+def test_a_row_adding_up_the_alternatives_is_not_one_of_them():
+    # FSBC: $17.80 or 0.4394 EVBN, half of the shares each.
+    rows = ((17.8, None, None), (17.8, "ACQ", 0.4394), (None, "ACQ", 0.4394))
+    assert _merger_case(13.35, 24.4, *rows) == (pytest.approx(13.35), "last_close", True)
+
+
+def test_cash_reported_beside_a_right_that_never_traded_is_still_a_floor():
+    for right in ((5.5, "016CVR029", 1.0), (None, "016CVR029", 1.0)):
+        assert _merger_case(5.6, 1.0, (5.5, None, None), right)[1:] == ("last_close", True)
+        assert _merger_case(5.4, 1.0, (5.5, None, None), right) == (
+            pytest.approx(5.5),
+            "cash_merger",
+            True,
+        )
+
+
 @pytest.mark.parametrize(
     ("symbol", "price", "first", "expected", "flags"),
     [
@@ -577,6 +694,34 @@ def _receipt_case(symbol, price, *, owner=None, opening=None, old=None, shift=0)
     full = derive(*args)
     assert batches.compute(*args, limit=1).equals(full)
     return full.filter(symbol=symbol).select("delisting_return", "delisting_basis", "flags").row(0)
+
+
+def test_shares_are_priced_after_a_dividend_only_the_acquirers_holders_got():
+    from usequity.datasets.corporate_actions.settlements import supplement
+    from usequity.datasets.corporate_actions.source import SCHEMA
+
+    old, new = "BBG001SFKFF1", "BBG01ZTXFLX8"
+    last, closing, opening = date(2026, 10, 30), date(2026, 11, 2), date(2026, 11, 3)
+    history = pl.DataFrame(
+        [
+            ("SUPN", None, last, old, "regular"),
+            ("INDV", None, closing, new, "regular"),
+            ("SUPN", opening, None, new, "regular"),
+        ],
+        schema={**HISTORY.schema, "line": pl.String},
+        orient="row",
+    )
+    # The source names the acquirer by the ticker it had on the merger day.
+    reported = {"symbol": "SUPN", "ex_date": closing, "action_type": "stock_merger", "seq": 0}
+    reported |= {"new_symbol": "INDV", "new_shares": 1.5401, "kind": "stock", "source": "alpaca"}
+    actions = supplement(pl.DataFrame([reported], schema=SCHEMA), history)
+    assert actions["new_symbol"].to_list() == ["SUPN"]
+    assert supplement(actions, history).equals(actions)
+    bars = _bars([("SUPN", last, 41.92), ("INDV", closing, 36.28), ("SUPN", opening, 28.15)])
+    events = _gone([(old, "SUPN", last, "merger")]).with_columns(event_date=pl.lit(closing))
+    rows = derive(bars, _factors([]), history, events, actions, TYPES)
+    row = rows.filter(trade_date=last).select("delisting_return", "delisting_basis", "flags")
+    assert row.row(0) == (pytest.approx(1.5401 * 28.15 / 41.92 - 1), "stock_merger", [])
 
 
 def test_delayed_plan_does_not_follow_the_ticker_or_another_exit():

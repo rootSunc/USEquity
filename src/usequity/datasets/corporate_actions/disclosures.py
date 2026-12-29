@@ -79,6 +79,8 @@ RECEIPTS = (
     Receipt("US1062E05D51", "AM", D("2019-03-12"), D("2019-03-13"), "0001104659-19-014276", "stock_merger", "BBG00GBNZ4N9", "AM", 1.635, cash=3.415),
     Receipt("US78D20DE420", "GRUB", D("2021-06-14"), D("2021-06-15"), "0001140361-21-016935", "stock_merger", "BBG010R8CF04", "GRUB", 3.355, reported="JETKD"),
     Receipt("US2B74FDDF3B", "SAFE", D("2023-03-30"), D("2023-03-31"), "0001104659-23-041210", "stock_merger", "BBG001SDG572", "SAFE", 1.0),
+    # Indivior paid its own holders a special dividend first: ex on its first day as SUPN.
+    Receipt("BBG001SFKFF1", "SUPN", D("2026-10-30"), D("2026-11-02"), "0001104659-26-121013", "stock_merger", "BBG01ZTXFLX8", "SUPN", 1.5401, quote_from=D("2026-11-03"), reported="INDV"),
     # Cash per ordinary share in USD.
     Receipt("US590AA17545", "TFCF", D("2019-03-19"), D("2019-03-20"), "0000950157-19-000308", "cash_merger", cash=51.572626),
     Receipt("US3E460F390E", "TFCFA", D("2019-03-19"), D("2019-03-20"), "0000950157-19-000308", "cash_merger", cash=51.572626),
