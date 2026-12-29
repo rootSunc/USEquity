@@ -142,6 +142,7 @@ def no_failed_steps(monkeypatch, request):
     """
     import sys
 
+    import usequity.cli  # noqa: F401 - first loaded in a test, it would keep that test's check
     import usequity.steps.run as module
 
     real = module.update
