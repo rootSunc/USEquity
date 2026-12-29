@@ -21,6 +21,12 @@ for an existing lake.
   CZR, COHR, BAM and ARNC). About 99,700 bars now belong to the security that
   traded, named by dated listings and CUSIPs; 181 bars nothing names are left.
   Eight tickers taken over a day late, such as TCF, start on the right session.
+- **Tickers passed on twice.** A security that took a ticker and later left it
+  no longer gives its earlier history to the ticker's next holder: GMHI now
+  belongs to Luminar, not to the ETF that is LAZR today, and likewise behind
+  SHOT, OIG, IVES, BTC and PTNT. Former tickers the reference list keeps
+  without an end date (such as FMTO, PSJ and TSW) no longer cost a security its
+  FIGI as identifier. The next weekly identity refresh applies both.
 - **Wrong issuers.** About 50 ended securities (such as RTN, AET, BCR, VRX and
   DISCA) carried the CIK of a registrant that had stopped reporting. They now
   have the one that reported while they traded; `vendor_cik` keeps the other.

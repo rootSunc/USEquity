@@ -6,7 +6,8 @@ The evidence, and what each piece can and cannot say:
   last one with the day it was delisted. A reused ticker's earlier holder is
   not in it, and no record says when a ticker was first used.
 * A name change says a security went from one ticker to another on a day.
-  These are dense from 2020 on and sparse before.
+  These are dense from 2020 on and sparse before. Where the new ticker left
+  that security again, the holder the list has now is another one.
 * Two tickers with one FIGI, of which at most one is listed, are one security
   that changed ticker when the earlier one was delisted.
 
@@ -113,17 +114,33 @@ def settle_repeats(
     so of 06-21 and 06-22 the change is the 22nd's. With no such evidence the
     first is kept: a change dated too early leaves the old ticker's last days
     without a security, one dated too late gives the new ticker's first days
-    to whoever held it before.
+    to whoever held it before. A change reported again after its old ticker had
+    traded on for longer (DEVS to DEVSF in 2025 and 2026) had not happened yet.
     """
     kept: list[Rename] = []
     by_old: dict[str, list[Rename]] = {}
+    back: dict[str, list[date]] = {}
     for change in sorted(renames, key=lambda item: (item.day, item.old, item.new)):
         by_old.setdefault(change.old, []).append(change)
+        back.setdefault(change.new, []).append(change.day)
+
+    def premature(earlier: Rename, later: Rename) -> bool:
+        """Whether the old ticker traded on from the first report to the second."""
+        return (
+            traded is not None
+            and earlier.new == later.new
+            and traded(earlier.old, earlier.day + _SAME_EVENT, later.day - _ONE_DAY)
+            and not any(earlier.day <= day <= later.day for day in back.get(earlier.old, ()))
+        )
+
     for old, changes in by_old.items():
         run: list[Rename] = []
         for change in [*changes, None]:
             if change is not None and run and change.day - run[0].day <= _REPEATED:
                 run.append(change)
+                continue
+            if change is not None and run and premature(run[-1], change):
+                run = [change]
                 continue
             if run:
                 end = run[-1].day
@@ -231,11 +248,48 @@ def build(
             holder.start = record.delisted + _ONE_DAY
             holder.basis = "name_change" if holder.basis == "directory" else holder.basis
 
+    renames = [
+        change
+        for change in renames
+        if change.old != change.new and _TICKER.match(change.old) and _TICKER.match(change.new)
+    ]
+    leaving: dict[str, list[Rename]] = {}
     for change in renames:
-        if change.old == change.new or not (
-            _TICKER.match(change.old) and _TICKER.match(change.new)
+        leaving.setdefault(change.old, []).append(change)
+
+    def ends(record: _Interval, successor: _Interval | None, day: date) -> bool:
+        """Whether a change of the record's ticker on *day* ends the record itself."""
+        if record.start >= day:
+            return False
+        if record.end is not None and abs(record.end - day) <= _SAME_EVENT:
+            return True
+        if record.record.active:
+            return False
+        # The list still has the old ticker, inactive, under the same CIK:
+        # the company renamed and the vendor kept the old record (GLT to MAGN).
+        if (
+            successor is not None
+            and record.record.cik
+            and record.record.cik == successor.record.cik
         ):
-            continue
+            return True
+        # Inactive with no date, and no trade since: the change is its end (FMTO to FMTOF).
+        return (
+            record.end is None
+            and traded is not None
+            and not traded(record.symbol, day + _SAME_EVENT, date.max)
+        )
+
+    def passes_on(record: _Interval, day: date) -> bool:
+        """Whether whoever takes the ticker on *day* leaves it before the record's holder came."""
+        after = next((item for item in leaving.get(record.symbol, ()) if item.day > day), None)
+        return (
+            after is not None
+            and (record.end is None or record.end >= after.day)
+            and not ends(record, current.get(after.new), after.day)
+        )
+
+    for change in renames:
         day, before = change.day, change.day - _ONE_DAY
         # The interval under the old ticker that this change ends.
         record = current.get(change.old)
@@ -245,45 +299,36 @@ def build(
         if open_earlier:
             old = open_earlier[-1]
             old.end = before
-        elif (
-            record is not None
-            and record.end is not None
-            and record.start < day
-            and abs(record.end - day) <= _SAME_EVENT
-        ):
+        elif record is not None and ends(record, current.get(change.new), day):
             old = record
+            if old.end is None or abs(old.end - day) > _SAME_EVENT:
+                old.basis = "name_change"
             old.end = before
         else:
-            successor = current.get(change.new)
-            # The list still has the old ticker, inactive, under the same CIK:
-            # the company renamed and the vendor kept the old record (GLT to MAGN).
-            continues = (
-                record is not None
-                and successor is not None
-                and not record.record.active
-                and record.record.cik
-                and record.record.cik == successor.record.cik
-                and record.start < day
-            )
-            if continues:
-                old = record
-                old.end = before
-                old.basis = "name_change"
-            else:
-                closed = [
-                    item.end for item in extra.get(change.old, []) if item.end and item.end < day
-                ]
-                if record is not None and record.end is not None and record.end < before:
-                    closed.append(record.end)
-                start = max(closed) + _ONE_DAY if closed else FLOOR
-                old = _Interval(change.old, start, before, "name_change")
-                extra.setdefault(change.old, []).append(old)
-                # Whatever holds the ticker now took it over afterwards.
-                if record is not None and (record.end is None or record.end >= day):
-                    record.start = max(record.start, day)
-        # The interval under the new ticker that this change starts.
-        record = current.get(change.new)
-        if record is not None and (record.end is None or record.end >= day):
+            closed = [item.end for item in extra.get(change.old, []) if item.end and item.end < day]
+            if record is not None and record.end is not None and record.end < before:
+                closed.append(record.end)
+            start = max(closed) + _ONE_DAY if closed else FLOOR
+            old = _Interval(change.old, start, before, "name_change")
+            extra.setdefault(change.old, []).append(old)
+        # Whatever holds the ticker now took it over afterwards.
+        if record is not None and record is not old and (record.end is None or record.end >= day):
+            record.start = max(record.start, day)
+        # The interval under the new ticker that this change starts, which is
+        # its holder then: one retired since (Sonnet as SONN), else the list's.
+        record = next(
+            (
+                item
+                for item in extra.get(change.new, [])
+                if item.record is not None and item.end > day + _SAME_EVENT
+            ),
+            current.get(change.new),
+        )
+        if (
+            record is not None
+            and (record.end is None or record.end >= day)
+            and not passes_on(record, day)
+        ):
             new = record
             new.start = max(new.start, day)
         else:

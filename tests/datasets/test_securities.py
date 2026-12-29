@@ -475,6 +475,114 @@ def test_a_retired_holder_keeps_its_ticker_until_its_delisting():
     assert {row["name"] for row in securities} == {gone.name, now.name}
 
 
+def _bars(**spans):
+    """``traded`` for tickers with a bar on the first and last day of each span."""
+
+    def traded(symbol, first, last):
+        return any(
+            first <= date.fromisoformat(day) <= last
+            for span in spans.get(symbol, ())
+            for day in span
+        )
+
+    return traded
+
+
+def _owners(history):
+    """Each interval's holder, by ticker and start."""
+    return {(row["symbol"], str(row["start_date"])): row["security_id"] for row in history}
+
+
+def test_a_ticker_passed_on_again_does_not_give_its_new_holder_the_former_ones_history():
+    # A shell became SHOT, left it for BNKK two years later, and another company listed as SHOT.
+    now = Ticker("SHOT", "RMG ML Sports Holdings", "CS", cik="2")
+    bonk = Ticker("BNKK", "Bonk, Inc.", "CS", cik="1", share_class_figi="BBG00VJHSMV0")
+    old = Ticker("JUPW", "Jupiter Wellness, Inc.", "CS", cik="1", active=False)
+    changes = [
+        Rename("JUPW", "SHOT", date(2023, 9, 15)),
+        Rename("SHOT", "BNKK", date(2025, 10, 10)),
+    ]
+    traded = _bars(
+        JUPW=[("2020-10-30", "2023-09-14")],
+        SHOT=[("2023-09-15", "2025-10-09"), ("2026-07-17", "2026-12-24")],
+        BNKK=[("2025-10-10", "2026-12-24")],
+    )
+    securities, history = build([now, bonk, old], changes, traded=traded)
+    owner = _owners(history)
+    first = owner["JUPW", "None"]
+    assert first == "BBG00VJHSMV0"
+    assert owner["SHOT", "2023-09-15"] == owner["BNKK", "2025-10-10"] == first
+    assert owner["SHOT", "2025-10-10"] != first
+    assert {row["security_id"]: row["name"] for row in securities} == {
+        first: "Bonk, Inc.",
+        owner["SHOT", "2025-10-10"]: "RMG ML Sports Holdings",
+    }
+
+
+def test_a_ticker_held_for_weeks_and_given_back_joins_neither_history_to_the_next_holder():
+    fund = Ticker("PIFI", "ClearShares Piton ETF", "ETF", share_class_figi="BBG00XNQGJK3")
+    trust = Ticker("BTC", "Grayscale Bitcoin Mini Trust", "ETV", share_class_figi="BBG01NX636V7")
+    changes = [Rename("PIFI", "BTC", date(2021, 4, 16)), Rename("BTC", "PIFI", date(2021, 5, 11))]
+    _, history = build([fund, trust], changes)
+    owner = _owners(history)
+    assert owner["PIFI", "None"] == owner["BTC", "2021-04-16"] == "BBG00XNQGJK3"
+    assert owner["PIFI", "2021-05-11"] == "BBG00XNQGJK3"
+    assert owner["BTC", "2021-05-11"] == "BBG01NX636V7"
+
+
+def test_a_change_ends_an_undated_inactive_record_that_stopped_trading():
+    # The list keeps FMTO inactive with no date: it is the FMTO that became FMTOF.
+    record = Ticker("FMTO", "Femto Technologies Inc.", "CS", active=False)
+    before = Ticker("BCAN", "Femto", "CS", active=False, delisted=date(2025, 1, 28))
+    changes = [
+        Rename("BCAN", "FMTO", date(2025, 1, 28)),
+        Rename("FMTO", "FMTOF", date(2025, 6, 23)),
+    ]
+    bars = {"BCAN": [("2022-05-31", "2025-01-27")], "FMTO": [("2025-01-28", "2025-06-20")]}
+    securities, history = build([record, before], changes, traded=_bars(**bars))
+    assert len(securities) == 1 and securities[0]["name"] == "Femto Technologies Inc."
+    assert [(row[0], row[2]) for row in _history(history)] == [
+        ("BCAN", date(2025, 1, 27)),
+        ("FMTO", date(2025, 6, 22)),
+        ("FMTOF", None),
+    ]
+    # Trading on under FMTO, the record is a later holder's.
+    bars["FMTO"].append(("2026-01-05", "2026-02-05"))
+    securities, history = build([record, before], changes, traded=_bars(**bars))
+    owner = _owners(history)
+    assert owner["BCAN", "None"] == owner["FMTO", "2025-01-28"] != owner["FMTO", "2025-06-23"]
+
+
+def test_a_change_into_a_ticker_goes_to_the_holder_that_has_since_retired():
+    gone = Ticker("SONN", "Sonnet BioTherapeutics", "CS", active=False, delisted=date(2025, 12, 3))
+    now = Ticker("SONN", "Southern Company Corporate Units", "UNIT")
+    change = Rename("BURG", "SONN", date(2020, 4, 2))
+    securities, history = build([now], [change], retired=[gone])
+    owner = _owners(history)
+    assert owner["BURG", "None"] == owner["SONN", "2020-04-02"] != owner["SONN", "2025-12-04"]
+    # A holder that left with the change itself did not take the ticker over.
+    left = Ticker("SAFE", "Safehold Inc.", "CS", active=False, delisted=date(2023, 3, 31))
+    after = Ticker("SAFE", "Safehold Inc. (new)", "CS")
+    _, history = build([after], [Rename("STAR", "SAFE", date(2023, 3, 31))], retired=[left])
+    owner = _owners(history)
+    assert owner["STAR", "None"] == owner["SAFE", "2023-04-01"] != owner["SAFE", "None"]
+
+
+def test_a_change_reported_months_early_waits_for_the_report_the_bars_agree_with():
+    from usequity.datasets.securities.build import settle_repeats
+
+    early, late = date(2025, 8, 27), date(2026, 6, 24)
+    reports = [Rename("DEVS", "DEVSF", early), Rename("DEVS", "DEVSF", late)]
+    on = _bars(DEVS=[("2024-11-07", "2025-10-01"), ("2026-01-05", "2026-06-23")])
+    assert [change.day for change in settle_repeats(reports, on)] == [late]
+    # The first report was right: the ticker stopped then, and the second repeats it years on.
+    stopped = _bars(DEVS=[("2024-11-07", "2025-08-26")])
+    assert [change.day for change in settle_repeats(reports, stopped)] == [early, late]
+    # It went back to its former ticker in between: two changes.
+    back = [*reports, Rename("DEVSF", "DEVS", date(2025, 12, 1))]
+    assert len(settle_repeats(back, on)) == 3
+
+
 def test_a_stored_security_the_list_dropped_is_retired_but_one_it_still_has_is_not():
     known = pl.DataFrame(
         {

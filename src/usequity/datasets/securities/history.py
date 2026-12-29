@@ -115,17 +115,18 @@ def _reuse(rows):
         matches = [r for r in rows if r["symbol"] == symbol and r["security_id"] == owner]
         return matches[0] if len(matches) == 1 else None
 
-    ntn, old, erna, life = at("NTN", fund), at("BTX", brook), at("ERNA", brook), at("LCTX", bio)
+    ntn = at("NTN", brook) or at("NTN", fund)
+    old, erna, life = at("BTX", brook), at("ERNA", brook), at("LCTX", bio)
     if not (ntn and old and erna and life and at("BIGZ", fund)):
         return
     if (
-        ntn["end_date"] != date(2021, 3, 25)
+        ntn["end_date"] not in (date(2021, 3, 25), date(2021, 3, 28))
         or old["end_date"] != date(2022, 11, 14)
-        or old["start_date"] is not None
+        or old["start_date"] not in (None, date(2021, 3, 29))
         or life["start_date"] != date(2010, 11, 3)
     ):
         return
-    ntn.update(security_id=brook, basis="name_change")
+    ntn.update(security_id=brook, basis="name_change", end_date=date(2021, 3, 25))
     wi = at("BTXw", brook)
     if wi and wi["end_date"] == date(2016, 1, 4):
         wi.update(security_id=bio)
