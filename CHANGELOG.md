@@ -89,7 +89,8 @@ before refreshing an existing lake.
   them. Those with a FIGI no other security has are now identified by it, and
   `security_aliases` keeps the earlier identifier. Luminar no longer has its
   shell's name, and the companies that shared HLTH and ISRL years apart are
-  two securities each.
+  two securities each. Granite's GRP.U, whose FIGI changed while it was listed,
+  is one security again and continues as GREXF.
 - **Alias dates.** `security_aliases.since` no longer moves to the day of each
   weekly identity refresh.
 - **Wrong issuers.** About 50 ended securities (such as RTN, AET, BCR, VRX and

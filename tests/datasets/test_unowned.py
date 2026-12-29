@@ -413,3 +413,45 @@ def test_an_earlier_company_of_the_ticker_keeps_its_own_days(figi):
     assert two[1:] == (back, GONE - DAY) and names[two[0]] == "Israel Acquisitions Corp"
     assert (two[0] == figi) is (figi is not None)
     assert three == (NEW, GONE, None)
+
+
+def early_change(*, cik="1", owner_from=GONE, stops=GONE + 21 * DAY, other=()):
+    """ABC changed its FIGI, then its ticker: reported weeks before ABC stopped trading."""
+    return reconcile(
+        [("USX", "ABCF", {"active": False}),
+         (NEW, "ABC", {"share_class_figi": NEW, "name": "First Trust", "active": False,
+                       "delist_date": stops})],
+        [("ABC", "USX", None, GONE - DAY), ("ABCF", "USX", GONE, None),
+         ("ABC", NEW, owner_from, stops, "First Trust"), *other],
+        [("ABC", START, stops, 5.0), *((row[0], START, END, 9.0) for row in other)],
+        {"ABC": [directory(date(2018, 6, 29), "First Trust", share_class_figi=OLD, cik=cik),
+                 directory(date(2020, 6, 1), "First Trust", share_class_figi=NEW, cik="1")]},
+    )  # fmt: skip
+
+
+def test_a_change_reported_early_leaves_one_security():
+    # GRP.U to GREXF, dated 2025-12-11: GRP.U traded in New York to the year's end.
+    found, rows, how = early_change()
+    stops = GONE + 21 * DAY
+    assert how == {"unnamed"}
+    assert spans(rows, "ABC") == [(NEW, None, stops)]
+    assert spans(rows, "ABCF") == [(NEW, stops + DAY, None)]
+    assert dict(rows.select("symbol", "status").iter_rows()) == {"ABC": "renamed", "ABCF": "listed"}
+    (record,) = found.to_dicts()
+    assert (record["symbol"], record["name"]) == ("ABCF", "First Trust")
+    assert record["delist_date"] is None
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        {"cik": "2"},  # another company had the ticker before
+        {"owner_from": GONE + 7 * DAY},  # not the next day
+        {"other": [("XYZ", NEW, None, GONE - DAY, "First Trust")]},  # ZTR: traded beside it
+    ],
+)
+def test_a_changed_figi_joins_only_one_company_and_ticker(case):
+    found, rows, _ = early_change(**case)
+    first, *_ = spans(rows, "ABC")
+    assert first[0] != NEW and first[2] < GONE + 7 * DAY
+    assert found.height == 2

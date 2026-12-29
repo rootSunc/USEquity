@@ -262,12 +262,11 @@ def assign(
     and how many are ``unknown`` or ``beside`` another ticker of the security.
     """
     days = evidence.unowned(pl.DataFrame(rows, schema=schema))
-    counts: Counter = Counter()
+    lines = _Lines(index, rows, evidence)
+    counts: Counter = Counter({"unnamed": _unnamed(lines, listings, since)})
     if days.is_empty():
         return counts
     fails = _fails(evidence, days["symbol"].unique())
-    lines = _Lines(index, rows, evidence)
-    counts["unnamed"] = _unnamed(lines, listings, since)
     stretches = _stretches(days, rows, listings, fails)
     classes = _classes(index, rows, listings)
     holders = _holders(rows, fails)
@@ -310,7 +309,10 @@ def _unnamed(lines: _Lines, listings: dict, since: date | None) -> int:
     """Join a holder no record names to the security whose FIGI the directory gave it.
 
     Where the ticker's later record starts too late, the build invents an
-    earlier holder for the days before. All its tickers move, or none.
+    earlier holder for the days before. All its tickers move, or none. A class
+    can change its FIGI (Granite's units, GRP.U): then the last one counts, if
+    one registrant had the ticker all along and the FIGI's owner has it from the
+    next day.
     """
     joined = 0
     stated = {
@@ -326,6 +328,8 @@ def _unnamed(lines: _Lines, listings: dict, since: date | None) -> int:
     for key, own in sorted(held.items()):
         regular = [row for row in own if row["line"] == "regular"]
         figis = set().union(*(_classed(row, listings) for row in regular))
+        if len(figis) > 1:
+            figis = _passed_on(regular, lines, listings, stated)
         owner = stated.get(next(iter(figis))) if len(figis) == 1 else None
         if owner is None or owner == key:
             continue
@@ -366,11 +370,42 @@ def _unnamed(lines: _Lines, listings: dict, since: date | None) -> int:
     return joined
 
 
+def _passed_on(
+    regular: list[dict], lines: _Lines, listings: dict, stated: dict[str, str]
+) -> set[str]:
+    """The last FIGI of a holder's only described ticker, where its owner has the ticker next."""
+    described = [row for row in regular if _classed(row, listings)]
+    if len(described) != 1 or described[0]["end_date"] is None:
+        return set()
+    row = described[0]
+    records = [record for day, record in listings[row["symbol"]] if _covers(row, day)]
+    figi = records[-1].get("share_class_figi")
+    follows = any(
+        other["symbol"] == row["symbol"] and other["start_date"] == row["end_date"] + DAY
+        for other in lines.of(stated.get(figi, ""))
+    )
+    one = len({record.get("cik") for record in records}) == 1 and records[-1].get("cik")
+    return {figi} if follows and one else set()
+
+
 def _follow(row: dict, owner: str, lines: _Lines) -> None:
-    """Keep a stated ticker with no bars (``NOVAQ`` after ``NOVA``) where *owner* has none either."""
+    """Keep a stated ticker with no bars (``NOVAQ`` after ``NOVA``) where *owner* has none either.
+
+    A change reported before the old ticker stopped (``GREXF`` three weeks
+    early) starts the day after the old one ended.
+    """
     start, end = row["start_date"], row["end_date"]
     beside = [r for r in lines.of(owner) if _overlaps(r, start or date.min, end or NEVER)]
-    if start is None or any(
+    if start is None:
+        return
+    if len(beside) == 1 and end is None and _early(row, beside[0], lines):
+        old = beside[0]
+        old["status"] = "renamed"
+        row.update(security_id=owner, start_date=old["end_date"] + DAY)
+        lines.rows.append(row)
+        lines.index[owner].update(symbol=row["symbol"], delist_date=None)
+        return
+    if any(
         (r["start_date"] or date.min) < start
         or lines.traded(r["symbol"], r["start_date"] or date.min, r["end_date"] or NEVER)
         for r in beside
@@ -382,6 +417,18 @@ def _follow(row: dict, owner: str, lines: _Lines) -> None:
     lines.rows.append(row)
     if row["end_date"] is None:
         lines.index[owner]["symbol"] = row["symbol"]
+
+
+def _early(row: dict, old: dict, lines: _Lines) -> bool:
+    """Whether *old*, the ticker's last days before *row*, begins with the change and soon ends."""
+    return (
+        old["start_date"] == row["start_date"]
+        and old["end_date"] is not None
+        and old["end_date"] - old["start_date"] <= LATE
+        and not lines.index[old["security_id"]].get("active")
+        and lines.traded(old["symbol"], old["start_date"], old["end_date"])
+        and not lines.traded(row["symbol"], old["start_date"], old["end_date"])
+    )
 
 
 def _fails(evidence: Evidence, symbols: Iterable[str]) -> dict[str, list[tuple[date, str, str]]]:
