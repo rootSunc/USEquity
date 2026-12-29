@@ -50,7 +50,9 @@ async def test_console_reuses_core_and_serves_both_offline_guides(dashboard):
     async with AsyncClient(transport=transport, base_url="http://localhost") as client:
         home = (await client.get("/")).text
         assert 'href="/ops"' in home and 'src="/static/app.js"' in home
-        assert 'src="/ops-assets/ops.js"' in (await client.get("/ops")).text
+        ops = (await client.get("/ops")).text
+        assert 'src="/ops-assets/ops.js"' in ops
+        assert 'href="/docs/operations/troubleshooting/"' in ops
         assert (await client.get("/ops-assets/ops.css")).is_success
         assert (await client.get("/ops-assets/ops.js")).is_success
         assert (await client.get("/api/overview")).json()["title"] == "USEquity"

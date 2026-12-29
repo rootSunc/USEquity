@@ -4,11 +4,13 @@
 (() => {
   const main = document.getElementById("main");
   main.classList.add("ops");
+  main.closest(".viz-root").classList.add("ops-page");
   const language = document.getElementById("lang");
   const saved = localStorage.getItem("lake-console-lang");
   let zh = saved ? saved === "zh" : navigator.languages.some(l => l.startsWith("zh"));
   let data;
   let loading = false;
+  let loadFailed = false;
   const tr = (cn, en) => zh ? cn : en;
   const esc = value => String(value ?? "–").replace(/[&<>"']/g, c =>
     ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[c]));
@@ -43,10 +45,33 @@
     if (["running", "queued", "pending_sync", "not_due", "missing", "not_installed", "done"].includes(key)) return "info";
     return "warn";
   };
-  const badge = (text, kind) => `<span class="status ${kind}"><i aria-hidden="true">${
-    {ok:"✓", info:"i", fail:"×", warn:"!"}[kind]
-  }</i>${esc(text)}</span>`;
-  const row = (title, detail, state) => `<div class="ops-row"><div>${title}
+  const paths = {
+    refresh: "M20 5v6h-6 M20 11a8 8 0 1 0-2 7",
+    calendar: "M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4m10-4v4M3 10h18M7 15h2m4 0h2",
+    snapshot: "m12 3 10 5-10 5L2 8ZM2 12l10 5 10-5M2 16l10 5 10-5",
+    history: "M3 5v5h5m-5 0a9 9 0 1 1 2 8M12 7v5l3 2",
+    clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2",
+    queue: "M4 5h16M4 10h16M4 15h8m-8 5h8m4-2 2 2 4-5",
+    daily_bars: "M6 3v3m0 9v4M4 6h4v9H4ZM17 5v5m0 7v4m-2-11h4v7h-4Z",
+    official_closes: "M3 19V5m0 14h18M6 14l5-5 4 3 6-7",
+    short_volume: "M4 20v-7h3v7zm7 0V4h3v16zm7 0V9h3v11z",
+    filings: "M5 3h9l5 5v13H5ZM14 3v6h5M9 13h6m-6 4h6",
+    checks: "M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM8.5 12l2.5 2.5 5-5",
+    compare: "M3 8h17l-4-4M21 16H4l4 4",
+    arrow: "M4 12h16m-6-6 6 6-6 6",
+    warn: "M10 5q2-4 4 0l8 14q1 2-2 2H4q-3 0-2-2ZM12 10v4m0 3v.2",
+    fail: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9 9l6 6m0-6-6 6",
+    ok: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6",
+    info: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 11v5m0-9v.2",
+    moon: "M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z",
+    sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
+  };
+  const icon = key => `<svg class="glyph" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"
+    fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="${paths[key]}"/></svg>`;
+  const badge = (text, kind) => `<span class="status ${kind}">${esc(text)}</span>`;
+  const row = (title, detail, state, symbol) => `<div class="ops-row">
+    ${symbol ? `<span class="row-icon">${icon(symbol)}</span>` : ""}<div>${title}
     <small>${detail}</small></div>${badge(label(state), tone(state))}</div>`;
   const jobState = job => job.state !== "done" || job.exit == null ? job.state :
     job.exit === 0 ? "success" : job.exit === 2 ? "degraded" : "failed";
@@ -61,6 +86,7 @@
   });
   const topics = {daily_bars:"bars", official_closes:"bars", short_volume:"short-volume", filings:"sec"};
   const action = topic => ({
+    calendar: tr("排查交易日历", "Check the calendar"),
     "short-volume": tr("排查卖空量缺口", "Check the FINRA file"),
     "cross-source": tr("如何复核差异", "Review discrepancies"),
     network: tr("查看重试规则", "Read the retry rules"),
@@ -125,6 +151,8 @@
     return ["ok", tr("目标数据已覆盖，当前快照已检查", "Target data covered and snapshot checked"), "check"];
   }
 
+  const warningCount = n => n + tr(" 警告", n === 1 ? " warning" : " warnings");
+  const sourceNames = {alpaca: "Alpaca", finra: "FINRA", sec: "SEC", massive: "Massive"};
   function progress(d) {
     const {claims, timer, queue, monitor} = d;
     const items = [];
@@ -135,7 +163,7 @@
         <div>${esc(title)}<small>${esc(detail)}</small></div></div>`});
     }
     const daily = tr("每日定时器", "Daily timer") + (timer.at ? " · " + timer.at : "");
-    event(null, daily, label(timer.state), tone(timer.state));
+
     for (const [i, job] of [...(queue?.attempts || [])].reverse().entries()) {
       const sync = d.runs?.find(run => run.id === job.sync_id);
       const state = sync?.state ?? jobState(job);
@@ -168,16 +196,18 @@
         tr("独立任务 · ", "Independent job · ") + monitor.day, tone(monitor.state));
     if (d.check.at && day(d.check.at) === day(d.now))
       event(d.check.at, tr("全湖检查", "Whole-lake check") + " · #" + d.check.snapshot,
-        d.check.failures + tr(" 失败 · ", " failed · ") + d.check.warnings + tr(" 警告", " warnings"),
+        d.check.failures + tr(" 失败 · ", " failed · ") + warningCount(d.check.warnings),
         d.check.failures ? "fail" : d.check.warnings ? "warn" : "ok");
     const count = queue ? queue.active.length : "–";
     const timeline = items.sort((a, b) => a.order - b.order).map(item => item.html).join("");
-    return timeline + `<h2>${tr("写入队列", "Write queue")} · ${count}</h2>` +
-      (queue?.active.map(job => row(`<code>useq ${esc(job.command)}</code>`,
-        when(job.created) + (job.scheduled ? tr(" · 定时", " · scheduled") : tr(" · 手动", " · manual")), job.state)).join("") ||
-        `<small>${queue ? tr("暂无排队或运行中的写入", "No active writers") : label("unreadable")}</small>`) +
-      `<div class="ops-links"><a href="${help("schedule")}">${tr("调度排查", "Timer help")}</a>
-        <a href="${help("network")}">${tr("重试规则", "Retry rules")}</a></div>`;
+    const jobs = queue?.active.map(job => row(`<code>useq ${esc(job.command)}</code>`,
+      when(job.created) + (job.scheduled ? tr(" · 定时", " · scheduled") : tr(" · 手动", " · manual")), job.state)).join("");
+    return `<div class="schedule-line">${icon("clock")}${esc(daily)}${badge(label(timer.state), tone(timer.state))}</div>
+      ${timeline ? `<div class="timeline">${timeline}</div>` : ""}
+      <div class="schedule-line">${icon("queue")}${tr("写入队列", "Write queue")}<span class="count">${count}</span></div>
+      ${jobs || `<small class="queue-empty">${queue ? tr("暂无排队或运行中的写入", "No active writers") : label("unreadable")}</small>`}
+      <div class="schedule-footer"><a href="${help("schedule")}">${tr("调度排查", "Timer help")}${icon("arrow")}</a>
+        <a href="${help("network")}">${tr("重试规则", "Retry rules")}${icon("arrow")}</a></div>`;
   }
 
   function closeReviews(check) {
@@ -224,13 +254,14 @@
   }
 
   function readiness(d) {
-    const {readiness: r, check: c, monitor: m} = d;
+    const r = d.readiness;
     let html = "";
     for (const [name, item] of Object.entries(r.tables)) {
       const notes = [!r.sources_known ? tr("来源设置无法读取", "Source settings unavailable") :
-        item.source ? esc(item.source) : tr("无可用来源", "No available source")];
+        item.source ? esc(sourceNames[item.source] || item.source) : tr("无可用来源", "No available source")];
       if (name === "filings") {
-        notes.push(tr("已核至 ", "Through ") + esc(item.through), tr("目标 ", "Due ") + esc(item.expected));
+        if (item.through) notes.push(tr("已核至 ", "Through ") + esc(item.through));
+        notes.push(tr("目标 ", "Due ") + esc(item.expected));
         if (item.includes_facts) notes.push(tr("含财务事实", "Includes facts"));
       } else {
         if (name === "daily_bars" && r.missing_symbols) notes.push(tr("缺少代码 ", "Missing symbols ") + r.missing_symbols);
@@ -240,12 +271,22 @@
       const guide = item.source ? topics[name] : "sources";
       if (!item.pending_sync) notes.push(`<a href="${help(guide)}">${tr("排查", "Help")}</a>`);
       html += row(`<a href="/#/dataset/${name}">${names()[name]}</a>`,
-        notes.join(" · "), item.pending_sync ? "pending_sync" : item.state);
+        notes.join(" · "), item.pending_sync ? "pending_sync" : item.state, name);
     }
+    const tables = Object.values(r.tables);
+    const covered = tables.filter(table => table.state === "covered" && !table.pending_sync).length;
+    const segments = tables.map((_, i) => `<i class="${i < covered ? "filled" : ""}"></i>`).join("");
+    return `<div class="panel-title"><h2>${tr("数据就绪", "Data readiness")}</h2>
+      <span class="coverage"><span aria-hidden="true">${segments}</span>
+      ${covered} / ${tables.length} ${tr("已覆盖", "covered")}</span></div>${html}`;
+  }
+
+  function checksPanel(d) {
+    const {check: c, monitor: m} = d;
     const checks = [tr("当前 #", "Current #") + esc(d.snapshot)];
     if (c.snapshot != null) {
       checks.push(tr("已查 #", "Checked #") + esc(c.snapshot), when(c.at),
-        esc(c.failures) + tr(" 失败", " failed"), esc(c.warnings) + tr(" 警告", " warnings"));
+        esc(c.failures) + tr(" 失败", " failed"), warningCount(c.warnings));
     }
     const pending = new Map();
     for (const [name, date] of Object.entries(c.pending_sync || {})) {
@@ -257,19 +298,19 @@
     ).join("");
     const verdict = c.state !== "current" ? c.state : c.failures ? "failed" :
       c.warnings ? "warnings" : pending.size ? "pending_sync" : "current";
-    html += row(`<a href="/#/checks">${tr("全湖检查", "Whole-lake check")}</a>`,
+    let html = row(`<a href="/#/checks">${tr("全湖检查", "Whole-lake check")}</a>`,
       checks.join(" · ") + ` · <a href="${help("check")}">${tr("排查", "Help")}</a>` +
-      (details ? `<span class="ops-pending">${tr("检查时待同步", "Awaiting sync at check time")}</span>${details}` : ""), verdict);
+      (details ? `<span class="ops-pending">${tr("检查时待同步", "Awaiting sync at check time")}</span>${details}` : ""), verdict, "checks");
     html += closeReviews(c);
     const title = tr("最近一次跨源核对", "Latest cross-source check");
     const stamp = m.day ? esc(m.day) + " · " + when(m.finished) : tr("独立可选任务", "Optional independent job");
     if (m.state === "alert") {
-      html += `<div class="ops-row"><div>${title}<small>${stamp}
+      html += `<div class="ops-row"><span class="row-icon">${icon("compare")}</span><div>${title}<small>${stamp}
         · <a href="${help("cross-source")}">${tr("排查", "Help")}</a></small></div>
         <button id="show-diff" aria-controls="diff" aria-expanded="${expanded}">
         ${badge(label(m.state), "warn")} <span id="diff-action">${diffAction()}</span></button></div>`;
     } else {
-      html += row(`<a href="${help("cross-source")}">${title}</a>`, stamp, m.state);
+      html += row(`<a href="${help("cross-source")}">${title}</a>`, stamp, m.state, "compare");
     }
     return html;
   }
@@ -290,7 +331,7 @@
     button.setAttribute("aria-expanded", expanded);
     main.querySelector("#diff-action").textContent = diffAction();
     drawDetails();
-    if (expanded) button.scrollIntoView({block:"start"});
+    if (expanded) main.querySelector("#diff").scrollIntoView({block:"start"});
     if (!expanded || report) return;
     const source = data.monitor;
     let result;
@@ -305,6 +346,7 @@
       else category = report.prices.length ? "prices" : report.volume.length ? "volume" : "issues";
     }
     drawDetails();
+    if (expanded) main.querySelector("#diff").scrollIntoView({block:"start"});
   }
 
   function drawDetails() {
@@ -415,7 +457,8 @@
   }
 
   function history(d) {
-    if (!d.runs?.length) return `<small>${d.runs ? tr("尚无同步记录", "No sync recorded") : label("unreadable")}</small>`;
+    if (!d.runs?.length) return `<div class="history-empty">${icon("history")}
+      ${d.runs ? tr("尚无同步记录", "No sync recorded") : label("unreadable")}</div>`;
     return d.runs.map((run, index) => {
       const detail = [];
       if (run.finished) detail.push(finished(run));
@@ -425,8 +468,8 @@
       const linked = run.repairs?.length;
       const title = tr("修复详情", "Repair details") + " · " + linked;
       if (linked && index === 0) detail.push(`<a href="#repairs-${encodeURIComponent(run.id)}">${title}</a>`);
-      return `<div class="ops-row">${runLink(run, when(run.started))}
-        <span class="muted">${detail.join(" · ")}</span>${badge(runLabel(run), runTone(run))}</div>` +
+      return `<div class="ops-row"><div>${runLink(run, when(run.started))}
+        <small>${detail.join(" · ")}</small></div>${badge(runLabel(run), runTone(run))}</div>` +
         (linked && index > 0 ? `<details><summary>${title}</summary>${repairs(run)}</details>` : "");
     }).join("");
   }
@@ -435,12 +478,19 @@
     document.title = tr("运维", "Operations") + " · USEquity";
     document.documentElement.lang = zh ? "zh-CN" : "en";
     language.textContent = tr("EN", "中文");
+    language.setAttribute("aria-label", tr("Switch to English", "切换到中文"));
+    themeButton.setAttribute("aria-label", tr("切换主题", "Toggle theme"));
     const docs = document.getElementById("docs");
     document.querySelectorAll("[data-zh]").forEach(el => { el.textContent = tr(el.dataset.zh, el.dataset.en); });
-    const refresh = `<button id="refresh" type="button" ${loading ? "disabled" : ""}>${tr("刷新", "Refresh")}</button>`;
+    const refresh = `<button id="refresh" type="button" ${loading ? "disabled" : ""}>
+      ${icon("refresh")}${loading ? tr("刷新中", "Refreshing") : tr("刷新", "Refresh")}</button>`;
+    const heading = `<div class="ops-heading"><h1>${tr("今日运维", "Operations")}</h1>
+      ${data ? `<span class="clock">${icon("clock")}${tr("纽约时间", "New York")} · ${when(data.now)}</span>` : ""}${refresh}</div>`;
+    const error = loadFailed ? `<p role="alert">${data ?
+      tr("刷新失败，以下仍为上次读取的状态。", "Refresh failed. Showing the last available status.") :
+      tr("无法读取当前状态。请用 useq status 核对。", "Could not read the lake. Try useq status.")}</p>` : "";
     if (!data) {
-      main.innerHTML = loading ? tr("正在读取本地状态…", "Reading local state…") :
-        tr("无法读取当前状态。请用 useq status 核对。", "Could not read the lake. Try useq status. ") + refresh;
+      main.innerHTML = heading + (loading ? tr("正在读取本地状态…", "Reading local state…") : error);
       return;
     }
     const d = data;
@@ -452,7 +502,7 @@
       showRunbook ? docs.pathname + "operations/runbook/" : help(topic);
     const prompt = recovered ? tr("查看修复详情", "View repairs") :
       showRunbook ? tr("阅读日更指南", "Read the daily guide") : action(topic);
-    const outcome = latest ? (recovered ? "" : runLabel(latest) + " · ") + day(latest.started) :
+    const outcome = latest ? runLink(latest, runLabel(latest)) :
       d.runs ? tr("尚无同步记录", "No sync recorded") : label("unreadable");
     let subline = tr("日历已结算至 ", "Last settled session in lake ") + esc(d.readiness.calendar_through);
     if (recovered) {
@@ -461,17 +511,37 @@
       const scope = dates.length === 1 ? tr("数据日期 ", "Data date ") + esc(dates[0]) + " · " : "";
       subline = scope + tr("修复完成于 ", "Repaired at ") + when(done.at(-1).finished);
     }
-    main.innerHTML = `<div class="ops-heading"><h1>${tr("今日运维", "Operations")}</h1>
-      <span class="clock muted">${tr("纽约 ", "New York ")}${when(d.now)} · ${tr("目标交易日 ", "Target session ")}${esc(d.target)}</span>${refresh}</div>
-      <div class="card ops-summary"><div>${badge(tr("最近同步", "Latest sync") + " · " + outcome, latest ? runTone(latest) : "info")}
-        <h2>${esc(title)}</h2><small>${subline}
-        · ${tr("当前快照 #", "Current snapshot #")}${esc(d.snapshot)}</small></div>
-        <a class="guide-link" href="${destination}">${prompt} →</a></div>
-      <div class="ops-columns"><section><h2>${tr("今日调度", "Today's schedule")}</h2>${progress(d)}${repairs(latest)}</section>
-      <section><h2>${tr("数据就绪与检查", "Data readiness and checks")}</h2>${readiness(d)}</section></div>
-      ${d.monitor.state === "alert" ? '<section class="card" id="diff" hidden></section>' : ""}
-      <section class="ops-history"><h2>${tr("最近同步 · 纽约时间", "Recent syncs · New York time")}</h2>${history(d)}</section>`;
-    main.querySelector(".ops-summary").dataset.tone = kind;
+    const metric = (key, name, value) => `<div><dt>${icon(key)}${name}</dt><dd>${value}</dd></div>`;
+    main.innerHTML = heading + error + `
+      <section class="ops-overview card">
+        <div class="ops-summary ${kind}">${icon(kind)}
+          <div><h2>${esc(title)}</h2><small>${subline}</small></div>
+          <a class="guide-link" href="${destination}">${prompt}${icon("arrow")}</a>
+        </div>
+        <dl class="metrics">
+          ${metric("calendar", tr("目标交易日", "Target session"), esc(d.target))}
+          ${metric("snapshot", tr("当前快照", "Current snapshot"), d.snapshot == null ? "–" : "#" + esc(d.snapshot))}
+          ${metric("history", tr("最近同步", "Latest sync"), `<span class="sync-state ${latest ? runTone(latest) : "muted"}">${outcome}</span>
+            ${latest ? `<small>${esc(day(latest.started))}</small>` : ""}`)}
+          ${metric("queue", tr("写入队列", "Write queue"), d.queue ?
+            `${d.queue.active.length} <small>${tr("运行或排队", "active or queued")}</small>` : label("unreadable"))}
+        </dl>
+      </section>
+      <div class="ops-columns">
+        <div>
+          <section class="panel card">${readiness(d)}</section>
+          <section class="panel card"><div class="panel-title"><h2>${tr("质量检查", "Quality checks")}</h2>
+            <a href="/#/checks">${tr("查看检查", "All checks")}${icon("arrow")}</a></div>${checksPanel(d)}</section>
+        </div>
+        ${d.monitor.state === "alert" ? '<section class="card" id="diff" hidden></section>' : ""}
+        <div>
+          <section class="panel card"><div class="panel-title"><h2>${tr("今日调度", "Today's schedule")}</h2>
+            <span class="muted">${tr("纽约时间", "New York time")}</span></div>${progress(d)}</section>
+          ${repairs(latest)}
+          <section class="panel card ops-history"><div class="panel-title"><h2>${tr("最近同步", "Recent syncs")}</h2>
+            <a href="/#/runs">${tr("全部运行", "All runs")}${icon("arrow")}</a></div>${history(d)}</section>
+        </div>
+      </div>`;
     drawDetails();
   }
 
@@ -481,12 +551,14 @@
     render();
     try {
       const response = await fetch("/api/ops/status", {cache:"no-store"});
-      data = response.ok ? await response.json() : null;
-    } catch { data = null; }
-    report = null;
-    expanded = false;
-    query = field = "";
-    page = 0;
+      if (!response.ok) throw new Error("Status unavailable");
+      data = await response.json();
+      loadFailed = false;
+      report = null;
+      expanded = false;
+      query = field = "";
+      page = 0;
+    } catch { loadFailed = true; }
     loading = false;
     render();
   }
@@ -522,7 +594,9 @@
   const html = document.documentElement;
   const theme = localStorage.getItem("lake-console-theme");
   if (theme) html.dataset.theme = theme;
-  document.getElementById("theme").addEventListener("click", () => {
+  const themeButton = document.getElementById("theme");
+  themeButton.innerHTML = icon("moon") + icon("sun");
+  themeButton.addEventListener("click", () => {
     const dark = html.dataset.theme === "dark" || (!html.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
     html.dataset.theme = dark ? "light" : "dark";
     localStorage.setItem("lake-console-theme", html.dataset.theme);

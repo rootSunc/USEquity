@@ -123,7 +123,7 @@ def build(root: str | Path | None = None) -> Console:
 
 
 def _shell() -> str:
-    """Keep the pinned Core's navigation, styling and unmodified application bundle."""
+    """Share the console header and leave the Core application bundle intact."""
     shell = files(core).joinpath("static/index.html").read_text(encoding="utf-8")
     link = '<a href="/ops" data-tab="ops" data-zh="运维" data-en="Operations">Operations</a>'
     return shell.replace("</nav>", link + "</nav>").replace(
@@ -136,8 +136,10 @@ def _guide() -> str:
     guides = json.loads((ASSETS / "guides.json").read_text(encoding="utf-8"))
     title = "Troubleshooting"
     sections = []
+    links = []
     for topic, guide in guides.items():
         name, instructions = guide["title"], guide["action"]
+        links.append(f'<a href="#{escape(topic)}">{escape(name)}</a>')
         sections.append(
             f'<section id="{escape(topic)}"><h2>{escape(name)}</h2>'
             f'<p>{escape(instructions)}</p><pre class="card">{escape(guide["command"])}</pre></section>'
@@ -147,8 +149,11 @@ def _guide() -> str:
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<title>{title} · USEquity</title><link rel="stylesheet" href="/static/styles.css">'
         '<link rel="stylesheet" href="/ops-assets/ops.css"></head><body><div class="viz-root">'
-        '<header class="bar"><a href="/ops">← Back to Operations</a></header>'
-        f'<main class="guide"><h1>{title}</h1>{"".join(sections)}</main></div></body></html>'
+        '<header class="bar"><a class="brand" href="/">USEquity</a>'
+        '<a href="/ops">← Back to Operations</a></header>'
+        f'<main class="guide"><h1>{title}</h1>'
+        f'<nav aria-label="Troubleshooting topics">{"".join(links)}</nav>'
+        f"{''.join(sections)}</main></div></body></html>"
     )
 
 
@@ -165,7 +170,7 @@ def create_app(console: Console, *, allow_remote: bool = False, docs_dir: Path |
     async def index():
         return HTMLResponse(shell)
 
-    # Core 0.3.4 has no navigation hook. Only the landing page needs a different shell.
+    # Only the landing page needs a different shell.
     landing = next(i for i, route in enumerate(app.routes) if route.path == "/")
     app.routes[landing] = APIRoute("/", index, methods=["GET"], include_in_schema=False)
     app.mount("/ops-assets", StaticFiles(directory=ASSETS), name="ops-assets")
@@ -196,6 +201,11 @@ def create_app(console: Console, *, allow_remote: bool = False, docs_dir: Path |
         )
         app.mount("/docs", StaticFiles(directory=docs_dir, html=True), name="docs")
     else:
+        ops = ops.replace(
+            '<span class="meta" id="meta"></span>',
+            '<a class="meta" href="/docs/operations/troubleshooting/" '
+            'data-zh="排障" data-en="Help">Help</a>',
+        )
 
         @app.get("/docs/operations/troubleshooting/", response_class=HTMLResponse)
         def troubleshooting():

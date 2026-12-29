@@ -17,7 +17,7 @@ def test_reference_and_guides_match_the_installed_package():
     schema = pages["datasets/schema.md"]
     catalog = pages["datasets/catalog.md"]
     for name, spec in contracts.committed()["datasets"].items():
-        assert f"(schema.md#{name})" in catalog
+        assert f"(schema.md#{name}) <span>{len(spec['columns'])} fields</span>" in catalog
         assert f"(datasets/schema.md#{name})" in pages["methodology.md"]
         header = f"### `{name}` {{#{name}}}"
         section = schema.split(header)[1].split("\n##")[0]
@@ -30,6 +30,7 @@ def test_reference_and_guides_match_the_installed_package():
     for topic, guide in json.loads((console.ASSETS / "guides.json").read_bytes()).items():
         title = guide["title"]
         assert f"## {title} {{#{topic}}}" in online
+        assert f'href="#{topic}">{title}</a>' in offline
         assert f'id="{topic}"><h2>{title}</h2>' in offline
 
 

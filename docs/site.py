@@ -10,6 +10,20 @@ from pathlib import Path
 DOCS = Path(__file__).resolve().parent
 PROJECT = DOCS.parent
 GUIDES = PROJECT / "src/usequity/console/assets/guides.json"
+NAV_ICONS = {
+    "index.md": "home",
+    "getting-started/quickstart.md": "rocket",
+    "getting-started/configuration.md": "key",
+    "datasets/catalog.md": "database",
+    "datasets/schema.md": "table",
+    "methodology.md": "book",
+    "query/guide.md": "terminal",
+    "query/integrations.md": "plug",
+    "operations/runbook.md": "sync",
+    "operations/troubleshooting.md": "tools",
+    "operations/cross-source-monitor.md": "pulse",
+    "development.md": "code",
+}
 # Search engines show these titles and summaries.
 SEARCH = {
     "index.md": (
@@ -58,6 +72,8 @@ def on_config(config):
 
 
 def on_page_markdown(markdown, page, config, files):
+    if icon := NAV_ICONS.get(page.file.src_uri):
+        page.meta["icon"] = f"octicons/{icon}-16"
     if found := SEARCH.get(page.file.src_uri):
         page.meta["title"], page.meta["description"] = found
     return markdown
@@ -77,11 +93,17 @@ def reference(version):
             raise ValueError(f"Check the field description for {key}")
         fields[key] = meaning
 
-    catalog = ["# Dataset catalog"]
     total = sum(len(d["columns"]) for d in datasets.values())
+    catalog = [
+        "# Dataset catalog",
+        f"Explore {len(datasets)} datasets and {total} fields. Select a dataset for its "
+        "fields and keys, or open the research notes for coverage and calculation details.",
+        '<div class="catalog" markdown="1">',
+    ]
     schema = [
         "# Field dictionary",
         f"Version {version} · {len(datasets)} datasets · {total} fields. PK gives key order.",
+        '<div class="dictionary" markdown="1">',
     ]
     method = DOCS / "methodology.md"
     notes = []
@@ -97,19 +119,22 @@ def reference(version):
                 line += " {#" + anchor + "}"
                 links = ", ".join(f"[`{n}`](datasets/schema.md#{n})" for n in names)
                 notes.extend([line, "", "Fields · " + links])
-                catalog.append(
-                    ", ".join(f"[`{n}`](schema.md#{n})" for n in names)
-                    + f" · [Research notes](../methodology.md#{anchor})"
-                )
                 for name in names:
                     if name in seen:
                         raise ValueError(f"Duplicate dataset in {method.name}: {name}")
                     seen.add(name)
+                    count = len(datasets[name]["columns"])
+                    catalog.append(
+                        f"[`{name}`](schema.md#{name}) <span>{count} fields</span> "
+                        f"[Research notes](../methodology.md#{anchor})"
+                    )
                     schema.extend(dataset(name, datasets[name], fields, anchor))
                 continue
         notes.append(line)
     if missing := datasets.keys() - seen:
         raise ValueError(f"Missing research notes in {method.name}: {sorted(missing)}")
+    catalog.append("</div>")
+    schema.append("</div>")
     return {
         "datasets/catalog.md": "\n\n".join(catalog),
         "datasets/schema.md": "\n\n".join(schema),
