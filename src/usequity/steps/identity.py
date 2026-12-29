@@ -46,6 +46,7 @@ def refresh(
         notes=notes,
     )
     found, history, aliases = reconcile(lake, found, history, aliases, moment.date())
+    aliases = ids.dated(aliases, stored)
     with lake.write(f"identity-{moment:%Y%m%d}") as write:
         for table, rows in [
             ("securities", found),

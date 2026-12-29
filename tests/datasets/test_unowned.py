@@ -26,7 +26,8 @@ def directory(day, name, **known):
 
 
 def reconcile(securities, spans, bars, listings=None, fails=(), names=None, first_bar=False):
-    """*bars* is ``(ticker, first, last, close)``; the result, and what explained each stretch."""
+    """*bars* is ``(ticker, first, last, close)``, *spans* may end with the interval's name;
+    the result, and what explained each stretch."""
     index = pl.DataFrame(
         [
             {"security_id": key, "symbol": symbol, "asset_type": "CS", "active": True, **more}
@@ -45,8 +46,9 @@ def reconcile(securities, spans, bars, listings=None, fails=(), names=None, firs
                 "start_basis": ("first_bar" if first_bar else "stated") if start else "unknown",
                 "status": "renamed" if end else "listed",
                 "line": "regular",
+                "name": name[0] if name else None,
             }
-            for symbol, key, start, end in spans
+            for symbol, key, start, end, *name in spans
         ],
         schema=ATTRIBUTES_SCHEMA,
     )
@@ -273,7 +275,11 @@ def test_a_second_run_changes_nothing():
         bars,
         listings,
     )
-    held = [("OLDN", NEW, None, CUT - DAY), ("ABC", OLD, None, CUT - DAY), ("ABC", NEW, CUT, None)]
+    held = [
+        ("OLDN", NEW, None, CUT - DAY),
+        ("ABC", OLD, None, CUT - DAY, "First Inc."),
+        ("ABC", NEW, CUT, None),
+    ]
     again = [(r["security_id"], r["symbol"], r) for r in first.to_dicts()]
     after, _, how = reconcile(again, held, bars, listings)
     assert how == set()
@@ -298,3 +304,112 @@ def test_the_price_says_whose_a_tickers_first_session_is(close, moved):
     cut = first if moved else first + DAY
     assert spans(rows, "TCF") == [("USX", None, cut - DAY), (NEW, cut, None)]
     assert spans(rows, "CHFC") == [(NEW, None, cut - DAY)]
+
+
+GONE = date(2020, 9, 1)
+
+
+def renamed(listings, *others, held=(), index=(), bars=(), **known):
+    """ABC, renamed ABCQ in bankruptcy, whose ticker NEW has since."""
+    return reconcile(
+        [("USX", "ABCQ", {"active": False, **known}), (NEW, "ABC", {"share_class_figi": NEW}), *index],
+        [*held, ("ABC", "USX", CUT if held else None, GONE - DAY), ("ABCQ", "USX", GONE, None),
+         ("ABC", NEW, GONE, None), *others],
+        [("ABC", START, GONE - DAY, 5.0), ("ABC", GONE, END, 50.0), *bars],
+        {"ABC": listings},
+    )  # fmt: skip
+
+
+def test_the_directory_describes_a_security_that_left_its_ticker():
+    # AKTS to AKTSQ: the reference list has the ticker's next holder and nothing of AKTSQ.
+    listings = [
+        directory(date(2018, 6, 29), "First Inc", share_class_figi=OLD, cik="1"),
+        directory(
+            date(2020, 6, 1), "First Inc.", share_class_figi=OLD, cik="1", composite_figi="C"
+        ),
+        directory(date(2020, 10, 1), "Second Inc.", share_class_figi=NEW, cik="2"),
+    ]
+    found, rows, how = renamed(listings, delist_date=GONE)
+    assert how == {"described"}
+    record = found.row(by_predicate=pl.col("security_id") == OLD, named=True)
+    assert (record["symbol"], record["name"], record["cik"]) == ("ABCQ", "First Inc.", "1")
+    assert (record["share_class_figi"], record["figi"]) == (OLD, "C")
+    assert (record["figi_source"], record["delist_date"]) == ("massive", None)
+    assert spans(rows, "ABC") == [(OLD, None, GONE - DAY), (NEW, GONE, None)]
+    assert spans(rows, "ABCQ") == [(OLD, GONE, None)]
+    assert found.height == 2
+
+
+def test_the_description_is_of_the_last_ticker_with_bars():
+    # GMHI merged with Luminar as LAZR; the list has GMHI's last record only.
+    listings = [directory(date(2020, 6, 1), "First Inc.", share_class_figi=OLD, cik="1")]
+    shell = ("SPAC", "USX", None, CUT - DAY, "Shell Corp.")
+    found, rows, how = renamed(listings, held=[shell], name="Shell Corp.", cik="1", cik_check="ok",
+                               bars=[("SPAC", START, FRIDAY, 5.0)])  # fmt: skip
+    record = found.row(by_predicate=pl.col("security_id") == OLD, named=True)
+    assert (record["name"], record["cik_check"]) == ("First Inc.", "ok")
+    assert spans(rows, "SPAC") == [(OLD, None, CUT - DAY)]
+
+
+def test_a_record_of_a_later_ticker_stands():
+    listings = [directory(date(2020, 6, 1), "Shell Corp.", share_class_figi=OLD, cik="1")]
+    found, rows, how = reconcile(
+        [("USX", "XYZ", {"active": False, "name": "First Inc."})],
+        [("ABC", "USX", None, GONE - DAY), ("XYZ", "USX", GONE, None, "First Inc.")],
+        [("ABC", START, GONE - DAY, 5.0)],
+        {"ABC": listings},
+    )
+    assert how == set()
+    assert found["name"].to_list() == ["First Inc."]
+
+
+@pytest.mark.parametrize("holder", ["record", "days"])
+def test_a_class_another_security_has_leaves_the_name(holder):
+    # ZTR's next holder already had the FIGI the directory gave ZTR before.
+    listings = [directory(date(2020, 6, 1), "First Inc.", share_class_figi=OLD, composite_figi="C")]
+    more = {
+        "record": {"index": [(OLD, "XYZ", {"share_class_figi": OLD, "name": "Other"})]},
+        "days": {"index": [("USY", "XYZ", {"name": "Other"})]},
+    }[holder]
+    key = OLD if holder == "record" else "USY"
+    found, rows, how = reconcile(
+        [("USX", "ABCQ", {"active": False}), *more["index"]],
+        [("ABC", "USX", None, GONE - DAY), ("ABCQ", "USX", GONE, None),
+         ("XYZ", key, None, None, "Other")],
+        [("ABC", START, GONE - DAY, 5.0), ("XYZ", START, END, 9.0)],
+        {"ABC": listings, "XYZ": [directory(date(2020, 6, 1), "Other", share_class_figi=OLD)]},
+    )  # fmt: skip
+    assert how == {"described"}
+    (record,) = found.filter(pl.col("symbol") == "ABCQ").to_dicts()
+    assert (record["name"], record["share_class_figi"], record["figi"]) == (
+        "First Inc.",
+        None,
+        None,
+    )
+    assert spans(rows, "ABC") == [(record["security_id"], None, GONE - DAY)]
+
+
+@pytest.mark.parametrize("figi", [OLD, None])
+def test_an_earlier_company_of_the_ticker_keeps_its_own_days(figi):
+    # HLTH was Nobilis until 2019 and Cue Health from 2021, in one interval.
+    first, back = "BBG000000003", date(2020, 3, 2)
+    stopped = date(2018, 12, 31)
+    known = {"share_class_figi": figi} if figi else {}
+    found, rows, how = reconcile(
+        [("USX", "ABCQ", {"active": False}), (NEW, "ABC", {"share_class_figi": NEW})],
+        [("ABC", "USX", None, GONE - DAY), ("ABCQ", "USX", GONE, None), ("ABC", NEW, GONE, None)],
+        [("ABC", START, stopped, 2.0), ("ABC", back, END, 20.0)],
+        {
+            "ABC": [
+                directory(date(2018, 6, 29), "Isramco Inc", share_class_figi=first, cik="1"),
+                directory(date(2020, 6, 1), "Israel Acquisitions Corp", cik="2", **known),
+            ]
+        },
+    )
+    assert how == {"parted", "described", "new"}
+    names = dict(found.select("security_id", "name").iter_rows())
+    (one, two, three) = spans(rows, "ABC")
+    assert one == (first, None, stopped) and names[first] == "Isramco Inc"
+    assert two[1:] == (back, GONE - DAY) and names[two[0]] == "Israel Acquisitions Corp"
+    assert (two[0] == figi) is (figi is not None)
+    assert three == (NEW, GONE, None)

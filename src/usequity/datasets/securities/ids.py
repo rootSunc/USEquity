@@ -160,6 +160,25 @@ def assign(
     return securities, attributes, table
 
 
+def dated(aliases: pl.DataFrame, stored: pl.DataFrame | None) -> pl.DataFrame:
+    """*aliases*, those already *stored* for the same security with their day and reason.
+
+    A rebuild makes an identifier the dated evidence then replaces again, and
+    would date its alias anew every week.
+    """
+    if stored is None or stored.is_empty():
+        return aliases
+    return (
+        aliases.join(stored, on=["alias", "security_id"], how="left", suffix="_stored")
+        .with_columns(
+            since=pl.coalesce("since_stored", "since"),
+            reason=pl.coalesce("reason_stored", "reason"),
+        )
+        .select(aliases.columns)
+        .sort("alias")
+    )
+
+
 def _successors(
     previous: pl.DataFrame, attributes: pl.DataFrame, current: set[str]
 ) -> dict[str, str]:

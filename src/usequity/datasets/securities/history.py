@@ -14,7 +14,7 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from usequity.datasets.securities import handovers, ids, types, unowned
+from usequity.datasets.securities import described, handovers, ids, types, unowned
 
 DAY = timedelta(days=1)
 NEVER = date.max
@@ -346,7 +346,9 @@ def reconcile(
     extrapolate across an owner boundary or attach overlapping regular
     lines to a class. A final observation is not a delisting announcement.
     With *evidence*, bars still without a security then go to whoever dated
-    sources say held the ticker (:mod:`.unowned`); *counts* gets how.
+    sources say held the ticker (:mod:`.unowned`), and a security the reference
+    list no longer describes gets the description it had then
+    (:mod:`.described`); *counts* gets how.
     """
     index = {r["security_id"]: r for r in securities.iter_rows(named=True)}
     rows = history.to_dicts()
@@ -500,6 +502,7 @@ def reconcile(
             if h["symbol"] == symbol and h["end_date"] == last:
                 index[sid]["delist_date"] = day
     if evidence is not None:
+        parted = described.part(index, rows, listings, evidence)
         found = unowned.assign(
             index,
             rows,
@@ -509,6 +512,8 @@ def reconcile(
             since=min(first.values(), default=None),
         )
         found["first_session"] = _taken_over(rows, evidence)
+        found["parted"] = parted
+        found["described"] = described.describe(index, rows, listings, evidence)
         if counts is not None:
             counts.update(found)
     names = defaultdict(list)

@@ -167,6 +167,20 @@ def test_identifiers_the_sources_no_longer_support_become_aliases():
     assert ids.resolve(aliases, ["US0001234", lost]) == ["BBG000000003", lost]
 
 
+def test_an_alias_made_again_keeps_its_day():
+    def table(*rows):
+        return pl.DataFrame(rows, schema=ids.ALIASES_SCHEMA, orient="row")
+
+    stored = table(("US1", "BBG1", TODAY, "figi_gained"), ("US2", "BBG2", TODAY, "figi_gained"))
+    later = date(TODAY.year + 1, 1, 1)
+    again = table(("US1", "BBG1", later, "key_changed"), ("US2", "BBG3", later, "figi_changed"))
+    assert ids.dated(again, stored).rows() == [
+        ("US1", "BBG1", TODAY, "figi_gained"),
+        ("US2", "BBG3", later, "figi_changed"),
+    ]
+    assert ids.dated(again, None).equals(again)
+
+
 def test_the_migration_hashes_lake_only_identifiers_everywhere(tmp_path):
     from equitylake_core.lake import Lake
 

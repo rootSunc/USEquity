@@ -27,6 +27,15 @@ for an existing lake.
   SHOT, OIG, IVES, BTC and PTNT. Former tickers the reference list keeps
   without an end date (such as FMTO, PSJ and TSW) no longer cost a security its
   FIGI as identifier. The next weekly identity refresh applies both.
+- **Securities without a name.** About 35 securities that had left their ticker
+  (such as AKTS, SPWR, OPI, NINE and VRM, renamed in bankruptcy, and the first
+  VXX and JJC notes) have the name, type, CIK and FIGI the dated directory gave
+  them. Those with a FIGI no other security has are now identified by it, and
+  `security_aliases` keeps the earlier identifier. Luminar no longer has its
+  shell's name, and the companies that shared HLTH and ISRL years apart are
+  two securities each.
+- **Alias dates.** `security_aliases.since` no longer moves to the day of each
+  weekly identity refresh.
 - **Wrong issuers.** About 50 ended securities (such as RTN, AET, BCR, VRX and
   DISCA) carried the CIK of a registrant that had stopped reporting. They now
   have the one that reported while they traded; `vendor_cik` keeps the other.
