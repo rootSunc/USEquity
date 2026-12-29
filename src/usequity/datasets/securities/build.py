@@ -348,6 +348,18 @@ def build(
             new.basis = "name_change"
         _join(old, new)
 
+    def first_day(symbol: str, end: date) -> date | None:
+        """The day *symbol* began to trade, when that is in the week up to *end*.
+
+        The list dates a delisting on the first day under the new ticker
+        (TMK on 2019-08-09, GL's first day).
+        """
+        cut = end - _SAME_EVENT
+        if traded is None or traded(symbol, FLOOR, cut):
+            return None
+        days = (cut + _ONE_DAY * n for n in range(1, _SAME_EVENT.days + 1))
+        return next((day for day in days if traded(symbol, day, day)), None)
+
     by_figi: dict[str, list[_Interval]] = {}
     for item in current.values():
         if item.record.figi and _TICKER.match(item.symbol) and item.symbol.upper() == item.symbol:
@@ -362,6 +374,10 @@ def build(
             following = earlier.end + _ONE_DAY
             if later.end is not None and later.end < following:
                 continue
+            if later.start == FLOOR:
+                handover = first_day(later.symbol, earlier.end)
+                if handover is not None and handover > earlier.start:
+                    earlier.end, following = handover - _ONE_DAY, handover
             if later.start <= earlier.end:
                 later.start, later.basis = following, "figi"
             _join(earlier, later)
@@ -418,11 +434,8 @@ def build(
                         ):
                             held = _Interval(later.symbol, FLOOR, earlier.end, "earlier_holder")
                             extra.setdefault(later.symbol, []).append(held)
-                    elif traded is not None:
-                        # The list dates a delisting on the first day under the
-                        # new ticker (TMK on 2019-08-09, GL's first day).
-                        days = (cut + _ONE_DAY * n for n in range(1, _SAME_EVENT.days + 1))
-                        handover = next((d for d in days if traded(later.symbol, d, d)), None)
+                    else:
+                        handover = first_day(later.symbol, earlier.end)
                         if handover is not None:
                             earlier.end = handover - _ONE_DAY
                     later.start, later.basis = earlier.end + _ONE_DAY, "figi"

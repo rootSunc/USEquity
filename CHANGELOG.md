@@ -92,6 +92,9 @@ before refreshing an existing lake.
   keeps it when its ticker changes. The weekly refresh after the change could
   lose it, which gave CSTE, AFJK and ASPC new identifiers and separated RACC
   from OAKH and CCHH from FDVS. The next refresh restores them.
+- **First day under a new ticker.** Eight securities, including OAKH, AATD, TLRA
+  and GLIBK, now own the bar of the day they changed ticker. It had no owner
+  when the reference list dated the old ticker's end on that same day.
 - **Securities without a name.** About 35 securities that had left their ticker
   (such as AKTS, SPWR, OPI, NINE and VRM, renamed in bankruptcy, and the first
   VXX and JJC notes) have the name, type, CIK and FIGI the dated directory gave

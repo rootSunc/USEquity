@@ -461,6 +461,22 @@ def test_the_new_ticker_starts_on_its_first_day_when_the_old_one_is_delisted_on_
     assert rows["GL"]["start_date"] == first and rows["TMK"]["end_date"] == date(2019, 8, 8)
 
 
+def test_the_first_day_counts_when_the_composite_figi_joins_the_tickers_too():
+    figis = {"figi": "BBG0217D65Q3", "share_class_figi": "BBG0217D66S9"}
+    old = Ticker(
+        "RACC", "Research Alliance", "CS", active=False, delisted=date(2026, 12, 24), **figis
+    )
+    new = Ticker("OAKH", "Oak Hill Bio", "CS", **figis)
+    first = date(2026, 12, 24)
+    _, history = build([old, new], [], traded=lambda symbol, a, b: symbol == "OAKH" and b >= first)
+    rows = {row["symbol"]: row for row in history}
+    assert rows["OAKH"]["start_date"] == first and rows["RACC"]["end_date"] == date(2026, 12, 23)
+    # Without a bar that day the new ticker still starts the day after.
+    _, history = build([old, new], [], traded=lambda symbol, a, b: b >= date(2026, 12, 28))
+    rows = {row["symbol"]: row for row in history}
+    assert rows["OAKH"]["start_date"] == date(2026, 12, 25)
+
+
 def test_a_retired_holder_keeps_its_ticker_until_its_delisting():
     gone = Ticker("ANSS", "Ansys Inc", "CS", active=False, delisted=date(2025, 7, 18))
     now = Ticker("ANSS", "Leverage Shares 1X Short Anthropic Daily ETF", "ETF")
