@@ -12,7 +12,7 @@ from usequity.health import Report
 from usequity.steps import derivations
 
 #: The actions a delisting return reads.
-_TERMINAL = ("cash_merger", "stock_merger", "worthless")
+_TERMINAL = ("cash_merger", "stock_merger", "worthless", "spin_off")
 
 
 def compute(lake: Lake) -> pl.DataFrame:

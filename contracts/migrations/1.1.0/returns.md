@@ -18,5 +18,10 @@ a merger without terms or a price for its shares takes the last close. These
 estimates carry `delisting_return_estimated`. Leave them out if a study needs
 only confirmed proceeds.
 
+About 100 securities whose ticker someone else took over later gain returns
+and a delisting value; their bars had no `security_id` before. Shares exchanged
+for others under the same ticker are priced on the new shares' first bar, and a
+separation the source also calls a merger takes the last close.
+
 Every delisted security with a known last bar now has a `delisting_return`
 or `delisting_return_missing`. Run `useq upgrade --apply`, then `useq sync`.

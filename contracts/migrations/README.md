@@ -8,8 +8,8 @@ No column or key changes.
 1. Stop scheduled runs and note the current snapshot from `useq status`.
 2. Run `useq upgrade` to list the repairs, then `useq upgrade --apply`. It
    puts the last sale back where an official close lies far outside the day's
-   trades, and splits tickers another company took over. It downloads nothing
-   and backs up the catalog first.
+   trades, and gives every traded day to the security that held the ticker
+   then. It downloads nothing and backs up the catalog first.
 3. Run `useq sync`. It rebuilds [events](1.1.0/security_events.md),
    [factors](1.1.0/adj_factors.md), [returns](1.1.0/returns.md),
    [share counts](1.1.0/shares_outstanding.md) and

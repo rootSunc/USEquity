@@ -379,6 +379,13 @@ def _terms(
     by_symbol = defaultdict(list)
     for row in actions.filter(pl.col("action_type").is_in(TERMINAL)).iter_rows(named=True):
         by_symbol[row["symbol"]].append(row)
+    # The source reports some separations twice, as a merger into one part and as
+    # its spin-off (LAC into LAAC): the terms leave the other part out.
+    separated = set(
+        actions.filter(pl.col("action_type") == "spin_off")
+        .select("symbol", "ex_date", "new_symbol")
+        .iter_rows()
+    )
 
     # A filing names a single outgoing class. Neither its delayed cancellation
     # nor a change of ticker is transferable to the next holder of the symbol.
@@ -473,13 +480,20 @@ def _terms(
             basis = "cash_merger" if _unquoted(event) else event["action_type"]
             if _unquoted(event) or (receipt and receipt.estimated):
                 partial.append(sid)
+            quoted = (receipt.quote_from if receipt else None) or event["ex_date"]
+            recipient = receipt.recipient if receipt else event["new_symbol"]
+            if not receipt and (event["symbol"], event["ex_date"], recipient) in separated:
+                recipient = None
+            elif recipient in (ticker, final):
+                # The successor took the ticker over: its first bar follows this last one.
+                quoted = max(quoted, day + timedelta(days=1))
             selected.append(
                 (
                     sid,
                     basis,
                     event["ex_date"],
-                    (receipt.quote_from if receipt else None) or event["ex_date"],
-                    receipt.recipient if receipt else event["new_symbol"],
+                    quoted,
+                    recipient,
                     receipt.recipient_id if receipt else None,
                     event["new_shares"],
                     (event["cash"] or 0) + (receipt.distribution if receipt else 0)

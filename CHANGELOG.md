@@ -108,6 +108,9 @@ before refreshing an existing lake.
 - **Wrong issuers.** About 50 ended securities (such as RTN, AET, BCR, VRX and
   DISCA) carried the CIK of a registrant that had stopped reporting. They now
   have the one that reported while they traded; `vendor_cik` keeps the other.
+- **Exchanges into the same ticker.** `delisting_return` prices them on the new
+  shares' first bar (NORW), and takes the last close where the source reports a
+  separation as a merger too (LAC).
 - **Weekly identity refresh.** It no longer stops with `Overlapping owners`
   after a ticker handover.
 - **Spin-offs and exchanges.** `corporate_actions` gains 13 distributions, four

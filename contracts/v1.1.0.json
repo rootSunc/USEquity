@@ -1283,7 +1283,7 @@
       ],
       "partition": "month",
       "prices": [],
-      "rule_version": 12,
+      "rule_version": 13,
       "rules": [
         {
           "name": "returns_have_a_previous_close",

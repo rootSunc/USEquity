@@ -293,7 +293,7 @@ def test_a_rebuild_runs_once_and_preserves_unaffected_returns(lake, monkeypatch,
     from usequity.steps import derivations
 
     rule = derivations.DERIVATIONS["returns"]
-    assert rule.version == 12
+    assert rule.version == 13
     with monkeypatch.context() as old:
         old.setitem(derivations.DERIVATIONS, "returns", replace(rule, version=prior))
         test_the_step_writes_returns_once_per_change_of_its_inputs(lake)
@@ -422,6 +422,42 @@ def test_acquirer_price_skips_a_frozen_quote_from_a_previous_owner(volume, expec
     assert row["delisting_return"] == pytest.approx(expected)
     # With no trade of the acquirer's own the last close stands in.
     assert row["delisting_basis"] == ("stock_merger" if volume else "last_close")
+
+
+def test_an_exchange_into_the_same_ticker_is_priced_on_its_next_holders_first_bar():
+    # NORW's holders got 0.47663 of the new NORW, which first traded the session after.
+    bars = _bars([("T", D[0], 15.7), ("T", D[1], 15.4), ("T", D[2], 32.66)])
+    history = pl.concat(
+        [
+            HISTORY.filter(pl.col("symbol") == "T").with_columns(end_date=pl.lit(D[1])),
+            HISTORY.filter(pl.col("symbol") == "T").with_columns(
+                security_id=pl.lit("SN"),
+                start_date=pl.lit(D[2]),
+                end_date=pl.lit(None, HISTORY.schema["end_date"]),
+            ),
+        ]
+    )
+    events = _gone([("ST", "T", D[1], "merger")])
+    actions = _actions([(D[1], "T", "stock_merger", None, "T", 0.47663)])
+    row = derive(bars, _factors([]), history, events, actions, TYPES).filter(
+        pl.col("trade_date") == D[1]
+    )
+    assert row["delisting_basis"].item() == "stock_merger"
+    assert row["delisting_return"].item() == pytest.approx(0.47663 * 32.66 / 15.4 - 1)
+
+
+def test_a_separation_reported_as_a_merger_too_takes_the_last_close():
+    # LAC split into LAAC and a new LAC; the source names LAAC alone, twice.
+    bars = _bars([("T", D[0], 16.0), ("T", D[1], 16.19), ("ACQ", D[2], 6.01)])
+    events = _gone([("ST", "T", D[1], "merger")])
+    merger = (D[2], "T", "stock_merger", None, "ACQ", 1.0)
+    actions = _actions([merger, (D[2], "T", "spin_off", None, "ACQ", 1.0)])
+    row = (
+        derive(bars, _factors([]), HISTORY, events, actions, TYPES)
+        .filter(pl.col("symbol") == "T", pl.col("trade_date") == D[1])
+        .select("delisting_basis", "delisting_return", "flags")
+    )
+    assert row.rows() == [("last_close", 0.0, ["delisting_return_estimated"])]
 
 
 def test_incremental_write_keeps_flag_only_corrections_and_falls_back_on_deletion(lake):
