@@ -28,6 +28,7 @@ from usequity.query.universe import (
     CAP_AGE,
     CAP_COUNT,
     LIQUID,
+    LIQUID_COMMON,
     LIQUID_COUNT,
     LISTED_COMMON,
     LISTED_ETF,
@@ -53,7 +54,7 @@ __all__ = [
 FORMAT = "usequity-contract"
 FORMAT_VERSION = 1
 RECEIPT_VERSION = 2
-READ_VERSION = 5
+READ_VERSION = 6
 
 
 def _filename(version: str | None) -> str:
@@ -108,7 +109,7 @@ def macro_version() -> str:
 def build() -> dict[str, Any]:
     """The contract document of the registry as it stands."""
     datasets = {name: _dataset(REGISTRY[name]) for name in sorted(REGISTRY.names())}
-    adjustments = ["hfq", "qfq", "total_return"]
+    adjustments = ["hfq", "qfq", "total_return", "split_only"]
     return {
         "format": FORMAT,
         "format_version": FORMAT_VERSION,
@@ -127,7 +128,7 @@ def build() -> dict[str, Any]:
             },
             "as_of": "available",
             "macro_indicators": {"as_of": "unsupported", "end": "observation_date"},
-            "universe": [LISTED_COMMON, LISTED_ETF, LIQUID, MARKET_CAP],
+            "universe": [LISTED_COMMON, LISTED_ETF, LIQUID, LIQUID_COMMON, MARKET_CAP],
             "market_cap": {
                 "count": CAP_COUNT,
                 "max_filing_age_days": CAP_AGE,

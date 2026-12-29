@@ -14,6 +14,11 @@ cd "$(dirname "$0")/.."
 uv sync --locked --offline
 uv run --no-sync ruff check src tests plugins docs/site.py scripts
 uv run --no-sync ruff format --check src tests plugins docs/site.py scripts
+if [ -e .git ]; then
+    uv run --no-sync python scripts/check_changelog.py --base HEAD
+else
+    uv run --no-sync python scripts/check_changelog.py
+fi
 
 if ! uv run --no-sync python - <<'PY'
 import duckdb
@@ -47,13 +52,20 @@ uv run --no-sync useq --root "$smoke/lake" sync
 uv run --no-sync useq --root "$smoke/lake" doctor
 uv run --no-sync usequity --root "$smoke/lake" load trading_calendar \
     --start 2024-01-02 --end 2024-01-02 --out "$smoke/calendar.parquet"
-uv run --no-sync python - "$smoke/calendar.parquet" <<'PY'
+uv run --no-sync python - "$smoke" <<'PY'
+import json
 import sys
 from datetime import date
+from pathlib import Path
 
 import polars as pl
 
-assert pl.read_parquet(sys.argv[1])["trade_date"].to_list() == [date(2024, 1, 2)]
+root = Path(sys.argv[1])
+assert pl.read_parquet(root / "calendar.parquet")["trade_date"].to_list() == [date(2024, 1, 2)]
+release = json.loads((root / "lake/meta/latest_release.json").read_text(encoding="utf-8"))
+assert release["revisions"]["trading_calendar"]
+# A calendar-only lake must never claim market data is ready.
+assert release["quality_gate_ok"] is False and release["quality_issues"]
 PY
 # Install only our wheel into a separate import root and share the locked
 # dependencies. A fallback to the checkout must not pass this check.

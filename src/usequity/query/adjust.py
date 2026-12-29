@@ -21,9 +21,13 @@ from datetime import date
 
 import polars as pl
 from equitylake_core.market import Read
+from equitylake_core.sql import AdjustmentSql, adjustment_macros
 
 from usequity.intervals import attach
 from usequity.query.identity import OWNER
+
+# On Core 0.4 this market's hfq already applies just splits and spin-offs.
+SPLIT_ONLY_MODE = "split_only" if "split_only" in AdjustmentSql().modes else "hfq"
 
 #: English aliases mapped onto the canonical core adjustment modes.
 ADJUST_ALIASES: dict[str, str] = {
@@ -33,7 +37,15 @@ ADJUST_ALIASES: dict[str, str] = {
 }
 
 #: All accepted ``adjust`` values (English aliases plus canonical core modes).
-ADJUST_MODES: tuple[str, ...] = ("split", "backward", "total_return", "qfq", "hfq", "forward")
+ADJUST_MODES: tuple[str, ...] = (
+    "split",
+    "split_only",
+    "backward",
+    "total_return",
+    "qfq",
+    "hfq",
+    "forward",
+)
 
 
 def normalize_adjust(mode: str | None) -> str | None:
@@ -85,11 +97,26 @@ def _cumulative(bars: pl.DataFrame, factors: pl.DataFrame) -> pl.DataFrame:
             "symbol",
             "trade_date",
             pl.col("factor").fill_null(1.0),
+            pl.col("factor").fill_null(1.0).alias("split_factor"),
             pl.col("share_factor").fill_null(1.0),
             "entity",
             pl.col("_dividend").fill_null(1.0),
         )
     )
+
+
+def _factor_symbols(bars: pl.DataFrame, history: pl.DataFrame) -> list[str] | None:
+    """All tickers ever used by the requested securities, including before the read."""
+    if "security_id" not in bars.columns or history.is_empty():
+        return None
+    ids = bars["security_id"].unique()
+    if len(ids) > 128 or ids.null_count() or not len(ids):
+        return None
+    owners = ids.to_list()
+    if any(not isinstance(key, str) or key.startswith("ticker:") for key in owners):
+        return None
+    aliases = history.filter(pl.col("security_id").is_in(owners))["symbol"]
+    return sorted(set(aliases.drop_nulls().to_list()) | set(bars["symbol"].drop_nulls().to_list()))
 
 
 class SplitAdjustment:
@@ -101,12 +128,20 @@ class SplitAdjustment:
     def factors(
         self, bars: pl.DataFrame, start: date | None, end: date | None, read: Read
     ) -> pl.DataFrame:
+        history = read("security_attributes", missing_ok=True)
+        tickers = _factor_symbols(bars, history)
+        if tickers:
+            stored = read("adj_factors", symbols=tickers, missing_ok=True)
+            if not stored.is_empty():
+                return _cumulative(bars, attach(stored, history, "ex_date"))
+
+        # Distinguish an entirely absent table from securities without actions.
+        # The latter still receive exact unit multipliers from _cumulative.
         stored = read("adj_factors", missing_ok=True)
         if stored.is_empty():
             return pl.DataFrame(
                 schema={"symbol": pl.String, "trade_date": pl.Date, "factor": pl.Float64}
             )
-        history = read("security_attributes", missing_ok=True)
         return _cumulative(bars, attach(stored, history, "ex_date"))
 
     def reinvested(
@@ -117,18 +152,19 @@ class SplitAdjustment:
     def views(self, dataset: str) -> tuple[str, ...]:
         if dataset != "daily_bars":
             return ()
-        from equitylake_core.sql import AdjustmentSql, adjustment_macros
-
         from usequity.datasets.daily_bars import SPEC
 
         # A when-issued line trades beside its security and names nothing.
-        return adjustment_macros(
-            AdjustmentSql(
-                bars="daily_bars",
-                time=SPEC.time or "trade_date",
-                prices=SPEC.prices,
-                factors="adj_factors",
-                identity="security_attributes",
-                identity_where="s.line IS NULL OR s.line <> 'when_issued'",
-            )
+        spec = AdjustmentSql(
+            bars="daily_bars",
+            time=SPEC.time or "trade_date",
+            prices=SPEC.prices,
+            factors="adj_factors",
+            identity="security_attributes",
+            identity_where="s.line IS NULL OR s.line <> 'when_issued'",
         )
+        macros = adjustment_macros(spec)
+        if SPLIT_ONLY_MODE != "split_only":
+            hfq = macros[spec.modes.index(SPLIT_ONLY_MODE)]
+            macros += (hfq.replace("daily_bars_hfq(", "daily_bars_split_only(", 1),)
+        return macros

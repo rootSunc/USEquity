@@ -1,31 +1,87 @@
 # Changelog
 
-## 1.1.0 (unreleased)
+## [Unreleased]
 
-This release corrects derived U.S. history: returns across splits, spin-offs
-and ticker handovers, share counts tied to the wrong company, and delistings
-without a value. Follow the
-[upgrade steps](https://github.com/rootSunc/USEquity/blob/main/contracts/migrations/README.md)
-for an existing lake.
+USEquity 1.1.0 corrects historical returns, security identities and
+valuations. These corrections can change backtest results and membership
+in the `market_cap` universe. Follow the
+[migration guide](https://github.com/rootSunc/USEquity/blob/main/contracts/migrations/README.md)
+before refreshing an existing lake.
+
+### Added
+
+- **Daily release manifest.** After a successful manual sync or the final
+  scheduled check, `useq sync` writes `meta/latest_release.json` for the
+  latest settled session. The file ties the session date, dataset
+  revisions and quality checks to one snapshot. Before using it, confirm
+  the expected `session_date` and check that `quality_gate_ok` is true.
+  See `quality_issues` for any failures.
+- **Liquid common stocks.** Use `universe="liquid_common"` in Python or
+  `liquid_common_members()` in DuckDB SQL to select up to 1,000 common
+  stocks by dollar volume over the previous 21 trading sessions. ETFs
+  and ADRs are excluded. The existing `liquid` universe is unchanged.
+- **Historical queries.** In `lake.load()` and `lake.scan()`, use
+  `versions=True` with `as_of` to retain all available versions of a fact.
+  Use `lake.load("security_attributes", on="2024-01-02")` to select the
+  records in effect that day. Datasets without intervals reject `on`.
+  `lake.resolve_security_ids()` maps earlier identifiers to their canonical
+  IDs at a chosen snapshot and raises an error if that snapshot is unavailable.
+- **Price adjustments.** `adjust="split_only"` applies split and spin-off
+  factors on the first bar's scale without reinvesting cash dividends.
+  `adjust="split"` still uses the last bar's scale. Set `strict_adjust=True`
+  in Python to raise an error when an adjustment factor is missing.
+- **Unpriced spin-offs.** The `missing_spin_off_price` flag in `returns`
+  identifies rows where `ret` omits the value of shares received.
+
+### Changed
+
+- **Point-in-time reads.** Passing `as_of` without `symbols` now raises
+  an error for datasets that lack availability times. With `symbols`,
+  `as_of` can still identify who held a ticker on that date.
+- **Operations and documentation.** The redesigned Operations dashboard
+  shows the target session, snapshot, latest sync, write queue and data
+  readiness together. It warns when a refresh fails and continues to show
+  the last available status. The documentation catalog links each dataset
+  to its field definitions and research notes.
+- **Large lakes.** The identity refresh reads daily bars once. Adjusted
+  queries for small groups of securities can limit factor reads to their
+  current and historical tickers. Valuations rebuild month by month and
+  publish in a single snapshot.
+- **Runtime.** USEquity and the Yahoo plugin support
+  `equitylake-core>=0.4.1,<0.6`. Core 0.4.1 supports daily release manifests
+  and the new query options. With Core 0.5 on macOS, queued writes across
+  local lakes run one at a time and may wait for memory pressure to ease.
+- **Release notes.** GitHub release titles now summarize the main change.
+  Links to guides and contracts in the notes open the files for that release.
 
 ### Fixed
 
-- **Ticker handovers.** Fourteen tickers another company took over overnight
-  (such as GOLD, FOX, WES, AABA, HTZ and SAFE) now belong to two securities.
-  False returns of up to −84% are gone and the earlier holders have delisting
-  returns.
-- **Late ticker changes.** About 350 renames the source dates late start on
-  the new ticker's first session.
-- **Bars without a security.** 231 tickers had bars no `security_id` covered,
-  because a later change gave the ticker to someone else (such as PARA, CBS,
-  CZR, COHR, BAM and ARNC). About 99,700 bars now belong to the security that
-  traded, named by dated listings and CUSIPs; 181 bars nothing names are left.
-  Eight tickers taken over a day late, such as TCF, start on the right session.
-- **Tickers passed on twice.** A security that took a ticker and later left it
-  no longer gives its earlier history to the ticker's next holder: GMHI now
-  belongs to Luminar, not to the ETF that is LAZR today, and likewise behind
-  SHOT, OIG, IVES, BTC and PTNT. Former tickers the reference list keeps
-  without an end date (such as FMTO, PSJ and TSW) no longer cost a security its
+- **Installation.** The locked environment installs Core from PyPI. Both the
+  wheel and source distribution include the daily release module and the
+  migration notes for `receipts` and `valuation_metrics`. The source
+  distribution also includes the survivorship bias example.
+- **Historical valuations.** `valuation_metrics` uses the session's actual
+  close, including early closes, to decide when a filing becomes available.
+  Same-day filings are ordered by EDGAR acceptance time. Issuer market
+  caps stop counting an unlisted share class when a subsequent valid
+  filing shows it is gone.
+- **Universe membership and identifiers.** `lake.universe_members()` clips
+  membership intervals to the requested dates and resolves aliases.
+  Reads by security accept `security_id` in `columns` without duplicating it.
+- **Ticker handovers.** Fourteen overnight ticker changes, including GOLD,
+  FOX, WES, AABA, HTZ and SAFE, now separate the two securities. This removes
+  spurious losses of up to 84% and lets the earlier holder record a delisting
+  return. A new holder's return history starts with its first traded bar.
+- **Late ticker changes.** About 350 renames now take effect on the first
+  session under the new ticker, correcting dates reported late by the source.
+- **Bars without a security.** Dated listings and CUSIPs now identify the
+  owners of about 99,700 bars across 231 reused tickers, including PARA,
+  CBS, CZR, COHR, BAM and ARNC. Of the bars reviewed, 181 remain unresolved.
+  Eight handovers, including TCF, now start a session earlier.
+- **Repeated ticker changes.** GMHI's history stays with Luminar after
+  another security takes over LAZR. The same fix applies to SHOT, OIG,
+  IVES, BTC and PTNT. If the reference list omits the end date of a former
+  ticker such as FMTO, PSJ or TSW, the security can still use its
   FIGI as identifier. The next weekly identity refresh applies both.
 - **Securities without a name.** About 35 securities that had left their ticker
   (such as AKTS, SPWR, OPI, NINE and VRM, renamed in bankruptcy, and the first
@@ -46,25 +102,37 @@ for an existing lake.
   ticker's frozen earlier close no longer prices the shares received, and a
   consolidation on a spin-off's day is recognized. Terms added in a release
   now reach stored actions at the next sync.
-- **Official closes.** `daily_bars.close` keeps the last sale when the official
-  close lies more than about 20% outside the day's trades (Sabre's $0.50 on
-  2020-03-20).
-- **Share counts.** A cover that names another company's ticker no longer ties
-  its count to that company (`symbol_of_other_issuer`), and `unit_error`
-  catches first reports in the hundreds of billions and the 1 to 1,000 shares
-  a parent holds. Market values above $10 trillion are gone.
-- **Delistings.** Securities the source calls inactive without a date now have a
-  `delisting` event and a `delisting_return` or `delisting_return_missing`.
-- **Merger proceeds.** About 270 mergers and ticker changes read from filings
-  (such as Raytheon, Celgene, Aetna, Anadarko and Time Warner Cable) now value
-  the last bar. Where a contingent value right that never traded came with cash,
-  the value is the cash or the last close, whichever is higher. A merger without
-  terms or a price for its shares takes the last close. The last two are flagged
-  `delisting_return_estimated`.
+- **Official closes.** On days with sufficient trading volume,
+  `daily_bars.close` uses the last sale if the official close falls more
+  than about 20% outside the trading range. `official_closes` retains the
+  reported price, including Sabre's $0.50 on 2020-03-20.
+- **Share counts.** A filing that names another company's ticker no longer
+  assigns its shares to that company (`symbol_of_other_issuer`). The
+  `unit_error` flag catches implausible first reports above 50 billion
+  shares and small counts held by a parent company. Valuations use the
+  last eligible count if one is available.
+- **Delistings.** For inactive securities with a last bar but no reported
+  delisting date, `security_events` dates the delisting one day after that
+  bar. The source field `securities.delist_date` stays empty. The last bar
+  carries either a `delisting_return` or the `delisting_return_missing` flag.
+- **Merger proceeds.** Delisting returns now use filing terms for about
+  270 mergers and ticker changes, including Raytheon, Celgene, Aetna,
+  Anadarko and Time Warner Cable.
+  For cash plus an untraded contingent value right, the estimate uses
+  the higher of the cash payment and the last close. If merger terms or
+  a share price are unavailable, the last close can serve as an estimate.
+  Both cases carry `delisting_return_estimated`.
 
-### Added
+### Upgrading from 1.0.0
 
-- `returns` marks `missing_spin_off_price` where shares received have no price.
+Pause scheduled updates and record the current snapshot with `useq status`.
+Preview repairs with `useq upgrade`, then run `useq upgrade --apply` and
+`useq sync`. Allow space for a second copy of the affected tables. New
+lakes record their creation version and skip repairs for earlier releases.
+
+Dataset columns and keys are unchanged. Reader version 6 adds the new
+universe without changing the receipt format. To reproduce an earlier
+study, keep its snapshot and the package versions listed in its receipt.
 
 ## 1.0.0
 

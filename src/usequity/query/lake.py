@@ -18,9 +18,16 @@ from usequity.datasets import fundamentals
 from usequity.datasets.fundamentals.derive import QUARTER
 from usequity.intervals import IDENTITY, SPAN
 from usequity.market import REGISTRY
-from usequity.query.adjust import SplitAdjustment, normalize_adjust
+from usequity.query.adjust import SPLIT_ONLY_MODE, SplitAdjustment, normalize_adjust
 from usequity.query.identity import ISSUER_INPUTS, ciks_for
-from usequity.query.universe import CAP_AGE, LIQUID, MARKET_CAP, TRAILING, bar_start
+from usequity.query.universe import (
+    CAP_AGE,
+    LIQUID,
+    LIQUID_COMMON,
+    MARKET_CAP,
+    TRAILING,
+    bar_start,
+)
 from usequity.query.universe import INPUTS as UNIVERSE_INPUTS
 from usequity.query.universe import spans as universe_spans
 
@@ -74,9 +81,10 @@ def _universe(
         start=first,
         end=end,
         sort=False,
-        columns=["trade_date", "symbol", "close"] + (["volume"] if name == LIQUID else []),
+        columns=["trade_date", "symbol", "close"]
+        + (["volume"] if name in (LIQUID, LIQUID_COMMON) else []),
     )
-    if name == LIQUID:
+    if name in (LIQUID, LIQUID_COMMON):
         days = [d for d in sessions if first is None or d >= first]
         return universe_spans(name, securities, history, bars=bars, sessions=days, count=count)
     shares = load(
@@ -145,8 +153,11 @@ class USLake(Lake):
         where=None,
         symbols=None,
         as_of: date | datetime | str | None = None,
+        versions: bool = False,
         adjust: str | None = None,
+        strict_adjust: bool = False,
         universe: str | None = None,
+        on: date | str | None = None,
         sort: bool = True,
     ) -> pl.DataFrame:
         """The rows of *dataset*: :meth:`scan` collected."""
@@ -159,8 +170,11 @@ class USLake(Lake):
             where=where,
             symbols=symbols,
             as_of=as_of,
+            versions=versions,
             adjust=adjust,
+            strict_adjust=strict_adjust,
             universe=universe,
+            on=on,
             sort=sort,
         ).collect()
 
@@ -175,8 +189,11 @@ class USLake(Lake):
         where=None,
         symbols=None,
         as_of: date | datetime | str | None = None,
+        versions: bool = False,
         adjust: str | None = None,
+        strict_adjust: bool = False,
         universe: str | None = None,
+        on: date | str | None = None,
         sort: bool = True,
     ) -> Scan:
         """The lazy rows of *dataset*; one keyed by ticker and day also gets ``security_id``.
@@ -191,14 +208,15 @@ class USLake(Lake):
         *adjust* adds adjusted ``daily_bars`` prices beside the stored ones
         (``adj_open`` … ``adj_vwap``, ``adj_volume``, ``adj_is_exact``):
         ``split`` (or ``qfq`` / ``forward``) for splits on the read's last
-        bar's scale; ``backward`` (or ``hfq``) for splits kept on the
-        security's first bar's scale; ``total_return`` for splits, USD cash
+        bar's scale; ``split_only``, ``backward`` or ``hfq`` for splits and spin-offs
+        on the security's first bar's scale; ``total_return`` for splits, USD cash
         dividends and spin-offs, on the first bar's scale.
 
         *universe* keeps rows whose ticker was in that pool on the row's day:
         ``listed_common``, ``listed_etf``, ``liquid`` (the 1,000 securities
         with the largest dollar volume over the previous 21 sessions,
-        under their regular tickers on the selection day), or
+        under their regular tickers on the selection day), ``liquid_common``
+        (the same ranking limited to common stocks), or
         ``market_cap`` (the 1,000 common stocks with the largest previous close
         times the share count filed before the day).
 
@@ -218,6 +236,12 @@ class USLake(Lake):
             raise ValueError(f"{dataset} has no adjustment")
         by_ticker = self.by_security(dataset)
         by_issuer = "cik" in spec.key
+        if on is not None and spec.interval is None:
+            raise ValueError(f"{dataset} declares no interval")
+        if by_ticker and symbols is None and as_of is not None and spec.available is None:
+            raise ValueError(
+                f"{dataset} declares no availability, so it cannot be read as of a moment"
+            )
         if not (by_ticker or by_issuer) and symbols is not None:
             raise ValueError(f"{dataset} is not keyed by ticker and day")
         if universe is not None and not by_ticker:
@@ -249,7 +273,16 @@ class USLake(Lake):
                             return frame if selected is None else frame.select(selected)
 
                     return self._load_by_issuer(
-                        load, dataset, start, end, columns, where, symbols, day, moment
+                        load,
+                        dataset,
+                        start,
+                        end,
+                        columns,
+                        where,
+                        symbols,
+                        day,
+                        moment,
+                        versions=versions,
                     )
 
             return Scan(collect)
@@ -259,8 +292,7 @@ class USLake(Lake):
                     "macro_indicators does not support as_of: FRED CSVs lack release times "
                     "and revision history. Use end to filter observation dates only."
                 )
-            # A dataset keyed by neither is read as of a moment only when it says when its
-            # rows became known (fails_to_deliver); one that does not makes no such claim.
+            # Fail loud via core when as_of is passed to a dataset without availability.
             return Lake.scan(
                 self,
                 dataset,
@@ -269,11 +301,14 @@ class USLake(Lake):
                 columns=columns,
                 snapshot=snapshot,
                 where=where,
-                as_of=as_of if spec.available is not None else None,
+                as_of=as_of,
+                versions=versions,
+                on=on,
                 sort=sort,
             )
         if columns is not None:
-            unknown = [column for column in columns if column not in spec.columns]
+            allowed = set(spec.columns) | {"security_id"}
+            unknown = [column for column in columns if column not in allowed]
             if unknown:
                 raise ValueError(f"{dataset} has no column(s) {', '.join(unknown)}")
         version = self.snapshot() if snapshot is None else snapshot
@@ -281,52 +316,52 @@ class USLake(Lake):
         def load(name, **options):
             return Lake.load(self, name, snapshot=version, **options)
 
-        if adjust is not None and load("adj_factors", columns=["ex_date"]).is_empty():
+        if adjust is not None and load("adj_factors", columns=["ex_date"], sort=False).is_empty():
             raise ValueError("no adjustment factors: run `useq sync --actions`")
-        if universe is None or spec.time is None:
-            return Lake.scan(
-                self,
-                dataset,
-                start=start,
-                end=end,
-                columns=columns,
-                snapshot=version,
-                where=where,
-                as_of=as_of,
-                adjust=adjust,
-                symbols=symbols,
-                identify=True,
-                sort=sort,
-            )
+        # Core 0.4 adds security_id after reading the stored columns. Project
+        # it in the requested position once identification is complete.
+        required = None if columns is None else [c for c in columns if c != "security_id"]
+        if universe is not None and required is not None:
+            required = list(dict.fromkeys([*required, "symbol", spec.time, *spec.order]))
+        scan = Lake.scan(
+            self,
+            dataset,
+            start=start,
+            end=end,
+            columns=required,
+            snapshot=version,
+            where=where,
+            as_of=as_of,
+            versions=versions,
+            adjust=SPLIT_ONLY_MODE if adjust == "split_only" else adjust,
+            strict_adjust=strict_adjust,
+            symbols=symbols,
+            identify=True,
+            on=on,
+            sort=sort,
+        )
+        if universe is None and (columns is None or "security_id" not in columns):
+            return scan
 
         def collect() -> pl.DataFrame:
-            frame = Lake.load(
-                self,
-                dataset,
-                start=start,
-                end=end,
-                columns=None,
-                snapshot=version,
-                where=where,
-                as_of=as_of,
-                adjust=adjust,
-                symbols=symbols,
-                identify=True,
-                sort=sort,
-            )
-            attributes = load("security_attributes")
-            kept = IDENTITY.within(
-                frame, _universe(load, universe, attributes, start, end), SPAN, spec.time
-            )
-            if sort:
-                keys = [column for column in spec.order if column in kept.columns]
-                if keys:
-                    kept = kept.sort(keys, maintain_order=True)
+            kept = scan.collect()
+            if universe is not None:
+                attributes = load("security_attributes")
+                spans = _universe(load, universe, attributes, start, end)
+                kept = IDENTITY.within(kept, spans, SPAN, spec.time)
+                if sort:
+                    keys = [column for column in spec.order if column in kept.columns]
+                    if keys:
+                        kept = kept.sort(keys, maintain_order=True)
             if columns is None:
                 return kept
-            return kept.select(
-                *columns, *(column for column in kept.columns if column not in spec.columns)
-            )
+            wanted = list(columns)
+            extra = [
+                column
+                for column in kept.columns
+                if column not in spec.columns and column not in wanted
+            ]
+            return kept.select(*wanted, *extra)
 
         return Scan(collect)
 
@@ -352,12 +387,36 @@ class USLake(Lake):
 
         attributes = load("security_attributes")
         spans_df = _universe(load, name, attributes, start, end, count=count)
+        start_d = _day(start)
+        end_d = _day(end)
         schema = {
             "symbol": pl.String,
             "security_id": pl.String,
             "start_date": pl.Date,
             "end_date": pl.Date,
         }
+        if spans_df.is_empty():
+            return pl.DataFrame(schema=schema)
+        # Clip intervals to the requested [start, end] window and strip any
+        # trailing warm-up sessions generated before start.
+        if start_d is not None:
+            spans_df = spans_df.filter(
+                pl.col("end_date").is_null() | (pl.col("end_date") >= start_d)
+            ).with_columns(
+                pl.when(pl.col("start_date").is_null() | (pl.col("start_date") < start_d))
+                .then(pl.lit(start_d, dtype=pl.Date))
+                .otherwise(pl.col("start_date"))
+                .alias("start_date")
+            )
+        if end_d is not None:
+            spans_df = spans_df.filter(
+                pl.col("start_date").is_null() | (pl.col("start_date") <= end_d)
+            ).with_columns(
+                pl.when(pl.col("end_date").is_null() | (pl.col("end_date") > end_d))
+                .then(pl.lit(end_d, dtype=pl.Date))
+                .otherwise(pl.col("end_date"))
+                .alias("end_date")
+            )
         if spans_df.is_empty():
             return pl.DataFrame(schema=schema)
         if attributes.is_empty() or "security_id" not in attributes.columns:
@@ -402,7 +461,34 @@ class USLake(Lake):
             .unique()
             .sort(["symbol", "start_date", "end_date"], nulls_last=True)
         )
+        if "security_aliases" in self.registry:
+            aliases = load("security_aliases", columns=["alias", "security_id"], sort=False)
+            if not aliases.is_empty():
+                alias_map = aliases.rename({"security_id": "_canonical_sid"}).unique(
+                    "alias", keep="last"
+                )
+                joined = (
+                    joined.join(alias_map, left_on="security_id", right_on="alias", how="left")
+                    .with_columns(pl.coalesce("_canonical_sid", "security_id").alias("security_id"))
+                    .drop("_canonical_sid")
+                )
         return joined
+
+    def resolve_security_ids(self, ids: list[str], *, snapshot: int | None = None) -> list[str]:
+        """Resolve historical/aliased ``security_id`` values to their canonical IDs."""
+        if not ids or "security_aliases" not in self.registry:
+            return list(ids)
+        from usequity.datasets.securities.ids import resolve
+
+        version = self.snapshot() if snapshot is None else snapshot
+        aliases = Lake.load(
+            self,
+            "security_aliases",
+            columns=["alias", "security_id"],
+            snapshot=version,
+            sort=False,
+        )
+        return resolve(aliases, list(ids))
 
     def load_with_receipt(self, dataset: str, **options):
         """:meth:`load`, and a :class:`usequity.query.receipt.Receipt` naming what it read."""
@@ -410,8 +496,25 @@ class USLake(Lake):
 
         return load_with_receipt(self, dataset, **options)
 
-    def _load_by_issuer(self, load, dataset, start, end, columns, where, symbols, day, moment):
+    def _load_by_issuer(
+        self,
+        load,
+        dataset,
+        start,
+        end,
+        columns,
+        where,
+        symbols,
+        day,
+        moment,
+        *,
+        versions: bool = False,
+    ):
         spec = self.registry[dataset]
+        if symbols is None and moment is not None and spec.available is None:
+            raise ValueError(
+                f"{dataset} declares no availability, so it cannot be read as of a moment"
+            )
         named = pl.lit(True)
         if symbols is not None:
             ciks = ciks_for(
@@ -437,7 +540,10 @@ class USLake(Lake):
             if accepted.is_empty():
                 return pl.DataFrame(schema=fundamentals.COLUMNS).select(wanted)
             frame = _fundamentals_at(load, facts, accepted, named, start, end, where)
-            frame = latest(frame.sort("accession").lazy(), spec, "accepted_at")
+            if not versions:
+                frame = latest(frame.sort("accession").lazy(), spec, "accepted_at")
+            else:
+                frame = frame.lazy()
             return frame.sort(list(spec.order)).select(wanted).collect()
 
         predicate = named if where is None else named & where
@@ -445,7 +551,15 @@ class USLake(Lake):
             predicate &= pl.col("period_end") <= pl.col("filed")
         # Issuers make no point-in-time claim: there *as_of* only says whom a symbol names.
         as_of = moment if spec.available is not None else None
-        return load(dataset, start=start, end=end, where=predicate, as_of=as_of).select(wanted)
+        return load(
+            dataset,
+            start=start,
+            end=end,
+            where=predicate,
+            as_of=as_of,
+            versions=versions,
+            columns=wanted,
+        )
 
 
 def _fundamentals_at(load, source, accepted, named, start, end, where) -> pl.DataFrame:

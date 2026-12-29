@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import importlib
 import importlib.util
+from importlib.metadata import version
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,6 +19,14 @@ PACKAGE_ROOTS = (
     ROOT / "plugins" / "yahoo" / "src",
     ROOT / "plugins" / "openbb" / "src",
 )
+
+# These public APIs were introduced in 0.5. Only the exact optional imports
+# have fallbacks on 0.4. Candidate wheel checks verify their actual exports.
+OPTIONAL_IN_04 = {
+    ("equitylake_core.app.batch", "batch_slot"),
+    ("equitylake_core.release", "build_release"),
+    ("equitylake_core.release", "publish_release"),
+}
 
 
 def _is_module(name: str) -> bool:
@@ -55,11 +64,14 @@ def _core_names_used(path: Path) -> set[tuple[str, str]]:
 
 def test_the_market_uses_only_the_core_public_api():
     offenders = []
+    core04 = version("equitylake-core").startswith("0.4.")
     for root in PACKAGE_ROOTS:
         if not root.is_dir():
             continue
         for path in sorted(root.rglob("*.py")):
             for module, name in sorted(_core_names_used(path)):
+                if core04 and (module, name) in OPTIONAL_IN_04 and not _is_module(module):
+                    continue
                 if name not in getattr(importlib.import_module(module), "__all__", ()):
                     offenders.append(f"{path.relative_to(ROOT)}: {module}.{name}")
     assert not offenders, (

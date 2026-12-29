@@ -40,6 +40,7 @@ from usequity.query.universe import (
     CAP_AGE,
     CAP_COUNT,
     LIQUID,
+    LIQUID_COMMON,
     LIQUID_COUNT,
     LISTED_COMMON,
     LISTED_ETF,
@@ -151,6 +152,8 @@ _UNIVERSES = UniverseSql(
         TypeUniverse(LISTED_COMMON, tuple(sorted(TYPES[LISTED_COMMON]))),
         TypeUniverse(LISTED_ETF, tuple(sorted(TYPES[LISTED_ETF]))),
         LiquidUniverse(LIQUID, TRAILING, LIQUID_COUNT),
+        # _membership supplies the common-stock filter in the market's own SQL.
+        LiquidUniverse(LIQUID_COMMON, TRAILING, LIQUID_COUNT),
         CapUniverse(MARKET_CAP, CAP_COUNT, CAP_AGE, tuple(sorted(TYPES[LISTED_COMMON]))),
     ),
     identity="_universe_identity",
@@ -164,6 +167,13 @@ def _membership() -> Iterator[str]:
     for statement in members_macros(_UNIVERSES):
         if f"MACRO {LIQUID}_members(" in statement:
             yield _liquid_macro(TRAILING, LIQUID_COUNT)
+        elif f"MACRO {LIQUID_COMMON}_members(" in statement:
+            yield _liquid_macro(
+                TRAILING,
+                LIQUID_COUNT,
+                name=LIQUID_COMMON,
+                types=tuple(sorted(TYPES[LISTED_COMMON])),
+            )
         elif f"MACRO {MARKET_CAP}_members(" in statement:
             yield _cap_macro(CAP_COUNT)
         else:
@@ -244,9 +254,35 @@ def _cap_macro(count: int) -> str:
     )"""
 
 
-def _liquid_macro(trailing: int, count: int) -> str:
+def _liquid_macro(
+    trailing: int,
+    count: int,
+    *,
+    name: str = LIQUID,
+    types: tuple[str, ...] = (),
+) -> str:
     """Bound the scan to requested sessions and a single trailing window."""
-    return f"""CREATE OR REPLACE TEMP MACRO liquid_members(
+    if types:
+        listed = ", ".join("'" + item.replace("'", "''") + "'" for item in types)
+        lines_sql = (
+            "SELECT h.symbol, 'id:' || h.security_id AS owner_id, "
+            "h.start_date AS opened, h.end_date AS closed "
+            "FROM _universe_identity h "
+            "JOIN securities s ON s.security_id = h.security_id "
+            f"WHERE h.security_id IS NOT NULL AND s.asset_type IN ({listed}) "
+            f"AND ({_UNIVERSES.identity_where})"
+        )
+    else:
+        lines_sql = (
+            "SELECT h.symbol, 'id:' || h.security_id AS owner_id, "
+            "h.start_date AS opened, h.end_date AS closed "
+            "FROM _universe_identity h "
+            f"WHERE h.security_id IS NOT NULL AND ({_UNIVERSES.identity_where}) "
+            "UNION ALL "
+            "SELECT DISTINCT b.symbol, 'ticker:' || b.symbol, NULL, NULL "
+            "FROM dollars b ANTI JOIN _universe_identity h USING (symbol)"
+        )
+    return f"""CREATE OR REPLACE TEMP MACRO {name}_members(
         start_date := NULL, end_date := NULL
     ) AS TABLE (
         WITH bounds AS (
@@ -267,13 +303,7 @@ def _liquid_macro(trailing: int, count: int) -> str:
               AND b.trade_date >= (SELECT min(trade_date) FROM days)
               AND b.trade_date < (SELECT max(trade_date) FROM days)
         ), lines AS (
-            SELECT h.symbol, 'id:' || h.security_id AS owner_id,
-                   h.start_date AS opened, h.end_date AS closed
-            FROM _universe_identity h
-            WHERE h.security_id IS NOT NULL AND ({_UNIVERSES.identity_where})
-            UNION ALL
-            SELECT DISTINCT b.symbol, 'ticker:' || b.symbol, NULL, NULL
-            FROM dollars b ANTI JOIN _universe_identity h USING (symbol)
+            {lines_sql}
         ), active_days AS (
             SELECT * FROM days
             WHERE idx BETWEEN (SELECT min(idx) FROM dollars)

@@ -12,8 +12,10 @@ No column or key changes.
    and backs up the catalog first.
 3. Run `useq sync`. It rebuilds [events](1.1.0/security_events.md),
    [factors](1.1.0/adj_factors.md), [returns](1.1.0/returns.md),
-   [share counts](1.1.0/shares_outstanding.md) and valuations from stored
-   rows. Allow space for a second copy of these tables.
+   [share counts](1.1.0/shares_outstanding.md) and
+   [valuations](1.1.0/valuation_metrics.md) from stored rows. Allow space
+   for a second copy of these tables.
+4. Review the [reader changes](1.1.0/receipts.md) before replaying a study.
 
 ## From a development build to 1.0.0
 

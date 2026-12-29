@@ -146,5 +146,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$RELEASE_TAG" --verify-tag --title "USEquity $RELEASE_TAG" \
+          gh release create "$RELEASE_TAG" --verify-tag --title "$(cat dist/TITLE.txt)" \
             --notes-file dist/NOTES.md dist/*.whl dist/*.tar.gz dist/SHA256SUMS.txt

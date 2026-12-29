@@ -37,6 +37,7 @@ import sys
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from datetime import datetime
+from importlib.util import find_spec
 from pathlib import Path
 
 from equitylake_core.app.executor import (
@@ -58,6 +59,12 @@ from equitylake_core.lock import LockLevel, LockUnavailable, file_lock, lake_loc
 
 from usequity import health, versions
 from usequity.schedule.sync_window import lock_dir
+
+if find_spec("equitylake_core.app.batch") is None:
+    # Core 0.4 serializes writers per lake. Core 0.5 also coordinates local lakes.
+    batch_slot = contextlib.nullcontext
+else:
+    from equitylake_core.app.batch import batch_slot
 
 __all__ = [
     "DIRECT_ENV",
@@ -259,7 +266,8 @@ def turn(root: Path, argv: Sequence[str], *, priority: int) -> Iterator[None]:
         previous = os.environ.get(JOB_ENV)
         os.environ[JOB_ENV] = job.job_id
         try:
-            yield
+            with batch_slot():
+                yield
         finally:
             if previous is None:
                 os.environ.pop(JOB_ENV, None)
@@ -307,7 +315,7 @@ def _worker(root: Path, job_id: str) -> int:
         return 1
     scheduled = job.requested_by == "schedule" and job.payload.get("argv") == ["sync"]
     day = datetime.fromisoformat(job.created_at).astimezone(EASTERN).date() if scheduled else None
-    with job_session(table, lock_dir(root), job_id), daily_network.worker(day):
+    with job_session(table, lock_dir(root), job_id), batch_slot(), daily_network.worker(day):
         code = cli.main(["--root", str(root), *job.payload.get("argv", [])])
         table.report(job_id, {"exit_code": code})
     return code

@@ -6,7 +6,7 @@ EQUITY_TYPES: tuple[str, ...] = ("CS", "ADRC")
 
 SPEC = DatasetSpec(
     name="valuation_metrics",
-    schema_version=2,
+    schema_version=3,
     description=(
         "Daily point-in-time valuation metrics for regular-line common stocks and ADRs "
         "(`asset_type` in CS, ADRC), derived offline from `daily_bars`, `adj_factors`, "

@@ -43,6 +43,10 @@ used by several interfaces in `services/`.
 
 ## Run the checks
 
+Write an English bullet under `## [Unreleased]` in `CHANGELOG.md` for each
+user-visible change. To check local edits against the current commit, run
+`uv run --no-sync python scripts/check_changelog.py --base HEAD`.
+
 From the repository root, install the locked workspace and run a focused test.
 
 ```sh

@@ -25,12 +25,24 @@ def test_release_metadata_rejects_mismatched_tag():
         RELEASE["check_metadata"](ROOT, expect_tag="v9.9.9")
 
 
-def test_release_notes_are_the_versions_own_section(tmp_path):
-    (tmp_path / "CHANGELOG.md").write_text("## 1.1.0\n\n- new\n\n## 1.0.0\n\n- old\n")
-    assert RELEASE["release_notes"](tmp_path, "1.1.0") == "- new\n"
-    assert RELEASE["release_notes"](tmp_path, "1.0.0") == "- old\n"
-    with pytest.raises(ValueError, match="no section for 1.2.0"):
-        RELEASE["release_notes"](tmp_path, "1.2.0")
+@pytest.mark.parametrize(
+    "source, wheel",
+    [
+        ('path = "build/core/engine.whl"', 'path = "engine.whl"'),
+        (
+            'registry = "https://pypi.org/simple"',
+            'url = "https://files.pythonhosted.org/engine.whl"',
+        ),
+    ],
+)
+def test_core_lock_rejects_local_or_unhashed_wheels(tmp_path, source, wheel):
+    lock = tmp_path / "uv.lock"
+    lock.write_text(
+        '[[package]]\nname = "equitylake-core"\n'
+        f"source = {{ {source} }}\nwheels = [{{ {wheel} }}]\n"
+    )
+    with pytest.raises(ValueError, match="equitylake-core"):
+        RELEASE["check_core_lock"](lock)
 
 
 def _make_valid_dist(
@@ -59,6 +71,15 @@ def _make_valid_dist(
 def test_release_plan_names_data_and_assets_individually():
     versions = RELEASE["check_metadata"](ROOT)
     plan = RELEASE["archive_plan"](versions)
+    version = versions["usequity"]
+    for path in (
+        "query/release.py",
+        "query/_manifest.py",
+        "_contracts/migrations/1.1.0/receipts.md",
+        "_contracts/migrations/1.1.0/valuation_metrics.md",
+    ):
+        member = plan[f"usequity-{version}-py3-none-any.whl"][f"usequity/{path}"]
+        assert member in plan[f"usequity-{version}.tar.gz"].values()
     names = {
         path.relative_to(ROOT).as_posix()
         for entries in plan.values()
@@ -66,7 +87,9 @@ def test_release_plan_names_data_and_assets_individually():
         if path
     }
     assert {
+        "scripts/check_changelog.py",
         "docs/assets/console-returns.png",
+        "examples/survivorship_bias.py",
         "tests/fixtures/alpaca/actions_page.json",
         "tests/fixtures/broker/corporate-actions.html",
         "tests/fixtures/finra/otc-archive.psv",

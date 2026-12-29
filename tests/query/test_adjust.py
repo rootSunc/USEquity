@@ -109,6 +109,13 @@ def test_english_adjust_aliases_match_canonical_modes(lake):
     assert lake.load("daily_bars", adjust="split").equals(qfq)
     assert lake.load("daily_bars", adjust="forward").equals(qfq)
     assert lake.load("daily_bars", adjust="backward").equals(hfq)
+    assert lake.load("daily_bars", adjust="split_only").equals(hfq)
+    projected, receipt = lake.load_with_receipt(
+        "daily_bars", columns=["security_id", "close"], adjust="split_only"
+    )
+    assert receipt.options["adjust"] == "split_only"
+    assert projected.columns[:2] == ["security_id", "close"]
+    assert projected["adj_close"].equals(hfq["adj_close"])
 
     frame_alias, receipt_alias = lake.load_with_receipt("daily_bars", adjust="split", end=D2)
     frame_canon, receipt_canon = lake.load_with_receipt("daily_bars", adjust="qfq", end=D2)
@@ -131,7 +138,7 @@ def test_the_sql_macros_return_what_load_does(lake):
     order = ["symbol", "trade_date"]
     windows = [(None, None, None), (None, D2, None), (D2, D3, None), (None, None, ["NEW"])]
     with views(lake) as found:
-        for mode in ("hfq", "qfq", "total_return"):
+        for mode in ("hfq", "qfq", "total_return", "split_only"):
             for start, end, symbols in windows:
                 loaded = lake.load("daily_bars", adjust=mode, start=start, end=end, symbols=symbols)
                 given = f", symbols := {symbols!r}" if symbols else ""

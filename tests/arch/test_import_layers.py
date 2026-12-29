@@ -47,6 +47,7 @@ RANKS: dict[str, int] = {
     "usequity.services": 47,
     # Entry points.
     "usequity.query.lake": 50,
+    "usequity.query.release": 50,
     "usequity.query.ondemand": 50,
     "usequity": 50,
     "usequity.cli": 50,

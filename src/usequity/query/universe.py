@@ -40,8 +40,9 @@ from usequity.datasets.shares_outstanding.usable import usable
 LISTED_COMMON = "listed_common"
 LISTED_ETF = "listed_etf"
 LIQUID = "liquid"
+LIQUID_COMMON = "liquid_common"
 MARKET_CAP = "market_cap"
-NAMES = frozenset({LISTED_COMMON, LISTED_ETF, LIQUID, MARKET_CAP})
+NAMES = frozenset({LISTED_COMMON, LISTED_ETF, LIQUID, LIQUID_COMMON, MARKET_CAP})
 TYPES = {LISTED_COMMON: frozenset({"CS"}), LISTED_ETF: frozenset({"ETF"})}
 
 # The market reader, contracts and receipts share these lookup tables.
@@ -49,6 +50,7 @@ INPUTS = {
     LISTED_COMMON: ("security_attributes", "securities"),
     LISTED_ETF: ("security_attributes", "securities"),
     LIQUID: ("security_attributes", "trading_calendar", "daily_bars"),
+    LIQUID_COMMON: ("security_attributes", "securities", "trading_calendar", "daily_bars"),
     MARKET_CAP: (
         "security_attributes",
         "securities",
@@ -111,6 +113,16 @@ def spans(
         raise ValueError(f"{name} is computed from daily bars and the session list")
     if name == LIQUID:
         return _liquid(bars, history, sessions, trailing, LIQUID_COUNT if count is None else count)
+    if name == LIQUID_COMMON:
+        return _liquid(
+            bars,
+            history,
+            sessions,
+            trailing,
+            LIQUID_COUNT if count is None else count,
+            securities=securities,
+            types=TYPES[LISTED_COMMON],
+        )
     if shares is None:
         raise ValueError("market_cap is computed from shares_outstanding")
     return _market_cap(
@@ -133,7 +145,7 @@ def members(
     count: int | None = None,
 ) -> pl.DataFrame:
     """The core ``Universe.members`` frame: ``entity``, ``first``, ``last``."""
-    if name == LIQUID and sessions is not None:
+    if name in (LIQUID, LIQUID_COMMON) and sessions is not None:
         ordered = sorted(set(sessions))
         warm = bar_start(ordered, start, trailing)
         sessions = [d for d in ordered if warm <= d <= end]
@@ -154,7 +166,7 @@ def members(
         (pl.col("start_date").is_null() | (pl.col("start_date") <= end))
         & (pl.col("end_date").is_null() | (pl.col("end_date") >= start))
     )
-    if name == LIQUID:
+    if name in (LIQUID, LIQUID_COMMON):
         # Keep the warm-up out of the public interval, even over a weekend.
         first = next((day for day in sessions if day >= start), None)
         if first is None:
@@ -189,7 +201,14 @@ def _by_type(
 
 
 def _liquid(
-    bars: pl.DataFrame, history: pl.DataFrame, sessions: list[date], trailing: int, count: int
+    bars: pl.DataFrame,
+    history: pl.DataFrame,
+    sessions: list[date],
+    trailing: int,
+    count: int,
+    *,
+    securities: pl.DataFrame | None = None,
+    types: frozenset[str] | None = None,
 ) -> pl.DataFrame:
     """Rank regular lines by security, including days that have no bar of their own."""
     empty = pl.DataFrame(schema=_SPANS)
@@ -204,7 +223,20 @@ def _liquid(
     )
     if dollars.is_empty():
         return empty
-    held = _liquid_lines(dollars, history)
+    if types is not None:
+        if securities is None or securities.is_empty() or history.is_empty():
+            return empty
+        ids = securities.filter(pl.col("asset_type").is_in(list(types)))["security_id"].to_list()
+        held = (
+            _regular(history)
+            .filter(pl.col("security_id").is_in(ids))
+            .select("symbol", "start_date", "end_date", owner=pl.lit("id:") + pl.col("security_id"))
+            .with_columns(pl.col("owner").rank("dense"))
+        )
+        if held.is_empty():
+            return empty
+    else:
+        held = _liquid_lines(dollars, history)
     # A long read keeps only one year of candidate sessions and its warm-up in memory.
     dates = dollars["trade_date"]
     first = calendar.search_sorted(dates[0]) + 1

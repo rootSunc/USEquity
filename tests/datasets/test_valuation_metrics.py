@@ -231,8 +231,9 @@ def lake(tmp_path):
         pytest.skip(str(exc))
 
 
-def test_rederive_valuation_metrics_resolves_renames_on_read(lake):
-    d1, d2 = date(2025, 5, 2), date(2025, 5, 5)
+@pytest.mark.parametrize("d2", [date(2025, 5, 5), date(2025, 6, 2)])
+def test_rederive_valuation_metrics_resolves_renames_on_read(lake, d2):
+    d1 = date(2025, 5, 2)
     acc_time = datetime(2025, 5, 2, 13, 0, 0, tzinfo=UTC)  # 09:00 EDT (before 16:00 close)
     with lake.write("seed") as write:
         write.put(
@@ -364,6 +365,18 @@ def test_rederive_valuation_metrics_resolves_renames_on_read(lake):
     report2 = Report()
     rederive(lake, report2)
     assert report2.commits == []
+
+    # Removing a session or an entire month must remove the corresponding
+    # valuation without losing an earlier unchanged month.
+    from equitylake_core.lake import Lake
+
+    bars = Lake.load(lake, "daily_bars").filter(pl.col("trade_date") == d1)
+    with lake.write("remove-last-session") as write:
+        write.replace("daily_bars", bars)
+        write.commit()
+    rederive(lake, report2)
+    assert len(report2.commits) == 1
+    assert Lake.load(lake, "valuation_metrics")["trade_date"].to_list() == [d1]
 
 
 def test_rederive_preserves_original_pit_vintage_when_comparative_filing_exists(lake):

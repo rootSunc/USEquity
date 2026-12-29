@@ -40,10 +40,49 @@ SCHEMA: dict[str, pl.DataType] = {
 }
 
 
-def _regular_history(history: pl.DataFrame) -> pl.DataFrame:
-    if "line" not in history.columns:
-        return history
-    return history.filter(pl.col("line").is_null() | (pl.col("line") != "when_issued"))
+def _with_effective_known_date(
+    frame: pl.DataFrame,
+    filed_col: str = "filed",
+    accepted_col: str = "accepted_at",
+    *,
+    alias: str = "known_date",
+    calendar: pl.DataFrame | None = None,
+) -> pl.DataFrame:
+    """Attach *alias* using ``trading_calendar.close_at`` (handling 13:00 ET early closes)
+    when *calendar* is supplied, falling back to 16:00 ET otherwise."""
+    if calendar is None or calendar.is_empty() or "close_at" not in calendar.columns:
+        return frame.with_columns(_effective_known_date_expr(filed_col, accepted_col).alias(alias))
+    cal = (
+        calendar.select(
+            pl.col("trade_date").cast(pl.Date).alias("_cal_date"),
+            pl.col("close_at").cast(pl.Datetime("us", "UTC")).alias("_cal_close"),
+        )
+        .drop_nulls()
+        .unique("_cal_date", keep="last")
+    )
+    local_dt = (
+        pl.col(accepted_col).cast(pl.Datetime("us", "UTC")).dt.convert_time_zone("America/New_York")
+    )
+    utc_dt = pl.col(accepted_col).cast(pl.Datetime("us", "UTC"))
+    out = frame.with_columns(local_dt.dt.date().alias("_acc_local_date")).join(
+        cal, left_on="_acc_local_date", right_on="_cal_date", how="left"
+    )
+    after_close = (
+        pl.when(pl.col("_cal_close").is_not_null())
+        .then(utc_dt > pl.col("_cal_close"))
+        .otherwise(local_dt.dt.time() > _CLOSE_ET)
+    )
+    accepted_eff = (
+        pl.when(after_close)
+        .then(pl.col("_acc_local_date") + pl.duration(days=1))
+        .otherwise(pl.col("_acc_local_date"))
+    )
+    return out.with_columns(
+        pl.when(pl.col(accepted_col).is_not_null())
+        .then(pl.max_horizontal(pl.col(filed_col), accepted_eff))
+        .otherwise(None)
+        .alias(alias)
+    ).drop("_acc_local_date", "_cal_close")
 
 
 def _effective_known_date_expr(
@@ -100,7 +139,15 @@ def _cumulative_share_factors(factors: pl.DataFrame, regular: pl.DataFrame) -> p
     ).select("security_id", "ex_date", "cum_sf")
 
 
-def _prepare_tied_shares(shares: pl.DataFrame) -> pl.DataFrame:
+def _regular_history(history: pl.DataFrame) -> pl.DataFrame:
+    if "line" not in history.columns:
+        return history
+    return history.filter(pl.col("line").is_null() | (pl.col("line") != "when_issued"))
+
+
+def _prepare_tied_shares(
+    shares: pl.DataFrame, *, calendar: pl.DataFrame | None = None
+) -> pl.DataFrame:
     empty = pl.DataFrame(
         schema={
             "security_id": pl.String,
@@ -114,20 +161,20 @@ def _prepare_tied_shares(shares: pl.DataFrame) -> pl.DataFrame:
         return empty
     shares = usable(shares)
     cols = set(shares.columns)
-    known_expr = (
-        _effective_known_date_expr() if "accepted_at" in cols else pl.lit(None, dtype=pl.Date)
-    )
     ties = [c for c in ("accepted_at", "accession", "share_class") if c in cols]
+    filtered = shares.filter(
+        pl.col("security_id").is_not_null()
+        & pl.col("filed").is_not_null()
+        & pl.col("shares").is_not_null()
+        & pl.col("shares").is_finite()
+        & (pl.col("shares") > 0)
+    )
+    if "accepted_at" in cols:
+        filtered = _with_effective_known_date(filtered, calendar=calendar)
+    else:
+        filtered = filtered.with_columns(pl.lit(None, dtype=pl.Date).alias("known_date"))
     out = (
-        shares.filter(
-            pl.col("security_id").is_not_null()
-            & pl.col("filed").is_not_null()
-            & pl.col("shares").is_not_null()
-            & pl.col("shares").is_finite()
-            & (pl.col("shares") > 0)
-        )
-        .with_columns(known_date=known_expr)
-        .drop_nulls("known_date")
+        filtered.drop_nulls("known_date")
         .sort(["security_id", "known_date", "filed", "as_of_date", *ties], nulls_last=False)
         .unique(["security_id", "known_date"], keep="last")
         .select(
@@ -142,12 +189,17 @@ def _prepare_tied_shares(shares: pl.DataFrame) -> pl.DataFrame:
     return out
 
 
-def _prepare_unlisted_shares(shares: pl.DataFrame) -> pl.DataFrame:
+def _prepare_unlisted_shares(
+    shares: pl.DataFrame, *, calendar: pl.DataFrame | None = None
+) -> pl.DataFrame:
     """Unlisted common classes (e.g. super-voting Class B) per issuer for issuer_market_cap.
 
     They are valued at the listed security's price, so for depositary shares they
     are counted in those. A filing with an unfit count is left out whole: a sum
-    without one of its classes would understate the issuer.
+    without one of its classes would understate the issuer. When an issuer that
+    previously reported unlisted shares files a clean subsequent report without
+    ``class_not_mapped`` rows (e.g. after converting Class B to listed Class A),
+    an explicit zero-share row clears the stale unlisted count immediately.
     """
     empty = pl.DataFrame(
         schema={
@@ -161,10 +213,8 @@ def _prepare_unlisted_shares(shares: pl.DataFrame) -> pl.DataFrame:
     if shares.is_empty() or "flags" not in shares.columns or "cik" not in shares.columns:
         return empty
     cols = set(shares.columns)
-    known_expr = (
-        _effective_known_date_expr() if "accepted_at" in cols else pl.lit(None, dtype=pl.Date)
-    )
-    unlisted = shares.filter(
+    clean_shares = shares.join(shares.filter(flagged()), on=["cik", "accession"], how="anti")
+    unlisted = clean_shares.filter(
         pl.col("security_id").is_null()
         & pl.col("cik").is_not_null()
         & pl.col("filed").is_not_null()
@@ -175,7 +225,6 @@ def _prepare_unlisted_shares(shares: pl.DataFrame) -> pl.DataFrame:
         & ~pl.col("flags").list.contains("total_of_classes").fill_null(False)
         & ~pl.col("flags").list.contains("classes_not_split").fill_null(False)
     )
-    unlisted = unlisted.join(shares.filter(flagged()), on=["cik", "accession"], how="anti")
     if unlisted.is_empty():
         return empty
     if "shares_per_security" in cols:
@@ -192,18 +241,64 @@ def _prepare_unlisted_shares(shares: pl.DataFrame) -> pl.DataFrame:
             .otherwise("as_of_date")
             .alias("as_of_date"),
         )
+    unlisted_with_known = (
+        _with_effective_known_date(unlisted, alias="unlisted_known", calendar=calendar)
+        if "accepted_at" in cols
+        else unlisted.with_columns(pl.lit(None, dtype=pl.Date).alias("unlisted_known"))
+    )
     per_filing = (
-        unlisted.with_columns(
-            unlisted_known=known_expr,
-            _base=pl.coalesce("as_of_date", "filed"),
-        )
+        unlisted_with_known.with_columns(_base=pl.coalesce("as_of_date", "filed"))
         .drop_nulls("unlisted_known")
         .group_by("cik", "accession", "unlisted_known", "filed")
         .agg(
             pl.col("shares").cast(pl.Float64).sum().alias("unlisted_raw"),
             pl.col("_base").max().alias("unlisted_base"),
+            *(
+                [pl.col("accepted_at").max().alias("_acc_at")]
+                if "accepted_at" in cols
+                else [pl.lit(None, dtype=pl.Datetime("us", "UTC")).alias("_acc_at")]
+            ),
         )
-        .sort(["cik", "unlisted_known", "filed", "accession"])
+    )
+    if per_filing.is_empty():
+        return empty
+    # Emit explicit 0.0 rows for clean filings of the same CIKs that carry listed
+    # share counts without any unlisted class, preventing 400-day double-counting
+    # after unlisted shares convert into listed classes.
+    unlisted_ciks = per_filing.select("cik").unique()
+    cleared_filings = (
+        clean_shares.join(unlisted_ciks, on="cik", how="semi")
+        .join(per_filing.select("cik", "accession").unique(), on=["cik", "accession"], how="anti")
+        .filter(
+            pl.col("security_id").is_not_null()
+            & pl.col("filed").is_not_null()
+            & pl.col("shares").is_not_null()
+            & pl.col("shares").is_finite()
+            & (pl.col("shares") > 0)
+        )
+    )
+    if not cleared_filings.is_empty():
+        cleared_known = (
+            _with_effective_known_date(cleared_filings, alias="unlisted_known", calendar=calendar)
+            if "accepted_at" in cols
+            else cleared_filings.with_columns(pl.lit(None, dtype=pl.Date).alias("unlisted_known"))
+        )
+        zero_rows = (
+            cleared_known.drop_nulls("unlisted_known")
+            .group_by("cik", "accession", "unlisted_known", "filed")
+            .agg(
+                pl.lit(0.0, dtype=pl.Float64).alias("unlisted_raw"),
+                pl.col("filed").max().alias("unlisted_base"),
+                *(
+                    [pl.col("accepted_at").max().alias("_acc_at")]
+                    if "accepted_at" in cols
+                    else [pl.lit(None, dtype=pl.Datetime("us", "UTC")).alias("_acc_at")]
+                ),
+            )
+        )
+        per_filing = pl.concat([per_filing, zero_rows], how="vertical_relaxed")
+    return (
+        per_filing.sort(["cik", "unlisted_known", "filed", "_acc_at", "accession"])
         .unique(["cik", "unlisted_known"], keep="last")
         .select(
             "cik",
@@ -214,7 +309,6 @@ def _prepare_unlisted_shares(shares: pl.DataFrame) -> pl.DataFrame:
         )
         .sort(["cik", "unlisted_known"])
     )
-    return per_filing
 
 
 def _ttm_flow(
@@ -258,7 +352,12 @@ def _latest_instant(instants: dict[str, tuple[date, float]]) -> tuple[float | No
     return None, None
 
 
-def _build_pit_fundamentals(fundamentals: pl.DataFrame, filings: pl.DataFrame) -> pl.DataFrame:
+def _build_pit_fundamentals(
+    fundamentals: pl.DataFrame,
+    filings: pl.DataFrame,
+    *,
+    calendar: pl.DataFrame | None = None,
+) -> pl.DataFrame:
     """Compact PIT fundamental timeline ``(cik, known_date, net_income_ttm, revenue_ttm, equity_pit, ...)``."""
     schema = {
         "cik": pl.String,
@@ -293,9 +392,9 @@ def _build_pit_fundamentals(fundamentals: pl.DataFrame, filings: pl.DataFrame) -
     wanted = wanted.join(acc, on=["cik", "accession"], how="inner")
 
     wanted = (
-        wanted.with_columns(known_date=_effective_known_date_expr("filed", "accepted_at"))
+        _with_effective_known_date(wanted, "filed", "accepted_at", calendar=calendar)
         .drop_nulls("known_date")
-        .sort(["cik", "known_date", "accession", "item", "period_type", "period"])
+        .sort(["cik", "known_date", "accepted_at", "accession", "item", "period_type", "period"])
     )
     if wanted.is_empty():
         return pl.DataFrame(schema=schema)
@@ -366,11 +465,30 @@ def derive(
     shares_outstanding: pl.DataFrame,
     fundamentals: pl.DataFrame,
     filings: pl.DataFrame,
+    *,
+    calendar: pl.DataFrame | None = None,
 ) -> pl.DataFrame:
     """Compute daily point-in-time valuation metrics for regular common stocks and ADRs."""
     if bars.is_empty() or securities.is_empty() or history.is_empty():
         return pl.DataFrame(schema=SCHEMA)
 
+    prepared = prepare_valuation(
+        adj_factors,
+        securities,
+        history,
+        shares_outstanding,
+        _build_pit_fundamentals(fundamentals, filings, calendar=calendar),
+        calendar=calendar,
+    )
+    if prepared is None:
+        return pl.DataFrame(schema=SCHEMA)
+    return _derive_sessions(bars, *prepared)
+
+
+def prepare_valuation(
+    adj_factors, securities, history, shares_outstanding, timeline, *, calendar=None
+):
+    """Prepare the full event history once, independently of the session window."""
     sec_eq = (
         securities.filter(pl.col("asset_type").is_in(list(EQUITY_TYPES)))
         .select("security_id", "cik")
@@ -378,14 +496,26 @@ def derive(
         .unique("security_id", keep="last")
     )
     if sec_eq.is_empty():
-        return pl.DataFrame(schema=SCHEMA)
+        return None
 
     regular = _regular_history(history).join(
         sec_eq.select("security_id"), on="security_id", how="semi"
     )
     if regular.is_empty():
-        return pl.DataFrame(schema=SCHEMA)
+        return None
 
+    return (
+        sec_eq,
+        regular,
+        _prepare_tied_shares(shares_outstanding, calendar=calendar),
+        _cumulative_share_factors(adj_factors, regular),
+        _prepare_unlisted_shares(shares_outstanding, calendar=calendar),
+        timeline,
+    )
+
+
+def _derive_sessions(bars, sec_eq, regular, tied, cum_sf, unlisted, pit_fund):
+    """Use complete sessions so every class of an issuer contributes to its cap."""
     clean_bars = (
         bars.select("trade_date", "symbol", pl.col("close").cast(pl.Float64))
         .drop_nulls(["trade_date", "symbol", "close"])
@@ -406,9 +536,6 @@ def derive(
         return pl.DataFrame(schema=SCHEMA)
 
     # 1. Join PIT per-security share counts and restate across splits via cumulative share_factor.
-    tied = _prepare_tied_shares(shares_outstanding)
-    cum_sf = _cumulative_share_factors(adj_factors, regular)
-
     if not tied.is_empty():
         frame = base.join_asof(
             tied,
@@ -484,14 +611,13 @@ def derive(
 
     # 2. Compute issuer-level total common equity cap (handles single-class, multi-class listed,
     #    and unlisted super-voting Class B shares consistently).
-    unlisted = _prepare_unlisted_shares(shares_outstanding)
     listed_by_cik = (
         frame.filter(pl.col("cik").is_not_null() & pl.col("market_cap").is_not_null())
         .group_by("cik", "trade_date")
         .agg(
             pl.col("market_cap").sum().alias("_listed_issuer_cap"),
             pl.col("close").min().alias("_min_listed_close"),
-            pl.col("security_id").first().alias("_primary_sid"),
+            pl.col("security_id").sort_by(["close", "security_id"]).first().alias("_primary_sid"),
         )
     )
     if not unlisted.is_empty() and not listed_by_cik.is_empty():
@@ -581,7 +707,6 @@ def derive(
     )
 
     # 3. Join strict PIT fundamentals (net_income_ttm, revenue_ttm, equity_pit).
-    pit_fund = _build_pit_fundamentals(fundamentals, filings)
     if not pit_fund.is_empty():
         with_cik = frame.filter(pl.col("cik").is_not_null())
         no_cik = frame.filter(pl.col("cik").is_null()).with_columns(

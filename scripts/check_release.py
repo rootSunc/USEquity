@@ -9,9 +9,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tomllib
 import zipfile
@@ -42,10 +44,27 @@ def _load_toml(path: Path) -> dict:
     return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
+def check_core_lock(path: Path) -> None:
+    """A fresh checkout must be able to fetch the engine without local build output."""
+    engines = [p for p in _load_toml(path)["package"] if p["name"] == "equitylake-core"]
+    if not engines or any(
+        p.get("source") != {"registry": "https://pypi.org/simple"}
+        or not p.get("wheels")
+        or any(
+            not wheel.get("url", "").startswith("https://files.pythonhosted.org/")
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", wheel.get("hash", ""))
+            for wheel in p["wheels"]
+        )
+        for p in engines
+    ):
+        raise ValueError("uv.lock must pin equitylake-core to a hashed wheel from PyPI")
+
+
 def check_metadata(root: Path = ROOT, expect_tag: str | None = None) -> dict[str, str]:
     """Validate version consistency and PyPI metadata across all workspace packages."""
     errors: list[str] = []
     versions: dict[str, str] = {}
+    check_core_lock(root / "uv.lock")
 
     root_doc = _load_toml(root / "pyproject.toml")
     main_version = root_doc["project"]["version"]
@@ -120,15 +139,6 @@ def check_metadata(root: Path = ROOT, expect_tag: str | None = None) -> dict[str
     if errors:
         raise ValueError("release metadata check failed:\n  " + "\n  ".join(errors))
     return versions
-
-
-def release_notes(root: Path, version: str) -> str:
-    """The changelog's section for *version*, which a release publishes as its notes."""
-    text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
-    found = re.search(rf"^## {re.escape(version)}\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
-    if not found or not found[1].strip():
-        raise ValueError(f"CHANGELOG.md has no section for {version}")
-    return found[1].strip() + "\n"
 
 
 def _inputs(project: Path, target: str, tracked: set[Path] | None) -> set[Path]:
@@ -245,56 +255,82 @@ def inspect_archives(dist_dir: Path, versions: dict[str, str]) -> list[Path]:
 
 
 def verify_isolated_wheels(dist_dir: Path) -> None:
-    """Install the built wheels into an isolated target and verify imports outside the repo."""
+    """Resolve the actual wheels in a new environment with the locked runtime dependencies."""
     wheels = sorted(dist_dir.glob("*.whl"))
     with TemporaryDirectory(prefix="usequity-release-check-") as temp:
-        target = Path(temp) / "site"
+        target = Path(temp) / "venv"
+        environment = os.environ.copy()
+        environment.pop("VIRTUAL_ENV", None)
+        environment["UV_PROJECT_ENVIRONMENT"] = str(target)
+        # A locked sync can populate the wheel cache without caching an index.
+        # Install only third-party dependencies, then check the actual wheel metadata.
+        subprocess.run(
+            [
+                "uv",
+                "sync",
+                "--offline",
+                "--locked",
+                "--no-dev",
+                "--all-packages",
+                "--no-install-workspace",
+                "--python",
+                sys.executable,
+            ],
+            cwd=ROOT,
+            env=environment,
+            check=True,
+        )
+        python = target / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
         subprocess.run(
             [
                 "uv",
                 "pip",
                 "install",
                 "--offline",
+                "--python",
+                str(python),
                 "--no-deps",
-                "--target",
-                str(target),
                 *[str(wheel) for wheel in wheels],
             ],
-            cwd=ROOT,
+            cwd=temp,
             check=True,
         )
+        subprocess.run(
+            ["uv", "pip", "check", "--offline", "--python", str(python)], cwd=temp, check=True
+        )
         script = """
-import os
 import sys
-from importlib.metadata import distributions
+from importlib.metadata import distribution
 from pathlib import Path
 
-site = Path(sys.argv[1]).resolve()
-os.chdir(site.parent)
-sys.path.insert(0, str(site))
+site = Path(sys.prefix).resolve()
 
-import usequity
 import usequity_yahoo
 from usequity import console, contracts
+from usequity.query import release
 
-dist, = distributions(path=[str(site)], name="usequity")
+dist = distribution("usequity")
 scripts = {entry.name: entry for entry in dist.entry_points if entry.group == "console_scripts"}
 assert scripts["useq"].load() is scripts["usequity"].load()
+assert Path(release.__file__).resolve().is_relative_to(site)
+assert callable(release.session_release)
 assert contracts.path_for().resolve().is_relative_to(site)
 assert contracts.committed() == contracts.build()
+folder = contracts.path_for().parent
+prior = contracts.previous(folder, dist.version)
+if prior:
+    for name in contracts.validate_change(prior, contracts.committed()):
+        note = folder / "migrations" / dist.version / f"{name}.md"
+        assert note.is_file(), f"missing migration note: {note.name}"
 assert console.ASSETS.resolve().is_relative_to(site)
 assert all((console.ASSETS / name).is_file() for name in ("ops.js", "ops.css", "guides.json"))
 assert usequity_yahoo.PLUGIN.vendor.name == "yahoo"
 
-openbb_dist, = distributions(path=[str(site)], name="openbb-usequity")
+openbb_dist = distribution("openbb-usequity")
 groups = {entry.group for entry in openbb_dist.entry_points}
 assert {"openbb_provider_extension", "openbb_core_extension"} <= groups
 """
-        subprocess.run(
-            ["uv", "run", "--no-sync", "python", "-I", "-c", script, str(target)],
-            cwd=ROOT,
-            check=True,
-        )
+        subprocess.run([str(python), "-I", "-c", script], cwd=temp, check=True)
 
 
 def write_checksums(dist_dir: Path, archives: list[Path]) -> Path:
@@ -319,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--expect-tag",
         default=None,
-        help="Optional Git release tag (e.g. v1.0.0) that must match pyproject.toml.",
+        help="Require a dated changelog section for the package tag and render its release notes.",
     )
     args = parser.parse_args(argv)
 
@@ -328,6 +364,11 @@ def main(argv: list[str] | None = None) -> int:
     # Build in a fresh directory, so untracked source and local exports cannot reach a builder.
     with TemporaryDirectory(prefix="usequity-release-") as temp:
         workspace, dist_dir = Path(temp) / "workspace", Path(temp) / "dist"
+        changelog = [sys.executable, str(ROOT / "scripts/check_changelog.py")]
+        if args.expect_tag:
+            changelog.extend(["--tag", args.expect_tag, "--out-dir", temp])
+        if subprocess.run(changelog, cwd=ROOT).returncode:
+            return 1
         source = archive_plan(versions)[f"usequity-{versions['usequity']}.tar.gz"]
         for path in source.values():
             if path is not None:
@@ -343,8 +384,8 @@ def main(argv: list[str] | None = None) -> int:
         verify_isolated_wheels(dist_dir)
         checksums = write_checksums(dist_dir, archives)
         if args.expect_tag:
-            notes = release_notes(ROOT, versions["usequity"])
-            (dist_dir / "NOTES.md").write_text(notes, encoding="utf-8")
+            for name in ("TITLE.txt", "NOTES.md"):
+                shutil.copy2(Path(temp) / name, dist_dir / name)
         if args.out_dir is not None:
             args.out_dir.mkdir(parents=True, exist_ok=True)
             if any(p.name != ".gitignore" for p in args.out_dir.iterdir()):

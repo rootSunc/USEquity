@@ -6,4 +6,4 @@ returns v12 d87570a27e38516a
 security_cusips v1 9561ae2c551e10fa
 security_events v3 efb5f7464f9e8550
 shares_outstanding v6 0a1e76852ac05823
-valuation_metrics v3 78af728344a312f9
+valuation_metrics v4 e7bfec1f4c830a72

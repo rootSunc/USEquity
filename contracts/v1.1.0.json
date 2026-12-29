@@ -1830,7 +1830,7 @@
         "symbol": "VARCHAR",
         "trade_date": "DATE"
       },
-      "contract_fingerprint": "64ec3cdd8fb3100b3b124d6e55d43036b177a89c9ccf8c26ec40f7ac07905c09",
+      "contract_fingerprint": "147bc290f37e4b406018a75d9d25a3a60f5089631d2b27d3ef1c5da773140d56",
       "fact": [],
       "interval": null,
       "key": [
@@ -1843,7 +1843,7 @@
       ],
       "partition": "month",
       "prices": [],
-      "rule_version": 3,
+      "rule_version": 4,
       "rules": [
         {
           "name": "close_positive",
@@ -1866,7 +1866,7 @@
           "ok": "ps_ttm IS NULL OR ps_ttm > 0"
         }
       ],
-      "schema_version": 2,
+      "schema_version": 3,
       "sort": [
         "symbol",
         "trade_date"
@@ -1877,13 +1877,14 @@
   },
   "format": "usequity-contract",
   "format_version": 1,
-  "macro_version": "961feb6d309862f799659f8191a28b7fa617c20c063cede27671d57f756f5e2e",
+  "macro_version": "67384f425fee4b3d6eb85c6e6418504913fa5106c8662f5e70e932830ec5481e",
   "package_version": "1.1.0",
   "reads": {
     "adjust": [
       "hfq",
       "qfq",
-      "total_return"
+      "total_return",
+      "split_only"
     ],
     "as_of": "available",
     "inputs": {
@@ -1893,6 +1894,10 @@
           "security_attributes"
         ],
         "qfq": [
+          "adj_factors",
+          "security_attributes"
+        ],
+        "split_only": [
           "adj_factors",
           "security_attributes"
         ],
@@ -1914,6 +1919,12 @@
       "universe": {
         "liquid": [
           "security_attributes",
+          "trading_calendar",
+          "daily_bars"
+        ],
+        "liquid_common": [
+          "security_attributes",
+          "securities",
           "trading_calendar",
           "daily_bars"
         ],
@@ -1963,8 +1974,9 @@
       "listed_common",
       "listed_etf",
       "liquid",
+      "liquid_common",
       "market_cap"
     ],
-    "version": 5
+    "version": 6
   }
 }
