@@ -74,7 +74,6 @@ def test_release_plan_names_data_and_assets_individually():
     version = versions["usequity"]
     for path in (
         "query/release.py",
-        "query/_manifest.py",
         "_contracts/migrations/1.1.0/receipts.md",
         "_contracts/migrations/1.1.0/valuation_metrics.md",
     ):

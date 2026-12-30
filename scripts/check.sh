@@ -62,10 +62,16 @@ import polars as pl
 
 root = Path(sys.argv[1])
 assert pl.read_parquet(root / "calendar.parquet")["trade_date"].to_list() == [date(2024, 1, 2)]
-release = json.loads((root / "lake/meta/latest_release.json").read_text(encoding="utf-8"))
-assert release["revisions"]["trading_calendar"]
-# A calendar-only lake must never claim market data is ready.
-assert release["quality_gate_ok"] is False and release["quality_issues"]
+from usequity.query.release import AVAILABLE, RELEASE_FILE
+
+written = root / "lake" / RELEASE_FILE
+# The release needs core 0.5; the lock may still hold 0.4.
+assert written.is_file() is AVAILABLE
+if AVAILABLE:
+    release = json.loads(written.read_text(encoding="utf-8"))
+    assert release["revisions"]["trading_calendar"]
+    # A calendar-only lake must never claim market data is ready.
+    assert release["quality_gate_ok"] is False and release["quality_issues"]
 PY
 # Install only our wheel into a separate import root and share the locked
 # dependencies. A fallback to the checkout must not pass this check.

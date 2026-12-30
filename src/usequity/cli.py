@@ -181,20 +181,25 @@ def _update(args: argparse.Namespace) -> int:
         )
     retrying = daily_network.retry(lake.root / schedule.CLAIMS, code, report)
     if daily_network.scheduled_day() is not None and not retrying:
-        _daily_check(lake, run.run_id, code_versions, sync_exit=code)
+        _daily_check(lake, run.run_id, code_versions)
     elif daily_network.scheduled_day() is None and code == 0:
         _publish_session(lake, (), lake.snapshot())
     return code
 
 
 def _publish_session(lake, issues: tuple[str, ...], snapshot: int) -> None:
-    from usequity.query.release import session_release
+    from usequity.query.release import AVAILABLE, session_release
 
+    if not AVAILABLE:
+        print("release      not written: needs equitylake-core 0.5 or later", flush=True)
+        return
     session_release(lake.root, publish=True, issues=issues, checked_snapshot=snapshot)
 
 
-def _daily_check(lake, origin_run: str, code_versions: dict, *, sync_exit: int = 0) -> None:
+def _daily_check(lake, origin_run: str, code_versions: dict) -> None:
     """Check the final snapshot while the daily job still holds its queue slot."""
+    from usequity.query.release import blocking
+
     print(f"useq check after sync {origin_run}", flush=True)
     try:
         with health.journal(lake.root).run(
@@ -205,10 +210,7 @@ def _daily_check(lake, origin_run: str, code_versions: dict, *, sync_exit: int =
             failures = found.failed
             warnings = sum(item.state == "warn" for item in found.checks)
             code = int(bool(failures))
-            issues = tuple(str(failure) for failure in failures)
-            if sync_exit:
-                issues += (f"sync exit {sync_exit}",)
-            _publish_session(lake, issues, found.snapshot)
+            _publish_session(lake, blocking(found.findings), found.snapshot)
             check.finish(
                 health.run_status(code),
                 "findings" if failures else None,

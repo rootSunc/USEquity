@@ -26,6 +26,7 @@ OPTIONAL_IN_04 = {
     ("equitylake_core.app.batch", "batch_slot"),
     ("equitylake_core.release", "build_release"),
     ("equitylake_core.release", "publish_release"),
+    ("equitylake_core.release", "stable_lake_id"),
 }
 
 

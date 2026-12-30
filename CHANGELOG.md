@@ -13,9 +13,11 @@ before refreshing an existing lake.
 - **Daily release manifest.** After a successful manual sync or the final
   scheduled check, `useq sync` writes `meta/latest_release.json` for the
   latest settled session. The file ties the session date, dataset
-  revisions and quality checks to one snapshot. Before using it, confirm
-  the expected `session_date` and check that `quality_gate_ok` is true.
-  See `quality_issues` for any failures.
+  revisions, rule versions (`data_versions`) and quality checks to one
+  snapshot. Before using it, confirm the expected `session_date` and check
+  that `quality_gate_ok` is true. See `quality_issues` for any failures.
+  Only the tables a closing read needs are checked, and `release_id` stays
+  the same while they do. This needs `equitylake-core` 0.5.
 - **Liquid common stocks.** Use `universe="liquid_common"` in Python or
   `liquid_common_members()` in DuckDB SQL to select up to 1,000 common
   stocks by dollar volume over the previous 21 trading sessions. ETFs
@@ -48,8 +50,8 @@ before refreshing an existing lake.
   current and historical tickers. Valuations rebuild month by month and
   publish in a single snapshot.
 - **Runtime.** USEquity and the Yahoo plugin support
-  `equitylake-core>=0.4.1,<0.6`. Core 0.4.1 supports daily release manifests
-  and the new query options. With Core 0.5 on macOS, queued writes across
+  `equitylake-core>=0.4.1,<0.6`. Core 0.4.1 supports the new query options.
+  Core 0.5 adds daily release manifests, and on macOS queued writes across
   local lakes run one at a time and may wait for memory pressure to ease.
 - **Release notes.** GitHub release titles now summarize the main change.
   Links to guides and contracts in the notes open the files for that release.

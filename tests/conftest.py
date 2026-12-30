@@ -5,6 +5,9 @@ from datetime import UTC, datetime, time, timedelta
 
 import pytest
 
+# Test jobs run against scratch lakes: they must not queue behind this user's real ones.
+os.environ["EQUITYLAKE_BATCH_SLOT"] = "0"
+
 from usequity import config
 from usequity.config import CREDENTIALS_ENV
 

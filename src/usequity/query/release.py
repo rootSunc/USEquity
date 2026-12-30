@@ -1,28 +1,54 @@
-"""Daily publication from one checked regular-session snapshot."""
+"""Daily publication from one checked regular-session snapshot.
+
+Only the tables a closing read needs decide the verdict. A failed fetch or
+check of any other table does not hold the session back.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from importlib.util import find_spec
 from pathlib import Path
 
 import polars as pl
-from equitylake_core.lake import Lake
 
 from usequity.calendar import EASTERN, sessions
-from usequity.health import SETTLE
+from usequity.health import SETTLE, coverage
+from usequity.market import REGISTRY
 from usequity.query.lake import open_lake
-from usequity.steps.derivations import pending
+from usequity.steps.derivations import DERIVATIONS, pending
 
-if find_spec("equitylake_core.release") is None:
-    from usequity.query._manifest import build_release, publish_release
-else:
-    from equitylake_core.release import build_release, publish_release
+#: Core 0.5 has the release format. On 0.4 a lake works as before, without a release.
+AVAILABLE = find_spec("equitylake_core.release") is not None
+if AVAILABLE:
+    from equitylake_core.release import build_release, publish_release, stable_lake_id
 
-__all__ = ["session_release"]
+__all__ = ["AVAILABLE", "RELEASE_FILE", "blocking", "session_release"]
+
+#: Where the release stands, under the lake root.
+RELEASE_FILE = Path("meta") / "latest_release.json"
 
 _DAILY = ("daily_bars", "returns", "market_breadth", "valuation_metrics")
 _REQUIRED = (*_DAILY, "adj_factors", "securities", "security_attributes", "trading_calendar")
+
+
+def blocking(findings: Iterable[dict]) -> tuple[str, ...]:
+    """The failures of a whole-lake check that concern the closing tables.
+
+    Those are a failure of a required table, and one of the invariants between
+    tables. A check named after a table it reads (``replay short_volume``,
+    ``filing_events inputs``) counts only when that table is required.
+    """
+    names = set(REGISTRY.names())
+    issues = []
+    for item in findings:
+        if item["severity"] != "error":
+            continue
+        about = ({item["dataset"]} | set(item["check"].split())) & names
+        if not about or about & set(_REQUIRED):
+            issues.append(f"{item['check']}: {item['message']}")
+    return tuple(issues)
 
 
 def session_release(
@@ -33,7 +59,9 @@ def session_release(
     issues: tuple[str, ...] = (),
     checked_snapshot: int | None = None,
 ) -> dict:
-    """Check the latest settled session and optionally publish its native snapshot."""
+    """Check the latest settled session; with *publish*, return the release that stands after it."""
+    if not AVAILABLE:
+        raise RuntimeError("a session release needs equitylake-core 0.5 or later")
     moment = now or datetime.now(UTC)
     if moment.utcoffset() is None:
         raise ValueError("the session cutoff needs a time zone")
@@ -48,15 +76,8 @@ def session_release(
     if checked_snapshot is not None and version != checked_snapshot:
         raise ValueError("snapshot changed after the whole-lake check")
     problems = list(issues)
-    # Older compatible engines have only the single-table reader.
     tables = (*_DAILY, "trading_calendar")
-    if hasattr(lake, "load_session"):
-        frames = lake.load_session(tables, day=latest, snapshot=version)
-    else:
-        frames = {
-            name: Lake.load(lake, name, start=latest, end=latest, snapshot=version, sort=False)
-            for name in tables
-        }
+    frames = lake.load_session(tables, day=latest, snapshot=version)
     for name in tables:
         if frames[name].is_empty():
             problems.append(f"{name}: no rows for {latest}")
@@ -76,6 +97,9 @@ def session_release(
         bars.filter((pl.col("close") > 0) & pl.col("close").is_finite())["symbol"]
     ):
         problems.append("daily_bars: missing benchmark close")
+    plan = coverage(lake, now=moment, start=latest, datasets=("daily_bars",))
+    if plan is not None and (owed := plan.counts()["daily_bars"]["gap"]):
+        problems.append(f"daily_bars: {owed} cell(s) of the session still owed")
     if set(bars["symbol"]) != set(frames["returns"]["symbol"]):
         problems.append("returns: incomplete symbol coverage")
     # Factors are events, not daily observations. Check their build and inputs
@@ -87,14 +111,17 @@ def session_release(
     )
     payload = build_release(
         lake,
-        root=lake.root,
+        lake_id=stable_lake_id(lake.root / "lake.json", lake.root, prefix="us"),
         market="us",
         session=latest,
         snapshot=version,
         required=_REQUIRED,
+        data_versions={
+            name: f"v{DERIVATIONS[name].version}" for name in _REQUIRED if name in DERIVATIONS
+        },
         issues=problems,
         now=moment,
     )
     if publish:
-        publish_release(lake, lake.root, payload)
+        return publish_release(lake, lake.root / RELEASE_FILE, payload)
     return payload

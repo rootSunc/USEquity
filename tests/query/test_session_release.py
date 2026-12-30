@@ -5,7 +5,8 @@ from types import SimpleNamespace
 import polars as pl
 import pytest
 
-from usequity.query import _manifest, release
+from usequity.cli import main
+from usequity.query import release
 
 
 def test_half_day_release_rechecks_inputs_and_coverage(tmp_path, monkeypatch):
@@ -22,18 +23,31 @@ def test_half_day_release_rechecks_inputs_and_coverage(tmp_path, monkeypatch):
         "market_breadth": pl.DataFrame({"total_count": [3], "advance_ratio": [0.5]}),
     }
 
-    def read(_lake, name, *, start, end, snapshot, sort):
-        assert start == end == day
-        assert snapshot == 7
-        return frames[name]
+    def read(names, **scope):
+        assert scope == {"day": day, "snapshot": 7}
+        return {name: frames[name] for name in names}
 
-    monkeypatch.setattr(release.Lake, "load", read)
+    lake.load_session = read
+    owed = {"gap": 0}
+    monkeypatch.setattr(
+        release,
+        "coverage",
+        lambda *a, **k: SimpleNamespace(counts=lambda: {"daily_bars": owed}),
+    )
     monkeypatch.setattr(release, "pending", lambda *a, **k: [])
-    monkeypatch.setattr(release, "build_release", lambda _, **kw: kw)
-    assert not release.session_release(tmp_path, now=now)["issues"]
+    # The gate itself is the same on a core without the release format.
+    monkeypatch.setattr(release, "AVAILABLE", True)
+    monkeypatch.setattr(release, "build_release", lambda _, **kw: kw, raising=False)
+    monkeypatch.setattr(release, "stable_lake_id", lambda *_, prefix: f"{prefix}-1", raising=False)
+    checked = release.session_release(tmp_path, now=now)
+    assert not checked["issues"]
+    assert checked["lake_id"] == "us-1"
+    assert checked["data_versions"]["market_breadth"].startswith("v")
+    assert set(checked["data_versions"]) < set(checked["required"])
     with pytest.raises(ValueError, match="snapshot changed"):
         release.session_release(tmp_path, now=now, checked_snapshot=6)
     monkeypatch.setattr(release, "pending", lambda *a, **k: ["adj_factors", "valuation_metrics"])
+    owed["gap"] = 1
     frames["returns"] = frames["returns"].head(1)
     frames["trading_calendar"] = pl.DataFrame({"close_at": [now]})
     frames["market_breadth"] = frames["market_breadth"].clear()
@@ -41,6 +55,7 @@ def test_half_day_release_rechecks_inputs_and_coverage(tmp_path, monkeypatch):
     for name in (
         "adj_factors",
         "valuation_metrics",
+        "daily_bars",
         "returns",
         "market_breadth",
         "trading_calendar",
@@ -48,37 +63,41 @@ def test_half_day_release_rechecks_inputs_and_coverage(tmp_path, monkeypatch):
         assert any(name in p for p in problems)
 
 
-def test_manifest_tracks_the_checked_revision_and_preserves_retries(tmp_path):
-    lake = SimpleNamespace(
-        root=tmp_path,
-        snapshot=lambda: 7,
-        revisions=lambda: [
-            {"dataset": "daily_bars", "snapshot": 1, "revision_id": "old"},
-            {"dataset": "daily_bars", "snapshot": 7, "revision_id": "checked"},
-            {"dataset": "daily_bars", "snapshot": 8, "revision_id": "future"},
-        ],
+def test_only_failures_that_concern_the_closing_tables_block():
+    def failed(dataset, check, severity="error"):
+        return {"dataset": dataset, "check": check, "severity": severity, "message": "broken"}
+
+    aside = [
+        failed("short_volume", "short_volume"),
+        failed("lake", "filing_events inputs"),
+        failed("lake", "replay short_volume"),
+        failed("daily_bars", "daily_bars", "warning"),
+    ]
+    assert release.blocking(aside) == ()
+    closing = [
+        failed("daily_bars", "daily_bars"),
+        failed("lake", "valuation_metrics inputs"),
+        failed("lake", "return rows"),
+    ]
+    assert release.blocking(aside + closing) == (
+        "daily_bars: broken",
+        "valuation_metrics inputs: broken",
+        "return rows: broken",
     )
-    args = dict(
-        root=tmp_path,
-        market="us",
-        session=date(2026, 12, 24),
-        snapshot=7,
-        required=("daily_bars", "returns"),
-        issues=(),
-        now=datetime(2026, 12, 25, 16, tzinfo=UTC),
-    )
-    payload = _manifest.build_release(lake, **args)
-    assert payload["revisions"] == {"daily_bars": "checked"}
-    assert payload["quality_gate_ok"] is False
-    assert payload["quality_issues"] == ["missing revision: returns"]
-    target = _manifest.publish_release(lake, tmp_path, payload)
-    assert json.loads(target.read_text()) == payload
-    retry = _manifest.build_release(lake, **{**args, "now": args["now"].replace(hour=17)})
-    assert retry["release_id"] == payload["release_id"]
-    _manifest.publish_release(lake, tmp_path, retry)
-    assert json.loads(target.read_text()) == payload
-    with pytest.raises(ValueError, match="move backwards"):
-        _manifest.publish_release(lake, tmp_path, dict(payload, session_date="2026-12-23"))
-    lake.snapshot = lambda: 8
-    with pytest.raises(ValueError, match="snapshot changed"):
-        _manifest.publish_release(lake, tmp_path, payload)
+
+
+def test_the_release_is_written_once_for_the_same_closing_tables(tmp_path):
+    argv = ["--root", str(tmp_path)]
+    assert main([*argv, "init"]) == 0
+    now = datetime(2026, 12, 25, 16, tzinfo=UTC)
+    if not release.AVAILABLE:
+        with pytest.raises(RuntimeError, match=r"equitylake-core 0\.5"):
+            release.session_release(tmp_path, now=now, publish=True)
+        assert not (tmp_path / release.RELEASE_FILE).exists()
+        return
+    first = release.session_release(tmp_path, now=now, publish=True)
+    assert first["quality_gate_ok"] is False
+    later = release.session_release(tmp_path, now=now.replace(hour=17), publish=True)
+    assert later == first
+    written = json.loads((tmp_path / release.RELEASE_FILE).read_text(encoding="utf-8"))
+    assert written == first
