@@ -14,6 +14,7 @@ from pathlib import Path
 import polars as pl
 
 from usequity.calendar import EASTERN, sessions
+from usequity.config import RELEASE_FILE
 from usequity.health import SETTLE, coverage
 from usequity.market import REGISTRY
 from usequity.query.lake import open_lake
@@ -25,9 +26,6 @@ if AVAILABLE:
     from equitylake_core.release import build_release, publish_release, stable_lake_id
 
 __all__ = ["AVAILABLE", "RELEASE_FILE", "blocking", "session_release"]
-
-#: Where the release stands, under the lake root.
-RELEASE_FILE = Path("meta") / "latest_release.json"
 
 _DAILY = ("daily_bars", "returns", "market_breadth", "valuation_metrics")
 _REQUIRED = (*_DAILY, "adj_factors", "securities", "security_attributes", "trading_calendar")

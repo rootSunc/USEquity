@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, date, datetime, timedelta
 
 import polars as pl
@@ -9,6 +10,7 @@ import pytest
 from equitylake_core.extensions import ExtensionUnavailableError
 
 from usequity import REGISTRY, USLake, health
+from usequity.config import RELEASE_FILE
 from usequity.maintenance import retention
 
 
@@ -73,3 +75,23 @@ def test_superseded_files_go_and_reads_and_refresh_times_stay(lake):
     # Retention settles: once its own bookkeeping is done, a run changes nothing.
     retention.apply(lake, keep_days=7, grace_hours=0, now=later)
     assert retention.apply(lake, keep_days=7, grace_hours=0, now=later).expired == 0
+
+
+def test_the_released_snapshot_stays_until_the_next_release(lake):
+    pytest.importorskip("equitylake_core.release")
+    path = lake.root / RELEASE_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    snapshots = []
+    for close in (10.0, 11.0, 12.0, 13.0):
+        with lake.write() as write:
+            write.put("daily_bars", _bars(date(2026, 11, 13), close))
+            write.commit()
+        snapshots.append(lake.snapshot())
+    path.write_text(json.dumps({"snapshot": snapshots[1]}))
+    later = datetime.now(UTC) + timedelta(days=30)
+    retention.apply(lake, keep=1, keep_days=0, now=later)
+    assert lake.load("daily_bars", snapshot=snapshots[1])["close"].to_list() == [11.0]
+
+    path.write_text(json.dumps({"snapshot": snapshots[3]}))
+    assert retention.apply(lake, keep=1, keep_days=0, now=later).expired >= 1
+    assert lake.load("daily_bars", snapshot=snapshots[3])["close"].to_list() == [13.0]

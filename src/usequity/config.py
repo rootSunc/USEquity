@@ -23,6 +23,8 @@ from pathlib import Path
 CREDENTIALS_ENV = "USEQUITY_CREDENTIALS"
 DEFAULT_CREDENTIALS = Path("~/.config/usequity/credentials.toml")
 LAKE_FILE = "lake.toml"
+#: Where the session release stands, under the lake root.
+RELEASE_FILE = Path("meta") / "latest_release.json"
 #: Where credentials were kept before they left the working directory.
 LEGACY_SOURCES = Path("configs") / "sources.local.toml"
 
