@@ -2,11 +2,6 @@
 
 ## [Unreleased]
 
-### Changed
-
-- **Core requirement.** USEquity and the Yahoo plugin require
-  `equitylake-core>=0.5.0,<0.6`, which the daily release manifests need.
-
 ## [1.1.0] — 2027-01-01 · Corrected historical returns, identities and valuations, with a daily release manifest
 
 USEquity 1.1.0 corrects historical returns, security identities and
@@ -64,9 +59,9 @@ before refreshing an existing lake.
   current and historical tickers. Valuations rebuild month by month and
   publish in a single snapshot.
 - **Runtime.** USEquity and the Yahoo plugin support
-  `equitylake-core>=0.4.1,<0.6`. Core 0.4.1 supports the new query options.
-  Core 0.5 adds daily release manifests, and on macOS queued writes across
-  local lakes run one at a time and may wait for memory pressure to ease.
+  `equitylake-core>=0.5.0,<0.6`, which the daily release manifests need.
+  On macOS, queued writes across local lakes run one at a time and may
+  wait for memory pressure to ease.
 - **Release notes.** GitHub release titles now summarize the main change.
   Links to guides and contracts in the notes open the files for that release.
 - **Safer timer upgrades.** `useq schedule install` first checks that the new
