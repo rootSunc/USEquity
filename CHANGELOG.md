@@ -2,12 +2,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`useq mcp --print-config <client>`.** Prints ready-to-paste MCP setup commands or JSON snippets (with resolved lake paths) for `claude-code`, `codex`, `claude-desktop`, `cursor`, `gemini`, `windsurf`, and `vscode`.
+- The README and its return charts are now available in Traditional Chinese,
+  Korean, German, and Brazilian Portuguese. Each version links to the other eight.
+
+### Changed
+
+- The README, documentation site, and local web console now share a stock exchange icon.
+- **Organized `useq --help` sections.** Grouped `sync`, `check`, `demo`, `mcp`, `quote`, `serve`, `snapshot`, `sec`, `mark-lost`, and `readiness` under their respective workflow sections instead of leaving them in `Other`.
+- **Historical insider XML retries no longer mark daily sync degraded.** `insider history` still records retry status on its own step and `xml_retry` reason on the run, while a clean current-day sync stays `success`.
+
 ### Fixed
 
 - **`useq doctor` dependency verification.** `useq doctor` now fails when an installed core package violates `usequity`'s declared version requirement, and warns when editable package metadata lags behind the source version.
-
-- The README and its return charts are now available in Traditional Chinese,
-  Korean, German, and Brazilian Portuguese. Every README links to all nine languages.
 
 ## [1.2.0] — 2027-01-01 · A research page in the web console, and SEC updates that no longer stall on one file
 

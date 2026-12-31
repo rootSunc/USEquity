@@ -169,8 +169,10 @@ def _update(args: argparse.Namespace) -> int:
         code = _print_report(report)
         history = report.outcomes.get("insider history")
         delayed = history is not None and history.reason == "xml_retry" and code == 0
+        # Historical 2003-2005 Form 4 XML catch-up retries are tracked on the
+        # step itself without marking the whole daily sync as degraded.
         run.finish(
-            history.status if delayed else health.run_status(code),
+            health.run_status(code),
             "xml_retry" if delayed else (None if code == 0 else f"exit_{code}"),
             insider_xml=report.insider_xml,
             exit=code,
@@ -538,7 +540,8 @@ def _outcome(run: dict) -> str:
     if run["status"] == "running":
         return "running"
     if run.get("reason") == "xml_retry":
-        return "degraded (historical XML retry)"
+        state = "degraded" if run["status"] == "degraded" else run["status"]
+        return f"{state} (historical XML retry)"
     return f"exit {run['exit']}" if run.get("exit") is not None else run["status"]
 
 
@@ -704,11 +707,56 @@ def _serve(args: argparse.Namespace) -> int:
     return 0
 
 
+_MCP_ADD_COMMANDS = ("claude-code", "codex")
+_MCP_CONFIG_FILES = {
+    "claude-desktop": "claude_desktop_config.json",
+    "cursor": "~/.cursor/mcp.json",
+    "gemini": "~/.gemini/settings.json",
+    "windsurf": "~/.codeium/windsurf/mcp_config.json",
+    "vscode": ".vscode/mcp.json",
+}
+MCP_CLIENTS = (*_MCP_ADD_COMMANDS, *_MCP_CONFIG_FILES)
+
+
+def _useq_command() -> list[str]:
+    """This installation's `useq` by absolute path: desktop clients do not inherit PATH."""
+    import sys
+
+    script = Path(sys.executable).with_name("useq.exe" if sys.platform == "win32" else "useq")
+    return [str(script)] if script.is_file() else [sys.executable, "-m", "usequity"]
+
+
+def _shell_quote(value: str) -> str:
+    import shlex
+
+    return shlex.quote(value)
+
+
+def _print_mcp_config(client: str, root: Path) -> None:
+    command = [*_useq_command(), "--root", str(root.resolve()), "mcp"]
+    if client in _MCP_ADD_COMMANDS:
+        click.echo("Run this in a terminal:", err=True)
+        line = " ".join(_shell_quote(part) for part in command)
+        click.echo(f"{client.split('-')[0]} mcp add usequity -- {line}")
+        return
+    server: dict[str, object] = {"command": command[0], "args": command[1:]}
+    if client == "vscode":
+        server = {"type": "stdio", **server}
+    key = "servers" if client == "vscode" else "mcpServers"
+    click.echo(f"Merge this into {_MCP_CONFIG_FILES[client]}, then restart the client:", err=True)
+    click.echo(json.dumps({key: {"usequity": server}}, indent=2))
+
+
 def _mcp(args: argparse.Namespace) -> int:
     from usequity import mcp
 
-    open_lake(args.root)  # say "no lake" here, not in the agent's first tool call
-    mcp.serve(args.root)
+    root = lake_root(args.root)
+    if args.client is not None:
+        open_lake(root)
+        _print_mcp_config(args.client, root)
+        return 0
+    open_lake(root)  # say "no lake" here, not in the agent's first tool call
+    mcp.serve(root)
     return 0
 
 
@@ -885,6 +933,12 @@ def _show(frame, out_path: str | None) -> int:
 class UsequityGroup(core_cli.MarketGroup):
     """The `useq` group: the core skeleton with this market's failures."""
 
+    sections = (
+        ("Start here", ("demo", "init", "config", "doctor", "upgrade")),
+        ("Run the pipeline", ("sync", "schedule", "repair", "sec", "clean", "mark-lost")),
+        ("Check the lake", ("status", "check", "sources", "readiness")),
+        ("Use the lake", ("load", "query", "quote", "serve", "mcp", "snapshot")),
+    )
     logger = logging.getLogger("usequity.cli")
     # Click prints every failure itself; without logging configured, Python's
     # last-resort handler would print the record a second time.
@@ -1249,6 +1303,13 @@ def serve_command(ctx: click.Context, **options: object) -> int:
 
 
 @cli.command("mcp", help="serve the lake to an AI agent as read-only MCP tools, over stdio")
+@click.option(
+    "--print-config",
+    "client",
+    type=click.Choice(MCP_CLIENTS),
+    default=None,
+    help="print what to paste into this MCP client, with absolute paths filled in, and exit",
+)
 @click.pass_context
 def mcp_command(ctx: click.Context, **options: object) -> int:
     return _call("_mcp", ctx, **options)

@@ -159,3 +159,38 @@ def test_demo_builds_sample_lake_and_prints_delisting_bias(tmp_path, capsys):
     assert main(["demo", "--dir", str(target)]) == 0
     again = capsys.readouterr().out
     assert "using existing" in again
+
+
+def test_help_groups_every_command_without_other_bucket(capsys):
+    assert main(["--help"]) == 0
+    out = capsys.readouterr().out
+    assert "\nOther:\n" not in out
+    assert "Start here:" in out and "Run the pipeline:" in out
+    assert "Check the lake:" in out and "Use the lake:" in out
+    for name in ("demo", "sync", "check", "mcp", "serve", "quote"):
+        assert f"\n  {name}" in out
+
+
+def test_mcp_print_config_outputs_ready_snippets(tmp_path, capsys):
+    import json
+
+    root = tmp_path / "lake"
+    assert main(["--root", str(root), "init"]) == 0
+    capsys.readouterr()
+
+    assert main(["--root", str(root), "mcp", "--print-config", "claude-code"]) == 0
+    out = capsys.readouterr()
+    assert "claude mcp add usequity --" in out.out
+    assert str(root.resolve()) in out.out
+    assert "Run this in a terminal:" in out.err
+
+    assert main(["--root", str(root), "mcp", "--print-config", "cursor"]) == 0
+    out = capsys.readouterr()
+    payload = json.loads(out.out)
+    assert "usequity" in payload["mcpServers"]
+    assert str(root.resolve()) in payload["mcpServers"]["usequity"]["args"]
+
+    assert main(["--root", str(root), "mcp", "--print-config", "vscode"]) == 0
+    out = capsys.readouterr()
+    payload = json.loads(out.out)
+    assert payload["servers"]["usequity"]["type"] == "stdio"

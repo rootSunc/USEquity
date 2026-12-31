@@ -463,11 +463,9 @@ def test_scheduled_history_retries_never_mask_current_errors(lake, monkeypatch):
         steps = {r["step"]: r for r in journal.steps(run["run_id"])}
         assert steps["retention"]["status"] == "success"
         assert steps["insider transactions"]["status"] == "success"
-        assert (
-            run["status"]
-            == steps["insider history"]["status"]
-            == ("degraded" if expected else "success")
-        )
+        assert run["status"] == "success"
+        assert run["reason"] == ("xml_retry" if expected else None)
+        assert steps["insider history"]["status"] == ("degraded" if expected else "success")
         counts = run["metadata"]["insider_xml"]
         assert counts["current"]["success"] == int(i == 0)
         history = counts["history"]

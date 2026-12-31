@@ -35,6 +35,7 @@ useq mark-lost --start
 useq mark-lost --withdraw
 useq mark-lost <dataset>
 useq mcp
+useq mcp --print-config
 useq query
 useq query --out
 useq query --snapshot
