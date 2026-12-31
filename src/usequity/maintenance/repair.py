@@ -47,6 +47,7 @@ __all__ = [
     "REMOVED",
     "Repair",
     "daily_bars",
+    "filing_facts",
     "filing_references",
     "fundamentals",
     "keep_removed",
@@ -258,6 +259,17 @@ def fundamentals(lake: Lake) -> Commit | None:
             if write.replace("fundamentals", rows) != rows.height:
                 raise ValueError("fundamentals: derived rows were rejected")
             return write.commit(message="fundamentals v2: EDGAR acceptance order")
+
+
+def filing_facts(lake: Lake, since: date, progress=lambda _line: None):
+    """Read the XBRL file of each stored report whose facts companyfacts left out."""
+    from usequity.steps import sec as sec_step
+    from usequity.steps.run import fetcher_for
+
+    fetcher = fetcher_for(lake)
+    if fetcher is None or sec_step.sec.NAME not in fetcher.policies:
+        raise ValueError("reading filings needs SEC; set its user_agent first")
+    return sec_step.fill_unreported_facts(lake, fetcher, since, progress=progress)
 
 
 def filing_references(lake: Lake, submissions: Path) -> tuple[pl.DataFrame, pl.DataFrame]:

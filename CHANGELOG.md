@@ -10,6 +10,10 @@ before refreshing an existing lake.
 
 ### Added
 
+- **Reports missing from SEC's companyfacts.** Daily updates now read the
+  filing's own XBRL file when companyfacts omits a 10-Q, 10-K, 20-F or
+  40-F. For reports already in the lake, run
+  `useq repair --filing-facts SINCE`.
 - **Daily release manifest.** After a successful manual sync or the final
   scheduled check, `useq sync` writes `meta/latest_release.json` for the
   latest settled session. The file ties the session date, dataset

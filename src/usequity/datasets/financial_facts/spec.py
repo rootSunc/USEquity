@@ -12,7 +12,8 @@ SPEC = DatasetSpec(
         "breakdowns), once per filing that reported it: a comparative or restated number "
         "appears again under each later filing, so `filed` says what was known when. "
         "`fiscal_year`, `fiscal_period` and `form` describe the filing, not the fact's "
-        "period. Values are as reported: no scaling, no sign changes."
+        "period. A filing SEC's companyfacts leaves out is read from its own XBRL file, "
+        "with no `frame`. Values are as reported: no scaling, no sign changes."
     ),
     columns={
         "cik": "VARCHAR",

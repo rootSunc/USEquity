@@ -10,7 +10,8 @@ is derived from the facts of the issuers that changed.
 * **Daily.** For each day from the last stored filing to yesterday, the form
   index says which followed issuers filed. Each of them is asked for its
   submissions; those that filed a periodic report are asked for their facts
-  too. Also recover earlier filings newly disseminated in this index,
+  too. A report companyfacts leaves out is read from its own XBRL file.
+  Also recover earlier filings newly disseminated in this index,
   without replacing previously stored historical submissions.
 
 Which issuers are followed: every CIK a known security points to, and every
@@ -37,6 +38,7 @@ from equitylake_core.source import Fetcher, FetchError, Request, gather
 from usequity.calendar import edgar_open
 from usequity.datasets import fundamentals
 from usequity.datasets.filings import sec as filings_sec
+from usequity.datasets.financial_facts import instance as instance_sec
 from usequity.datasets.financial_facts import sec as facts_sec
 from usequity.datasets.issuers.sec import CompanyTickers
 from usequity.sources import sec
@@ -54,6 +56,10 @@ FACTS_BATCH = 400
 PERIODIC = frozenset(
     {"10-K", "10-K/A", "10-Q", "10-Q/A", "20-F", "20-F/A", "40-F", "40-F/A", "10-KT", "10-QT"}
 )
+#: Filings read per snapshot when filling in facts; each file is up to 20 MB.
+FILINGS_BATCH = 40
+#: A filing that has no instance, or one that cannot be read: asking again will not help.
+NO_INSTANCE = frozenset({404, instance_sec.UNREADABLE})
 BULK_FILL = "bulk-fill"
 
 ISSUER_SCHEMA = {
@@ -611,6 +617,23 @@ def refresh(
                     fact_frames.append(
                         facts.select(list(facts_sec.FACT_SCHEMA)).filter(pl.col("filed") >= day)
                     )
+            if include_facts:
+                own, unread = _facts_from_filings(fetcher, selected, fact_frames)
+                hard = [exc for exc in unread if exc.status not in NO_INSTANCE]
+                if hard:
+                    report.blocked = (
+                        f"sec {day}: stopped ({len(hard)} filing(s) could not be read, first: "
+                        f"{hard[0]}); the day is asked for again next time"
+                    )
+                    report.notes.append(report.blocked)
+                    break
+                if unread:
+                    report.notes.append(
+                        f"sec {day}: {len(unread)} filing(s) have no readable facts of their own, "
+                        f"first: {unread[0]}"
+                    )
+                if not own.is_empty():
+                    fact_frames.append(own)
         fetched = time.monotonic()
         facts = _sourced(fact_frames, facts_sec.FACT_SCHEMA)
         filed = _sourced(filing_frames, filings_sec.FILING_SCHEMA)
@@ -633,6 +656,83 @@ def refresh(
             f"{facts.height:,} facts; asking {fetched - began:.0f} s, "
             f"writing {time.monotonic() - fetched:.0f} s"
         )
+    return report
+
+
+def _facts_from_filings(
+    fetcher: Fetcher, filed: pl.DataFrame, held: list[pl.DataFrame]
+) -> tuple[pl.DataFrame, list[FetchError]]:
+    """The facts of the periodic reports in *filed* that none of *held* mentions.
+
+    Companyfacts leaves some filings out for good, so those are read themselves.
+    """
+    owed = filed.filter(pl.col("form").is_in(list(PERIODIC)) & pl.col("is_inline_xbrl"))
+    for facts in held:
+        owed = owed.join(facts.select("accession").unique(), on="accession", how="anti")
+    if owed.is_empty():
+        return pl.DataFrame(schema=facts_sec.FACT_SCHEMA), []
+    rows, failed = _gathered(fetcher, instance_sec.FilingFacts(owed))
+    return (pl.DataFrame(schema=facts_sec.FACT_SCHEMA) if rows.is_empty() else rows), failed
+
+
+def unreported_facts(lake: Lake, since: date) -> pl.DataFrame:
+    """Stored periodic reports filed from *since* on, with XBRL, whose facts the lake lacks."""
+    filed = Lake.load(
+        lake,
+        "filings",
+        start=since,
+        columns=["cik", "accession", "form", "filed", "primary_document", "is_inline_xbrl"],
+        where=pl.col("form").is_in(list(PERIODIC)) & pl.col("is_inline_xbrl"),
+    )
+    held = Lake.load(lake, "financial_facts", start=since, columns=["accession"]).unique()
+    return filed.join(held, on="accession", how="anti").sort("filed", "accession")
+
+
+def fill_unreported_facts(
+    lake: Lake,
+    fetcher: Fetcher,
+    since: date,
+    *,
+    progress: Callable[[str], None] = lambda _line: None,
+) -> Report:
+    """Read the filings companyfacts left out, a batch and a snapshot at a time.
+
+    A stopped run keeps what it wrote, and the next one asks only for the rest.
+    """
+    report = Report()
+    owed = unreported_facts(lake, since)
+    accessions = owed["accession"].unique(maintain_order=True)
+    without = 0
+    for start in range(0, len(accessions), FILINGS_BATCH):
+        batch = owed.filter(
+            pl.col("accession").is_in(accessions[start : start + FILINGS_BATCH].implode())
+        )
+        rows, failed = _gathered(fetcher, instance_sec.FilingFacts(batch))
+        found = 0 if rows.is_empty() else rows["accession"].n_unique()
+        if found:
+            facts = _sourced([rows], facts_sec.FACT_SCHEMA)
+            with lake_lock(lake.root):
+                known = Lake.load(
+                    lake,
+                    "filings",
+                    where=pl.col("accession").is_in(facts["accession"].unique().implode()),
+                )
+                puts = {"financial_facts": facts, "fundamentals": _derive_for(lake, facts, known)}
+                run = f"sec-filing-facts-{batch['accession'][0]}"
+                commit = write_rows(lake, run, puts, "sec: facts read from the filings")
+            if commit is not None:
+                report.commits.append(commit)
+        hard = [exc for exc in failed if exc.status not in NO_INSTANCE]
+        if hard:
+            report.blocked = f"sec: stopped after {len(hard)} failed request(s), first: {hard[0]}"
+            report.notes.append(report.blocked)
+            break
+        without += batch["accession"].n_unique() - found
+        progress(
+            f"sec: {min(start + FILINGS_BATCH, len(accessions)):,} of {len(accessions):,} filings"
+        )
+    if without:
+        report.notes.append(f"sec: {without:,} filing(s) have no readable facts of their own")
     return report
 
 

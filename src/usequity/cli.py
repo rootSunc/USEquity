@@ -384,6 +384,14 @@ def _clean(args: argparse.Namespace) -> int:
 
 def _repair(args: argparse.Namespace) -> int:
     lake = open_lake(args.root)
+    if args.filing_facts:
+        if args.fundamentals or args.coverage_only:
+            raise ValueError("--filing-facts cannot be combined with another repair")
+        found = repair.filing_facts(lake, date.fromisoformat(args.filing_facts), print)
+        for note in found.notes:
+            print(note)
+        print(f"{len(found.commits)} snapshot(s) written")
+        return 1 if found.blocked else 0
     if args.fundamentals:
         if args.coverage_only:
             raise ValueError("--fundamentals cannot be combined with --coverage-only")
@@ -1106,6 +1114,11 @@ def clean_command(ctx: click.Context, **options: object) -> int:
 @cli.command("repair", help="apply today's rules to stored rows")
 @click.option("--fundamentals", is_flag=True, help="rebuild all SEC vintages in acceptance order")
 @click.option("--coverage-only", is_flag=True, help="record gaps from archived market responses")
+@click.option(
+    "--filing-facts",
+    metavar="SINCE",
+    help="read reports filed from this date on whose facts SEC's companyfacts left out",
+)
 @_detach_option
 @click.pass_context
 def repair_command(ctx: click.Context, **options: object) -> int:

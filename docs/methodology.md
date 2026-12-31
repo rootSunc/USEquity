@@ -377,6 +377,11 @@ amendments are excluded. Rows with unknown acceptance times are unavailable.
 After importing older SEC data, refresh stored quarters with
 `useq repair --fundamentals`.
 
+SEC's companyfacts service omits some reports, about one in twelve in
+2026. Daily updates read those from the filing's own XBRL file. For older
+reports, run `useq repair --filing-facts 2025-01-01`. It can be stopped
+and run again. These rows have no `frame`.
+
 ### `industry_classification`
 
 Look up an issuer's SEC SIC code. Historical coverage begins when the
