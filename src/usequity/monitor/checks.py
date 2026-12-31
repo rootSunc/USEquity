@@ -213,12 +213,39 @@ def inspect(lake, session, client, report):
     require(lake.snapshot() == snapshot, "lake changed during check")
 
 
+ODD_LOT_MAX_SHARES = 100
+ODD_LOT_MAX_SHARE_RATIO = 0.005
+
+
+def _is_odd_lot_noise(diff: dict) -> bool:
+    """True when a 15:42 bar-vs-SIP delta is explained by sub-round-lot odd-lot prints."""
+    trade_delta = diff["trade_delta"]
+    volume_delta = diff["volume_delta"]
+    if trade_delta <= 0 or volume_delta <= 0:
+        return False
+    # Exact 1-share TRF ('D') odd-lot prints omitted from the minute bar count.
+    if trade_delta == volume_delta and trade_delta <= diff["d_one_share_odd_lots"]:
+        return True
+    # Minor sub-round-lot odd-lot difference (< 100 shares and <= 0.5% of bar volume).
+    bar_volume = diff["bar_volume"]
+    return (
+        volume_delta < ODD_LOT_MAX_SHARES
+        and bar_volume > 0
+        and volume_delta / bar_volume <= ODD_LOT_MAX_SHARE_RATIO
+    )
+
+
+def material_volume_differences(volume: dict) -> list[dict]:
+    """Volume differences that are not explained by minor odd-lot bar exclusions."""
+    return [diff for diff in volume.get("differences", ()) if not _is_odd_lot_noise(diff)]
+
+
 def alerted(report):
     p, v = report["prices"], report["volume"]
     return bool(
         p["fields"]
         or p["stale_flags"]
-        or v["differences"]
+        or material_volume_differences(v)
         or v.get("eligible_without_bar")
         or v.get("ohlc_mismatch")
     )

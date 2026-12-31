@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from usequity.calendar import EASTERN, Session, sessions
-from usequity.monitor.checks import alerted
+from usequity.monitor.checks import alerted, material_volume_differences
 from usequity.monitor.service import AT, DIRECTORY
 
 
@@ -130,7 +130,7 @@ def measure(report, session, historical):
         ),
         "inconsistent totals",
     )
-    if changes or v["ohlc_mismatch"] or v["eligible_without_bar"]:
+    if material_volume_differences(v) or v["ohlc_mismatch"] or v["eligible_without_bar"]:
         require(report["status"] == "alert", "unflagged discrepancy")
     small = [x for x in changes if x["trade_delta"] == x["volume_delta"] in (1, 2)]
     return dict(

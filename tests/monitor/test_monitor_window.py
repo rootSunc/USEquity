@@ -50,7 +50,7 @@ def report(session):
         started="2027-01-22T13:00:00+00:00",
         finished="2027-01-22T13:10:00+00:00",
         version={"usequity": "test"},
-        status="clear" if session.early_close else "alert",
+        status="clear",
         prices=dict(compared=5, fields=[], stale_flags=[]),
         volume=volume,
     )
@@ -133,6 +133,8 @@ def test_corrupt_data_never_counts_as_completed(tmp_path, kind):
     elif kind == "negative":
         v["compared"] = -1
     elif kind == "silent":
+        v["differences"][0].update(trade_delta=2, volume_delta=200, bar_volume=1000)
+        v.update(trade_delta=2, volume_delta=200)
         data["status"] = "clear"
     elif kind == "minute_on_short_day":
         v["applicable"] = True

@@ -93,6 +93,7 @@ def summary(report):
         flag_disagreements=len(p["missing_flags"]) + len(p["stale_flags"]) if p else None,
         compared_1542=v.get("compared"),
         differences_1542=len(v["differences"]) if v else None,
+        material_differences_1542=len(checks.material_volume_differences(v)) if v else None,
         shares_1542=v.get("volume_delta"),
         trades_1542=v.get("trade_delta"),
         ohlc_mismatch_1542=len(v.get("ohlc_mismatch", [])) if v.get("applicable") else None,

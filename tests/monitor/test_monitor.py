@@ -246,6 +246,36 @@ def test_reference_truncation_or_adjustment():
 def test_no_gap_or_false_alert_on_a_clean_session():
     report = dict(prices=checks.prices({"ABC": ROW}, {"ABC": BASE}), volume={"differences": []})
     assert not checks.alerted(report)
+    # 1-share TRF ('D') odd-lot prints and minor sub-round-lot odd-lot deltas stay clear.
+    report["volume"]["differences"] = [
+        dict(
+            symbol="ABC",
+            trade_delta=2,
+            volume_delta=2.0,
+            bar_trades=80,
+            bar_volume=1172,
+            d_one_share_odd_lots=17,
+        ),
+        dict(
+            symbol="MU",
+            trade_delta=4,
+            volume_delta=22.0,
+            bar_trades=1632,
+            bar_volume=48597,
+            d_one_share_odd_lots=186,
+        ),
+    ]
+    assert not checks.alerted(report)
+    assert checks.material_volume_differences(report["volume"]) == []
+    # Material volume discrepancies (>= 100 shares, > 0.5%, or negative) still alert.
+    for material in (
+        dict(symbol="BIG", trade_delta=2, volume_delta=100.0, bar_trades=500, bar_volume=50000, d_one_share_odd_lots=5),
+        dict(symbol="PCT", trade_delta=1, volume_delta=10.0, bar_trades=50, bar_volume=500, d_one_share_odd_lots=0),
+        dict(symbol="NEG", trade_delta=-1, volume_delta=-1.0, bar_trades=50, bar_volume=5000, d_one_share_odd_lots=5),
+    ):
+        report["volume"]["differences"] = [material]
+        assert checks.alerted(report)
+    report["volume"]["differences"] = []
     report["volume"]["ohlc_mismatch"] = ["ABC"]
     assert checks.alerted(report)
 
