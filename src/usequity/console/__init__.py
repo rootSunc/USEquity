@@ -18,7 +18,7 @@ from equitylake_core.app import serve as core
 from equitylake_core.app.serve import Check, Console, Report
 
 from usequity import health, open_lake
-from usequity.console import operations
+from usequity.console import explore, operations
 from usequity.diagnostics import verify
 
 ASSETS = Path(__file__).with_name("assets")
@@ -125,9 +125,14 @@ def build(root: str | Path | None = None) -> Console:
 def _shell() -> str:
     """Share the console header and leave the Core application bundle intact."""
     shell = files(core).joinpath("static/index.html").read_text(encoding="utf-8")
-    link = '<a href="/ops" data-tab="ops" data-zh="运维" data-en="Operations">Operations</a>'
-    return shell.replace("</nav>", link + "</nav>").replace(
-        "</head>", '<link rel="stylesheet" href="/ops-assets/ops.css"></head>'
+    explore_link = (
+        '<a href="/explore" data-tab="explore" data-zh="研究探索" data-en="Explore">Explore</a>'
+    )
+    ops_link = '<a href="/ops" data-tab="ops" data-zh="运维" data-en="Operations">Operations</a>'
+    return (
+        shell.replace('<nav id="tabs">', '<nav id="tabs">' + explore_link)
+        .replace("</nav>", ops_link + "</nav>")
+        .replace("</head>", '<link rel="stylesheet" href="/ops-assets/ops.css"></head>')
     )
 
 
@@ -159,21 +164,67 @@ def _guide() -> str:
 
 def create_app(console: Console, *, allow_remote: bool = False, docs_dir: Path | None = None):
     """Add local GET routes inside Core's host and read-only middleware."""
+    from fastapi import HTTPException
     from fastapi.responses import HTMLResponse, RedirectResponse
     from fastapi.routing import APIRoute
     from fastapi.staticfiles import StaticFiles
 
     app = core.create_app(console, allow_remote=allow_remote)
     shell = _shell()
+    home = shell.replace("</body>", '<script src="/ops-assets/enhance.js" defer></script></body>')
     ops = shell.replace('href="#/', 'href="/#/').replace("/static/app.js", "/ops-assets/ops.js")
+    studio = shell.replace('href="#/', 'href="/#/').replace(
+        "/static/app.js", "/ops-assets/explore.js"
+    )
 
     async def index():
-        return HTMLResponse(shell)
+        return HTMLResponse(home)
 
     # Only the landing page needs a different shell.
     landing = next(i for i, route in enumerate(app.routes) if route.path == "/")
     app.routes[landing] = APIRoute("/", index, methods=["GET"], include_in_schema=False)
     app.mount("/ops-assets", StaticFiles(directory=ASSETS), name="ops-assets")
+
+    @app.get("/explore", response_class=HTMLResponse)
+    def research_studio():
+        return studio
+
+    @app.get("/api/explore/bootstrap")
+    def explore_bootstrap():
+        return explore.bootstrap(console)
+
+    @app.get("/api/explore/search")
+    def explore_search(q: str = "", status: str = "all", limit: int = 24):
+        return explore.search(console, q, status=status, limit=limit)
+
+    @app.get("/api/explore/security")
+    def explore_security(
+        symbol: str | None = None,
+        security_id: str | None = None,
+        adjust: str = "total_return",
+        range: str = "MAX",
+        as_of: str | None = None,
+    ):
+        try:
+            return explore.security_detail(
+                console,
+                symbol=symbol,
+                security_id=security_id,
+                adjust=adjust,
+                range_key=range,
+                as_of=as_of,
+            )
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    @app.get("/api/explore/sql")
+    def explore_sql(q: str = "", limit: int = explore.SQL_DEFAULT_LIMIT):
+        try:
+            return explore.run_sql(console, q, limit=limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @app.get("/ops", response_class=HTMLResponse)
     def dashboard():
@@ -196,6 +247,10 @@ def create_app(console: Console, *, allow_remote: bool = False, docs_dir: Path |
         if not (docs_dir / "operations/troubleshooting/index.html").is_file():
             raise ValueError("expected a documentation site built by scripts/check_docs.py")
         ops = ops.replace(
+            '<span class="meta" id="meta"></span>',
+            '<a class="meta" id="docs" href="/docs/" data-zh="文档" data-en="Docs">Docs</a>',
+        )
+        studio = studio.replace(
             '<span class="meta" id="meta"></span>',
             '<a class="meta" id="docs" href="/docs/" data-zh="文档" data-en="Docs">Docs</a>',
         )

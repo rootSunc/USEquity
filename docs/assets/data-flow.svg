@@ -1,135 +1,141 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-     viewBox="0 0 1000 288" width="1000" height="288" role="img" aria-labelledby="title description">
-  <title id="title">How data flows through USEquity</title>
-  <desc id="description">USEquity syncs market data, SEC filings and economic series to local
-    Parquet files managed by DuckLake. Read them with Python, DuckDB SQL or the useq CLI.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="360" viewBox="0 0 1100 360" role="img" aria-labelledby="title desc">
+  <title id="title">USEquity Local DuckLake Architecture</title>
+  <desc id="desc">Market data, SEC EDGAR filings, FINRA short data, Treasury and FRED series sync into local Parquet files managed by DuckLake, then serve Python/Polars, DuckDB SQL, the Web Research Studio, and AI Agents over MCP.</desc>
   <defs>
-    <radialGradient id="background" r=".65">
-      <stop stop-color="#153d48"/>
-      <stop offset=".55" stop-color="#102538"/>
-      <stop offset="1" stop-color="#0c192a"/>
-    </radialGradient>
-    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse" x="10" y="10">
-      <circle cx="10" cy="10" r="1" fill="#709bbd" opacity=".19"/>
-    </pattern>
-    <linearGradient id="edge">
-      <stop stop-color="#1b5867"/>
-      <stop offset=".49" stop-color="#348087"/>
-      <stop offset=".51" stop-color="#1e4f60"/>
-      <stop offset="1" stop-color="#123047"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d151e"/>
+      <stop offset="100%" stop-color="#091017"/>
     </linearGradient>
-    <linearGradient id="surface" x2="0" y2="1">
-      <stop stop-color="#1e6367"/>
-      <stop offset="1" stop-color="#0e313d"/>
+    <linearGradient id="coreCard" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#112a27"/>
+      <stop offset="100%" stop-color="#0d1a24"/>
     </linearGradient>
-    <g id="layer" stroke-width="1.6" stroke-linejoin="round">
-      <path d="M-104 0V10Q-104 14-97 17L-8 61Q0 65 8 61L97 17Q104 14 104 10V0Z"
-            fill="url(#edge)"/>
-      <path d="M-97-6L-8-50Q0-54 8-50L97-6Q111 0 97 6L8 50Q0 54-8 50L-97 6Q-111 0-97-6Z"
-            fill="url(#surface)"/>
-      <path d="M75 20L84 15.5M89 13L92 11.5" stroke="#adfce5" stroke-linecap="round" stroke-width="2.5"/>
-    </g>
-    <g id="arrow" stroke="currentColor" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M-9-7L0 0-9 7"/>
-    </g>
+    <linearGradient id="emerald" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#52ecc0"/>
+      <stop offset="100%" stop-color="#00896d"/>
+    </linearGradient>
     <style>
-      text { font: 560 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
-             letter-spacing: -.3px; fill: #eff7ff }
-      .icon { stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; fill: none }
-      .lake { fill: #a7f6de }
-      .stream { stroke-dasharray: 7 6 }
-      @keyframes sync { to { stroke-dashoffset: -13 } }
-      @media (prefers-reduced-motion: no-preference) {
-        .stream { animation: sync 1s linear 4 }
-      }
-      @media (prefers-color-scheme: light) {
-        #background stop:first-child { stop-color: #e0f6f1 }
-        #background stop:nth-child(2) { stop-color: #edf5fc }
-        #background stop:last-child { stop-color: #f6f9fc }
-        .frame { stroke: #ccd9e5 }
-        text { fill: #193550 }
-        .lake { fill: #006a59 }
-        .in { stroke: #226bb4; color: #226bb4 }
-        .out { stroke: #07816d; color: #07816d }
-        .in circle, .out circle { fill: currentColor }
-      }
-      @media (max-width: 540px) {
-        .icon { display: none }
-        text { font-size: 32px }
-        .sources { transform: translateX(-58px) }
-        .interfaces { transform: translateX(-48px) }
-      }
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .sec-lbl { fill: #698096; font-size: 11px; font-weight: 700; letter-spacing: 1.2px; }
+      .node-title { fill: #ecf3fa; font-size: 14px; font-weight: 680; }
+      .node-sub { fill: #8ba2b8; font-size: 11.5px; }
+      .pill-txt { fill: #4ae3b5; font-size: 11px; font-weight: 650; }
     </style>
   </defs>
-  <rect width="1000" height="288" rx="18" fill="url(#background)"/>
-  <rect class="frame" x=".5" y=".5" width="999" height="287" rx="18" fill="url(#dots)"/>
 
-  <!-- Sources -->
-  <g class="icon in" stroke="#8cceff" transform="translate(40 53)">
-    <path d="M4 13V4M4 28V23M15 5V0M15 20V14M26 16V9M26 30V25"/>
-    <path d="M1 13H7V23H1ZM12 5H18V14H12ZM23 16H29V25H23Z"/>
-    <path d="M4 72H19L27 80V102H4ZM18 72V81H27M10 88H21M10 94H18"/>
-    <path d="M1 160L10 149L18 155L30 142M1 175V170M10 175V161M19 175V166M28 175V156"/>
+  <rect x="0.5" y="0.5" width="1099" height="359" rx="18" fill="url(#bg)" stroke="#1f3040"/>
+  <ellipse cx="550" cy="180" rx="220" ry="130" fill="#3ee2b5" opacity="0.06"/>
+
+  <!-- Column Headers -->
+  <text x="40" y="38" class="sec-lbl">PUBLIC &amp; FREE-TIER SOURCES</text>
+  <text x="550" y="38" text-anchor="middle" class="sec-lbl" fill="#4ae3b5">LOCAL DUCKLAKE · PARQUET ENGINE</text>
+  <text x="1060" y="38" text-anchor="end" class="sec-lbl">QUERY &amp; RESEARCH INTERFACES</text>
+
+  <!-- Left Flow Connectors -->
+  <g fill="none" stroke="#2c7a7b" stroke-width="1.8" stroke-dasharray="5 5" opacity="0.85">
+    <path d="M294,88 C334,88 334,162 372,162"/>
+    <path d="M294,154 C334,154 334,174 372,174"/>
+    <path d="M294,220 C334,220 334,190 372,190"/>
+    <path d="M294,286 C334,286 334,206 372,206"/>
   </g>
-  <g class="sources">
-    <text x="88" y="76">Alpaca · Massive</text>
-    <text x="88" y="148">SEC EDGAR</text>
-    <text x="88" y="220">FINRA · FRED</text>
+  <!-- Right Flow Connectors -->
+  <g fill="none" stroke="#3ee2b5" stroke-width="1.8" stroke-dasharray="5 5" opacity="0.85">
+    <path d="M728,162 C766,162 766,88 806,88"/>
+    <path d="M728,174 C766,174 766,154 806,154"/>
+    <path d="M728,190 C766,190 766,220 806,220"/>
+    <path d="M728,206 C766,206 766,286 806,286"/>
   </g>
 
-  <g class="in" stroke="#649aba" stroke-width="2" fill="none" color="#9bdafe">
-    <path class="stream" d="M298 68H307C341 68 321 140 357 140H377M298 140H357
-             M298 212H307C341 212 321 140 357 140"/>
-    <g fill="#9bdafe" stroke="none">
-      <circle cx="298" cy="68" r="4"/><circle cx="298" cy="140" r="4"/><circle cx="298" cy="212" r="4"/>
-    </g>
-    <use xlink:href="#arrow" x="377" y="140"/>
+  <!-- Left Source Cards -->
+  <g transform="translate(36, 58)">
+    <rect width="258" height="58" rx="11" fill="#131e2a" stroke="#243647"/>
+    <rect x="14" y="14" width="30" height="30" rx="8" fill="#13332e"/>
+    <path d="M23,37 V23 M29,35 V20 M35,38 V26" stroke="#4ae3b5" stroke-width="2" stroke-linecap="round"/>
+    <text x="56" y="27" class="node-title">Alpaca &amp; Massive</text>
+    <text x="56" y="45" class="node-sub">Full-market 2016+ · Free tiers</text>
+  </g>
+  <g transform="translate(36, 124)">
+    <rect width="258" height="58" rx="11" fill="#131e2a" stroke="#243647"/>
+    <rect x="14" y="14" width="30" height="30" rx="8" fill="#13332e"/>
+    <path d="M22,20 h10 l4,4 v14 h-14 z M25,29 h8 M25,33 h6" fill="none" stroke="#4ae3b5" stroke-width="1.8" stroke-linejoin="round"/>
+    <text x="56" y="27" class="node-title">SEC EDGAR</text>
+    <text x="56" y="45" class="node-sub">GAAP/IFRS · Form 4 · 13F · No key</text>
+  </g>
+  <g transform="translate(36, 190)">
+    <rect width="258" height="58" rx="11" fill="#131e2a" stroke="#243647"/>
+    <rect x="14" y="14" width="30" height="30" rx="8" fill="#13332e"/>
+    <path d="M21,36 v-7 h3 v7 z M27,36 v-14 h3 v14 z M33,36 v-10 h3 v10 z" fill="#4ae3b5"/>
+    <text x="56" y="27" class="node-title">FINRA Short Data</text>
+    <text x="56" y="45" class="node-sub">Daily short volume &amp; interest · No key</text>
+  </g>
+  <g transform="translate(36, 256)">
+    <rect width="258" height="58" rx="11" fill="#131e2a" stroke="#243647"/>
+    <rect x="14" y="14" width="30" height="30" rx="8" fill="#13332e"/>
+    <path d="M21,35 l5,-6 l4,3 l7,-9" fill="none" stroke="#4ae3b5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="56" y="27" class="node-title">Treasury, FRED &amp; Yahoo</text>
+    <text x="56" y="45" class="node-sub">Yield curve · VIX · Watchlist · No key</text>
   </g>
 
-  <!-- Local tables and price history -->
-  <g transform="translate(500 100)">
-    <use xlink:href="#layer" y="50" stroke="#487b95"/>
-    <use xlink:href="#layer" y="25" stroke="#60afa9"/>
-    <use xlink:href="#layer" stroke="#88edd3"/>
-    <g stroke="#79cebf" stroke-width="1" opacity=".38" fill="none">
-      <path id="grid" d="M-80 8L16-40M-64 16L32-32M-48 24L48-24M-32 32L64-16M-16 40L80-8"/>
-      <use xlink:href="#grid" transform="scale(-1 1)"/>
+  <!-- Center DuckLake Hub -->
+  <g transform="translate(372, 58)">
+    <rect width="356" height="256" rx="16" fill="url(#coreCard)" stroke="#246c5c" stroke-width="1.4"/>
+    <!-- Brand Stacked Diamond Layers -->
+    <g transform="translate(136, 22)">
+      <path d="M42,2 L82,22 L42,42 L2,22 Z" fill="url(#emerald)"/>
+      <path d="M2,34 L42,54 L82,34 L82,42 L42,62 L2,42 Z" fill="#23b691" opacity="0.9"/>
+      <path d="M2,50 L42,70 L82,50 L82,58 L42,78 L2,58 Z" fill="#127c63" opacity="0.85"/>
     </g>
-    <g fill="#86f6ce" stroke="#86f6ce" stroke-width="2" stroke-linecap="round">
-      <path d="M-60-8V12M-20-24V12M0-40V-4M40-44V-12M60-68V-25"/>
-      <rect x="-64" y="-3" width="8" height="10" rx="1"/>
-      <rect x="-24" y="-16" width="8" height="19" rx="1"/>
-      <rect x="-4" y="-33" width="8" height="22" rx="1"/>
-      <rect x="36" y="-37" width="8" height="18" rx="1"/>
-      <rect x="56" y="-59" width="8" height="26" rx="1"/>
-    </g>
-    <g stroke="#ffc19e" stroke-width="2" stroke-linecap="round" fill="#ffc19e">
-      <path d="M-40-7V20M20-38V-7"/>
-      <rect x="-44" y="-1" width="8" height="14" rx="1"/>
-      <rect x="16" y="-29" width="8" height="13" rx="1"/>
-    </g>
-  </g>
-  <text class="lake" x="500" y="256" text-anchor="middle">DuckLake · Parquet</text>
+    <text x="178" y="128" text-anchor="middle" fill="#f3f9fc" font-size="20" font-weight="760" letter-spacing="-0.4">USEquity DuckLake</text>
+    <text x="178" y="149" text-anchor="middle" fill="#89b5ac" font-size="12.5" class="mono">33 datasets · 442M+ rows · Parquet</text>
 
-  <!-- Query interfaces -->
-  <g class="out" stroke="#5aaea7" stroke-width="2" fill="none" color="#8ce5cd">
-    <path class="stream" d="M623 140H640C676 140 656 68 692 68H706M640 140H706
-             M640 140C676 140 656 212 692 212H706"/>
-    <circle cx="623" cy="140" r="4" fill="#8ce5cd" stroke="none"/>
-    <use xlink:href="#arrow" x="706" y="68"/>
-    <use xlink:href="#arrow" x="706" y="140"/>
-    <use xlink:href="#arrow" x="706" y="212"/>
+    <!-- 3 Guarantee Pills -->
+    <g transform="translate(22, 168)">
+      <rect width="312" height="26" rx="7" fill="#0d1922" stroke="#1f3b3a"/>
+      <circle cx="14" cy="13" r="3.5" fill="#4ae3b5"/>
+      <text x="26" y="17" fill="#d8ebe7" font-size="12">Stable <tspan class="mono" fill="#4ae3b5">security_id</tspan> across renames &amp; reuse</text>
+    </g>
+    <g transform="translate(22, 200)">
+      <rect width="312" height="26" rx="7" fill="#0d1922" stroke="#1f3b3a"/>
+      <circle cx="14" cy="13" r="3.5" fill="#ff7a82"/>
+      <text x="26" y="17" fill="#d8ebe7" font-size="12">CRSP-style <tspan class="mono" fill="#ff949a">delisting_return</tspan> &amp; OTC payouts</text>
+    </g>
+    <g transform="translate(22, 232)">
+      <rect width="312" height="26" rx="7" fill="#0d1922" stroke="#1f3b3a"/>
+      <circle cx="14" cy="13" r="3.5" fill="#f5b942"/>
+      <text x="26" y="17" fill="#d8ebe7" font-size="12">Point-in-time <tspan class="mono" fill="#f5b942">as_of</tspan> &amp; reproducible snapshots</text>
+    </g>
   </g>
-  <g class="icon out" stroke="#89e8cd" transform="translate(738 53)">
-    <path d="M8 7L0 15L8 23M23 7L31 15L23 23M19 2L12 28"/>
-    <ellipse cx="15" cy="78" rx="13" ry="5.5"/>
-    <path d="M2 78V96A13 5.5 0 0 0 28 96V78M2 87A13 5.5 0 0 0 28 87"/>
-    <rect x="0" y="147" width="31" height="24" rx="3"/>
-    <path d="M7 154L12 159L7 164M17 164H24"/>
+
+  <!-- Right Output Cards -->
+  <g transform="translate(806, 58)">
+    <rect width="258" height="58" rx="11" fill="#131e2a" stroke="#243647"/>
+    <rect x="14" y="14" width="30" height="30" rx="8" fill="#13332e"/>
+    <text x="29" y="34" text-anchor="middle" fill="#4ae3b5" font-size="13" font-weight="700" class="mono">&lt;/&gt;</text>
+    <text x="56" y="27" class="node-title">Python &amp; Polars</text>
+    <text x="56" y="45" class="node-sub" fill="#8ba2b8">lake.load() · lazy scans · OpenBB</text>
   </g>
-  <g class="interfaces">
-    <text x="786" y="76">Python · Polars</text>
-    <text x="786" y="148">DuckDB SQL</text>
-    <text x="786" y="220">useq CLI</text>
+  <g transform="translate(806, 124)">
+    <rect width="258" height="58" rx="11" fill="#131e2a" stroke="#243647"/>
+    <rect x="14" y="14" width="30" height="30" rx="8" fill="#13332e"/>
+    <ellipse cx="29" cy="23" rx="7" ry="3" fill="none" stroke="#4ae3b5" stroke-width="1.8"/>
+    <path d="M22,23 v12 c0,2 14,2 14,0 v-12" fill="none" stroke="#4ae3b5" stroke-width="1.8"/>
+    <text x="56" y="27" class="node-title">DuckDB SQL &amp; CLI</text>
+    <text x="56" y="45" class="node-sub">Millisecond queries · useq query</text>
+  </g>
+  <g transform="translate(806, 190)">
+    <rect width="258" height="58" rx="11" fill="#131e2a" stroke="#243647"/>
+    <rect x="14" y="14" width="30" height="30" rx="8" fill="#13332e"/>
+    <rect x="20" y="21" width="18" height="14" rx="2.5" fill="none" stroke="#4ae3b5" stroke-width="1.8"/>
+    <path d="M20,25 h18" stroke="#4ae3b5" stroke-width="1.5"/>
+    <text x="56" y="27" class="node-title">Web Research Studio</text>
+    <text x="56" y="45" class="node-sub">Charts · Lineage · SQL · useq serve</text>
+  </g>
+  <g transform="translate(806, 256)">
+    <rect width="258" height="58" rx="11" fill="#131e2a" stroke="#243647"/>
+    <rect x="14" y="14" width="30" height="30" rx="8" fill="#13332e"/>
+    <path d="M29,20 l2.5,6.5 L38,29 l-6.5,2.5 L29,38 l-2.5,-6.5 L20,29 l6.5,-2.5 Z" fill="none" stroke="#4ae3b5" stroke-width="1.7" stroke-linejoin="round"/>
+    <text x="56" y="27" class="node-title">AI Agents (MCP)</text>
+    <text x="56" y="45" class="node-sub">Claude · Cursor · Anti-hallucination</text>
   </g>
 </svg>

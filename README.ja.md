@@ -1,94 +1,152 @@
 <div align="center">
 
-# USEquity：生存者バイアスのない米国株データ
+<img src="docs/assets/logo.svg" width="60" height="60" alt="USEquity ロゴ">
 
-**バックテスト向けのオープンソース米国株データベース。CRSP / Compustat のローカル代替として、Python・DuckDB SQL・AI エージェント（MCP）から使えます。**
+# USEquity
 
-[![CI](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/usequity?label=PyPI&style=flat-square&color=0969da)](https://pypi.org/project/usequity/)
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-0969da?style=flat-square)](pyproject.toml)
-[![Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-1a7f37?style=flat-square)](LICENSE)
-[![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-0a7a6a?style=flat-square)](https://rootsunc.github.io/USEquity/)
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rootSunc/USEquity/blob/main/examples/quickstart.ipynb)
+### CRSP・Compustat のローカル代替となる、オープンソース米国株データベース
 
-**[ドキュメント](https://rootsunc.github.io/USEquity/)** · **[使い方](docs/en/getting-started/quickstart.md)** · **[Python と SQL](docs/en/query/guide.md)** · **[データ仕様](docs/methodology.md)** · **[Notebook](examples/quickstart.ipynb)**
+**生存者バイアスのないバックテストへ。上場廃止銘柄・ティッカー変更履歴・CRSP 式の上場廃止リターン・EDGAR 受理時刻ベース（Point-in-Time）の財務データをローカル Parquet + DuckLake で。**
+
+<sub>`4.42億行超` · `33 データセット` · `21,500+ 上場廃止銘柄` · `Point-in-Time SEC` · `Python · DuckDB SQL · Web Studio · MCP`</sub>
+
+<br>
+
+[![PyPI](https://img.shields.io/pypi/v/usequity?label=PyPI&style=for-the-badge&color=00775f&labelColor=0d151e)](https://pypi.org/project/usequity/)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-00775f?style=for-the-badge&labelColor=0d151e)](pyproject.toml)
+[![Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-00775f?style=for-the-badge&labelColor=0d151e)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/rootSunc/USEquity/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0d151e)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
+[![Open in Colab](https://img.shields.io/badge/Colab-今すぐ試す-f59e0b?style=for-the-badge&logo=googlecolab&logoColor=white&labelColor=0d151e)](https://colab.research.google.com/github/rootSunc/USEquity/blob/main/examples/quickstart.ipynb)
+
+**[ドキュメント](https://rootsunc.github.io/USEquity/)** · **[60 秒クイックスタート](#60-秒クイックスタート)** · **[Web 研究スタジオ](#ローカル-web-研究スタジオ)** · **[AI / MCP](#ai-エージェントと-mcp)** · **[33 データセット](#33-データセットとアーキテクチャ)**
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **日本語** | [Español](README.es.md) | [Français](README.fr.md)
 
-```sh
-uvx --from usequity useq demo
-```
+<br>
 
-<img src="docs/assets/useq-demo.gif" width="900" alt="ターミナルで uvx --from usequity useq demo を実行し、DuckDB SQL で上場廃止リターンを照会するデモ。">
+<img src="docs/assets/useq-demo.gif" width="960" alt="USEquity Web 研究スタジオのデモ：SIVB の −100% 上場廃止リターン、FB から META へのティッカー変更と再利用 ETF の分離、Point-in-Time SEC 財務データと DuckDB SQL、4.42億行のカバレッジ・ヒートマップ。">
+
+<br>
+
+**API キー不要・クローン不要で今すぐ実行：**
+
+```sh
+uvx --from usequity useq demo --open
+```
 
 </div>
 
-## 実際の米国株データで見る生存者バイアス
+---
 
-2016 年最初の取引日に、上場していた米国普通株 4,569 銘柄を均等額で購入し、10 年間保有したとします。2025 年末までに 2,059 銘柄が取引所から姿を消しました。現在も残る銘柄だけで計算すると、リターンは **+185.6%** ではなく **+219.4%** となり、約 34 ポイント過大になります。上場廃止時の受取額は残りの銘柄に再投資し、金額が不明な場合は最終終値を使います。[計算スクリプト](examples/survivorship_bias.py)
+## 実際の米国株データで見る生存者バイアス（+34.8 ポイント過大評価）
 
-## 特長
-
-- **当時の上場銘柄で検証** — `universe="listed_common"` を指定すると、各取引日に上場していた普通株を選べます。その後に上場廃止となった銘柄も含みます。
-- **ティッカー変更をまたいで追跡** — `META` で 2022 年 6 月の日足を検索すると、同じ `security_id` の下で [FB と META の両方](docs/assets/ticker-history.svg)の株価を取得できます。
-- **大引け時点の財務情報を参照** — `fundamentals` の `as_of` に UTC オフセット付きの取引終了日時を指定すると、EDGAR がその後に受理した書類や訂正報告書を除外できます。
-- **分析結果を再現** — `snapshot` でデータのバージョンを固定できます。長期の研究では、スナップショットの期限が切れる前に[入力データを保存](docs/en/query/guide.md#reproduce-a-result)しておくと、後で 1 行ずつ照合できます。
-
-## クイックスタート
-
-**1. 1 コマンドで上場廃止バイアスを体験する**
-
-リポジトリのクローンも API キーも不要です。Python 3.11 以上と [uv](https://docs.astral.sh/uv/)（または `pip install usequity`）があれば、すぐに実行できます。
-
-```sh
-uvx --from usequity useq demo
-```
-
-（または `pip install usequity && useq demo --open` でブラウザーのコンソールも開けます。[Google Colab](https://colab.research.google.com/github/rootSunc/USEquity/blob/main/examples/quickstart.ipynb) でも実行可能です。）
-
-毎日、各銘柄の比率を均等に戻します。2024 年 1 月のリターンは、最終終値で評価すると **+11.59%**、上場廃止時の受取額を反映すると **−2.41%** です。
+2016 年最初の取引日に上場していた米国普通株 **4,649 銘柄**を均等額で購入し、10 年間保有した場合、2025 年末までに **2,133 銘柄（45.9%）が取引所から姿を消しました**（`SIVB`・`BBBY` の破綻、`TWTR`・`ATVI`・`SPLK` の買収など）。現在も残る銘柄だけで計算すると、リターンは **+185.8%** ではなく **+220.7%** となり、**+34.8 ポイント**も過大評価されます。
 
 <p align="center">
-<img src="docs/assets/delisting-returns.svg#ja" width="900" alt="2024 年 1 月に 10,000 ドルで始めた架空のポートフォリオ。月末の評価額は最終終値で計算すると 11,159 ドル、1 月 12 日の現金買収の対価を反映すると 9,759 ドルです。">
+  <img src="docs/assets/survivorship-bias-real.svg#ja" width="960" alt="2016–2025 米国株全市場の生存者バイアス実測グラフ：全 4,649 銘柄は +185.8%（$28,581）、存続 2,516 銘柄のみでは +220.7%（$32,065）となり +34.8 ポイント過大評価。">
 </p>
 
-**2. Python で差が生じた理由を調べる**
+| 保有期間 | 購入銘柄数 | 期間中に上場廃止 | 全銘柄（実測） | 存続銘柄のみ | 過大評価 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **2016–2020** | 4,649 | 1,387 (29.8%) | +85.7% | +89.8% | **+4.2 pp** |
+| **2021–2025** | 4,947 | 1,330 (26.9%) | +40.2% | +45.6% | **+5.4 pp** |
+| **2016–2025** | 4,649 | 2,133 (45.9%) | **+185.8%** | **+220.7%** | **+34.8 pp** |
 
-1 月 12 日、`DEAD` の終値は前日比で約 1% 上昇しましたが、現金買収の対価はその終値の半額でした。`uv run python` を実行し、Polars のデータフレームで 2 つのリターンと算出根拠を確認します。
+<sub>上場廃止時の受取額は残りの銘柄に再投資し、不明分は最終終値を使用。[`examples/survivorship_bias.py`](examples/survivorship_bias.py) で再現できます。</sub>
+
+---
+
+## ローカル Web 研究スタジオ
+
+`useq serve --open`（または `useq demo --open`）でローカル専用・読み取り専用の Web 研究スタジオが起動します。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/assets/console-delisting.png"><img src="docs/assets/console-delisting.png" alt="SIVB の −100% 上場廃止イベント画面"></a>
+      <br><b>上場廃止銘柄を完全保持（<code>SIVB −100%</code>）</b><br>
+      <sub>破綻・買収までの全推移と CRSP 式の <code>delisting_return</code> / <code>delisting_basis</code> を可視化。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/assets/console-explore.png"><img src="docs/assets/console-explore.png" alt="FB から META へのティッカー変更と衝突分離画面"></a>
+      <br><b>ティッカー変更と再利用分離（<code>FB → META</code>）</b><br>
+      <sub><code>security_id</code> で <code>FB → META</code> を連続追跡し、同一コードを再利用した別 ETF を分離。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/assets/console-returns.png"><img src="docs/assets/console-returns.png" alt="Point-in-Time SEC 財務と DuckDB SQL スタジオ"></a>
+      <br><b>Point-in-Time SEC 財務 + DuckDB SQL</b><br>
+      <sub><code>as_of</code> で当時の SEC 開示内容を再現し、ブラウザーから読み取り専用 SQL をミリ秒実行。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/assets/console-overview.png"><img src="docs/assets/console-overview.png" alt="33 データセット・4.42億行の月次カバレッジ・ヒートマップ"></a>
+      <br><b>4.42 億行・10 年カバレッジ・ヒートマップ</b><br>
+      <sub>33 データセットの月次行数密度・欠損・DuckLake スナップショットを一望。</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><b>日次運用・データ品質チェック画面（<code>/ops</code>）を見る</b></summary>
+<br>
+<p align="center"><img src="docs/assets/console-ops.png" width="900" alt="USEquity 運用ダッシュボード"></p>
+</details>
+
+---
+
+## USEquity vs. `yfinance` vs. WRDS (CRSP / Compustat)
+
+| 機能 | **USEquity** | `yfinance` | WRDS (CRSP / Compustat) |
+| --- | :---: | :---: | :---: |
+| 生存者バイアスのない歴史的ユニバース（`listed_common`・`liquid_common`・`market_cap`） | ✅ | ❌ | ✅ |
+| CRSP 式の上場廃止リターン（`delisting_return`・`otc_settlements`） | ✅ | ❌ | ✅ |
+| 安定キー `security_id` によるティッカー変更・再利用の追跡（`FB` → `META`） | ✅ | ❌ | ✅ |
+| EDGAR 受理時刻で厳密に絞る Point-in-Time 財務データ（`as_of`） | ✅ | ❌ | ✅ |
+| ローカル DuckDB SQL + Polars + Web 研究スタジオ | ✅ | ❌ | ❌ *（リモートのみ）* |
+| ハルシネーション防止ガードレール付き AI エージェント MCP サーバー | ✅ | ❌ | ❌ |
+| 再現可能なスナップショット凍結（`useq snapshot`） | ✅ | ❌ | ❌ |
+| コスト | **無料・Apache 2.0** | 無料 *（非公式）* | 機関向け有償 |
+
+---
+
+## 60 秒クイックスタート
+
+```sh
+uvx --from usequity useq demo --open
+```
+
+<p align="center">
+  <img src="docs/assets/cli-quickstart.gif" width="880" alt="uvx --from usequity useq demo --open と DuckDB SQL 実行のターミナルデモ">
+</p>
 
 ```python
 from usequity import open_lake
 
 lake = open_lake("sample-lake")
 rows = lake.load("returns", symbols=["DEAD"], start="2024-01-12")
-print(rows.select("ret", "delisting_return", "delisting_basis"))
+print(rows.select("trade_date", "symbol", "ret", "delisting_return", "delisting_basis"))
 ```
 
 <details>
-<summary>上場廃止となった 2 銘柄を DuckDB SQL で比較する</summary>
+<summary>サンプルポートフォリオの対比チャート（+11.59% vs −2.41%）と補足</summary>
 
-```sh
-uv run useq --root sample-lake query "
-  SELECT symbol, trade_date, delisting_return, delisting_basis
-  FROM returns
-  WHERE delisting_return IS NOT NULL
-  ORDER BY trade_date"
-```
+<p align="center"><img src="docs/assets/delisting-returns.svg#ja" width="860" alt="2024年1月のサンプル試算：最終終値 $11,159 対 上場廃止対価込み $9,759"></p>
 
-`DEAD` の上場廃止リターンは現金買収（`cash_merger`）により −50% です。`LATE` は最終終値（`last_close`）を受取額と仮定しているため、上場廃止リターンは 0% です。
+- ティッカー変更の仕組み：[FB と META](docs/assets/ticker-history.svg) · 引け後決算の扱い：[ニューヨーク時間 16:05](docs/assets/earnings-timing.svg)
+- レイク不要の簡易取得：`usequity.bars("AAPL", start="2024-01-01", adjust="split", lake=False)`（Yahoo 非公式 API・現行銘柄のみ）
+- [Google Colab](https://colab.research.google.com/github/rootSunc/USEquity/blob/main/examples/quickstart.ipynb) · [分析サンプル集](examples/README.md)
 
 </details>
 
-**3. ブラウザーでデータを確認する**
-
-ターミナルに戻って `uv run useq --root sample-lake serve --open` を実行し、**Overview** で [`returns` テーブル](docs/assets/console-returns.png)を開きます。同じデータで[モメンタムや決算発表後の株価の動き](examples/README.md)も分析できます。
+---
 
 ## AI エージェントと MCP
 
-USEquity には、金融データ特有のハルシネーションを防ぐ読み取り専用 MCP サーバー（`useq mcp`）が組み込まれています（未調整株価の警告、財務データの `as_of` 必須化、件数と打ち切りの正確な返却、読み取り専用 DuckDB SQL）。
+USEquity は金融ハルシネーションを防ぐ読み取り専用 MCP サーバー（`useq mcp`）を標準搭載しています。
 
 <p align="center">
-<img src="docs/assets/mcp-guardrails.svg" width="900" alt="AI エージェントが読み取り専用 MCP ガードレール経由で USEquity を検索する構成図。">
+  <img src="docs/assets/mcp-guardrails.svg" width="960" alt="USEquity 読み取り専用 MCP ガードレール構成図">
 </p>
 
 ```json
@@ -102,45 +160,32 @@ USEquity には、金融データ特有のハルシネーションを防ぐ読�
 }
 ```
 
-## データソースと日々の更新
+<sub>本データレイク（<code>~/usequity</code>）を構築後は <code>"--root", "sample-lake"</code> を外してください。詳細：[MCP と統合ガイド](docs/en/query/integrations.md)</sub>
+
+---
+
+## 33 データセットとアーキテクチャ
 
 <p align="center">
-<img src="docs/assets/data-flow.svg" width="900" alt="USEquity は株価、SEC 提出書類、経済指標をローカルの Parquet ファイルに保存します。DuckLake が管理し、Python、DuckDB SQL、useq コマンドから参照できます。">
+  <img src="docs/assets/data-flow.svg" width="960" alt="USEquity DuckLake アーキテクチャ図">
 </p>
-
-USEquity は [33 種類のデータセット](docs/methodology.md)を扱います。[データソースを設定](docs/en/getting-started/configuration.md)し、実データ用に別のデータレイクを作成します。既定の保存先は `~/usequity` です。
 
 | データソース | 主なデータ | 利用条件 |
 | --- | --- | --- |
-| Alpaca、Massive（旧 Polygon.io） | 2016 年以降の市場全体の日足、公式終値、株式分割、配当 | 無料プランあり（両社の API キー） |
-| SEC EDGAR | 財務諸表、内部者取引（Form 4）、機関投資家の保有銘柄（13F）、FTD | 氏名とメールアドレス（キー不要） |
-| FINRA | 取引所外での空売り出来高、空売り残高 | キー不要 |
-| 米国財務省、FRED | 米国債の利回り曲線、VIX、実効 FF 金利 | キー不要 |
-
-SEC データを同期する前に、`SEC_USER_AGENT` に氏名と連絡先メールアドレスを設定します。初回の全件ダウンロードは約 3 GB です。`init` は初回のみ実行します。以後は `sync` で直近の取引日を確認し、欠損分の取得を再試行します。
-
-> **Windows ではデータレイクのディレクトリを移動、改名、コピーしないでください。** コピーも元のファイルを参照するため、コピーのクリーンアップで元のデータが削除されるおそれがあります。
+| **SEC EDGAR** | 財務諸表、Form 4、13F 保有銘柄、FTD | 氏名・メール（`SEC_USER_AGENT`）· **キー不要** |
+| **FINRA** | 取引所外空売り出来高・空売り残高 | **キー不要** |
+| **米国財務省・FRED** | 国債利回り曲線、VIX、HY スプレッド、FF 金利 | **キー不要** |
+| **Yahoo プラグイン**（[`usequity-yahoo`](plugins/yahoo/README.md)） | ウォッチリスト日足・分割・配当 | **キー不要** *（非公式）* |
+| **Alpaca**・**Massive** *（旧 Polygon.io）* | 2016 年以降の全市場日足・公式終値・上場廃止履歴 | **無料プランあり** *（API キー）* |
 
 ```sh
-uv run useq init
-uv run useq doctor
-uv run useq sources
-uv run useq sync
-uv run useq status
+pip install usequity
+useq init && useq doctor && useq sources
+useq sync && useq serve --open
 ```
 
-[過去の株価を取得](docs/en/getting-started/quickstart.md#add-price-history) · [定期更新](docs/en/operations/runbook.md#schedule-a-daily-sync) · [欠損の確認](docs/en/operations/runbook.md)
+> **Windows での注意：** データレイクのディレクトリを移動・改名・コピーしないでください。
 
-## よくある質問
+[ドキュメント](https://rootsunc.github.io/USEquity/) · [データ仕様](docs/methodology.md) · [データソース設定](docs/en/getting-started/configuration.md) · [OpenBB 連携](plugins/openbb/README.md) · [中国 A 株向け CNEquity](https://github.com/rootSunc/CNEquity) · [開発ガイド](docs/en/development.md) · [変更履歴](CHANGELOG.md) · [セキュリティ](SECURITY.md)
 
-**データレイクを作らずに株価を取得できますか？** `import usequity` の後に `usequity.bars("AAPL", start="2024-01-01", lake=False)` を実行すると、Yahoo Finance の非公式 API から未調整の日足を取得できます。現在のティッカーを使うため、上場廃止銘柄の履歴は含まれません。[Yahoo プラグイン](plugins/yahoo/README.md)でウォッチリストを同期することもできます。
-
-**取引終了後に発表された決算はいつ反映されますか？** サンプルの `WIN` が決算を発表したのは[ニューヨーク時間の 1 月 17 日 16:05](docs/assets/earnings-timing.svg) です。この日の取引は終了していたため、`reaction_date` は翌取引日の 1 月 18 日になります。
-
-**AI アシスタントからも検索できますか？** MCP クライアントからリポジトリのルートで `uv run useq --root sample-lake mcp` を起動すると、サンプルを読み取り専用で参照できます。「1 月 12 日に上場廃止となった銘柄と、その上場廃止リターンは？」と質問してみてください。[MCP と OpenBB の設定](docs/en/query/integrations.md)
-
-## ドキュメントと参加方法
-
-[開発ガイド](docs/en/development.md) · [貢献ガイド](CONTRIBUTING.md) · [変更履歴](CHANGELOG.md) · [セキュリティ](SECURITY.md) · [中国 A 株向け CNEquity](https://github.com/rootSunc/CNEquity)
-
-コードのライセンスは [Apache 2.0](LICENSE) です。データには各提供元の利用規約が適用されます。本プロジェクトは投資助言を提供しません。
+<sub>コードは <a href="LICENSE">Apache 2.0</a> ライセンスです。各データ提供元の利用規約が適用されます。本プロジェクトは投資助言を提供しません。</sub>

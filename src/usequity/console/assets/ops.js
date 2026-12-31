@@ -6,8 +6,10 @@
   main.classList.add("ops");
   main.closest(".viz-root").classList.add("ops-page");
   const language = document.getElementById("lang");
+  const urlParams = new URLSearchParams(location.search);
+  const urlLang = urlParams.get("lang");
   const saved = localStorage.getItem("lake-console-lang");
-  let zh = saved ? saved === "zh" : navigator.languages.some(l => l.startsWith("zh"));
+  let zh = urlLang ? urlLang === "zh" : saved ? saved === "zh" : navigator.languages.some(l => l.startsWith("zh"));
   let data;
   let loading = false;
   let loadFailed = false;
@@ -592,7 +594,8 @@
     render();
   });
   const html = document.documentElement;
-  const theme = localStorage.getItem("lake-console-theme");
+  const urlTheme = urlParams.get("theme");
+  const theme = urlTheme === "dark" || urlTheme === "light" ? urlTheme : localStorage.getItem("lake-console-theme");
   if (theme) html.dataset.theme = theme;
   const themeButton = document.getElementById("theme");
   themeButton.innerHTML = icon("moon") + icon("sun");

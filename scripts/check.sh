@@ -95,7 +95,7 @@ assert commands["useq"].load() is commands["usequity"].load()
 assert contracts.path_for().resolve().is_relative_to(root / "site")
 assert contracts.committed() == contracts.build()
 assert console.ASSETS.resolve().is_relative_to(root / "site")
-assert all((console.ASSETS / name).is_file() for name in ("ops.js", "ops.css", "guides.json"))
+assert all((console.ASSETS / name).is_file() for name in ("ops.js", "ops.css", "guides.json", "explore.js", "enhance.js"))
 PYTHON
 if [ "$tests" = yes ]; then
     uv run --no-sync pytest

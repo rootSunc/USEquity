@@ -1,94 +1,150 @@
 <div align="center">
 
-# USEquity: datos de la bolsa de EE. UU. sin sesgo de supervivencia
+<img src="docs/assets/logo.svg" width="60" height="60" alt="Logotipo de USEquity">
 
-**Base de datos local y de código abierto para backtesting. Una alternativa a CRSP y Compustat con Python, DuckDB SQL y agentes de IA (MCP).**
+# USEquity
 
-[![CI](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/usequity?label=PyPI&style=flat-square&color=0969da)](https://pypi.org/project/usequity/)
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-0969da?style=flat-square)](pyproject.toml)
-[![Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-1a7f37?style=flat-square)](LICENSE)
-[![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-0a7a6a?style=flat-square)](https://rootsunc.github.io/USEquity/)
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/rootSunc/USEquity/blob/main/examples/quickstart.ipynb)
+### La alternativa local y de código abierto a CRSP y Compustat.
 
-**[Documentación](https://rootsunc.github.io/USEquity/)** · **[Inicio rápido](docs/en/getting-started/quickstart.md)** · **[Python y SQL](docs/en/query/guide.md)** · **[Datos](docs/methodology.md)** · **[Notebook](examples/quickstart.ipynb)**
+**Datos bursátiles de EE. UU. sin sesgo de supervivencia: acciones excluidas, cambios de símbolo, rentabilidades de salida tipo CRSP y fundamentales SEC point-in-time en Parquet + DuckLake.**
+
+<sub>`442M+ filas` · `33 datasets` · `21,500+ acciones excluidas` · `SEC as_of exacto` · `Python · DuckDB SQL · Web Studio · MCP`</sub>
+
+<br>
+
+[![PyPI](https://img.shields.io/pypi/v/usequity?label=PyPI&style=for-the-badge&color=00775f&labelColor=0d151e)](https://pypi.org/project/usequity/)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-00775f?style=for-the-badge&labelColor=0d151e)](pyproject.toml)
+[![Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-00775f?style=for-the-badge&labelColor=0d151e)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/rootSunc/USEquity/ci.yml?branch=main&style=for-the-badge&label=CI&labelColor=0d151e)](https://github.com/rootSunc/USEquity/actions/workflows/ci.yml)
+[![Open in Colab](https://img.shields.io/badge/Colab-Probar_ahora-f59e0b?style=for-the-badge&logo=googlecolab&logoColor=white&labelColor=0d151e)](https://colab.research.google.com/github/rootSunc/USEquity/blob/main/examples/quickstart.ipynb)
+
+**[Documentación](https://rootsunc.github.io/USEquity/)** · **[Inicio en 60 s](#pruébalo-en-60-segundos)** · **[Research Studio](#research-studio-local)** · **[IA / MCP](#agentes-de-ia-y-mcp)** · **[33 Datasets](#33-datasets-y-arquitectura)**
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | **Español** | [Français](README.fr.md)
 
-```sh
-uvx --from usequity useq demo
-```
+<br>
 
-<img src="docs/assets/useq-demo.gif" width="900" alt="Demostración en la terminal de uvx --from usequity useq demo y una consulta de rentabilidades por exclusión con DuckDB SQL.">
+<img src="docs/assets/useq-demo.gif" width="960" alt="Recorrido interactivo de USEquity Research Studio: SIVB −100% sin valor, linaje FB a META sin colisiones, fundamentales SEC point-in-time con DuckDB SQL y mapa de cobertura de 442M de filas.">
+
+<br>
+
+**Pruébalo ahora sin claves de API ni clonar el repositorio:**
+
+```sh
+uvx --from usequity useq demo --open
+```
 
 </div>
 
-## El sesgo de supervivencia con datos reales
+---
 
-Imagina que compras a partes iguales las 4569 acciones ordinarias que cotizaban en EE. UU. en la primera sesión de 2016 y las mantienes diez años. A finales de 2025, 2059 ya no cotizaban en bolsa. Si solo cuentas las que siguen cotizando, la rentabilidad sube del **+185,6 %** al **+219,4 %**, unos 34 puntos porcentuales de más. Los pagos por exclusión se reinvierten en las demás acciones. Si se desconoce el importe, se usa el último cierre. [Script del cálculo](examples/survivorship_bias.py)
+## El sesgo de supervivencia en datos reales: +34,8 pp inflados
 
-## Funciones principales
-
-- **Selección histórica de acciones** — Con `universe="listed_common"` obtienes las acciones ordinarias que cotizaban en cada sesión, incluidas las que dejaron de cotizar después.
-- **Cambios de símbolo** — Al consultar las cotizaciones diarias de `META` de junio de 2022, puedes recuperar los precios de [FB y META](docs/assets/ticker-history.svg) con el mismo `security_id`.
-- **Información disponible al cierre** — Al consultar `fundamentals`, indica en `as_of` la hora de cierre con el desfase respecto a UTC. Se excluyen los informes y las correcciones que EDGAR aceptó después.
-- **Resultados reproducibles** — Fija la versión de los datos con `snapshot`. Para estudios largos, [guarda los datos de entrada](docs/en/query/guide.md#reproduce-a-result) antes de que caduque la instantánea. Luego podrás verificarlos fila por fila.
-
-## Inicio rápido
-
-**1. Ejecuta la demo de sesgo de exclusión en un comando**
-
-Sin clonar el repositorio y sin claves de API. Con Python 3.11+ y [uv](https://docs.astral.sh/uv/) (o `pip install usequity`):
-
-```sh
-uvx --from usequity useq demo
-```
-
-*(O `pip install usequity && useq demo --open` para abrir la consola web local, o pruébalo en [Google Colab](https://colab.research.google.com/github/rootSunc/USEquity/blob/main/examples/quickstart.ipynb).)*
-
-La cartera se reequilibra a partes iguales cada día. En enero de 2024, su rentabilidad fue del **+11,59 %** según el último cierre de cada acción. Al incluir los pagos por exclusión de bolsa, pasó al **−2,41 %**.
+Si compras a partes iguales las **4.649 acciones ordinarias** que cotizaban en EE. UU. al inicio de 2016 y las mantienes diez años, **2.133 (45,9%) dejaron de cotizar** antes de finales de 2025 (`SIVB`, `BBBY`, `TWTR`, `ATVI`, `SPLK`). Omitirlas infla el rendimiento acumulado de **+185,8%** a **+220,7%** (**+34,8 puntos porcentuales**).
 
 <p align="center">
-<img src="docs/assets/delisting-returns.svg#es" width="900" alt="La cartera simulada empieza enero de 2024 con 10 000 USD. Termina con 11 159 USD al último cierre o 9759 USD si se incluye el pago de la adquisición del 12 de enero.">
+  <img src="docs/assets/survivorship-bias-real.svg#es" width="960" alt="Sesgo de supervivencia real 2016–2025 en EE. UU.: +185,8% con todo el mercado frente a +220,7% solo con supervivientes (+34,8 pp inflados).">
 </p>
 
-**2. Identifica el origen de la diferencia con Python**
+| Periodo | Acciones iniciales | Excluidas antes del fin | Todo el mercado | Solo supervivientes | Sobreestimación |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **2016–2020** | 4.649 | 1.387 (29,8%) | +85,7% | +89,8% | **+4,2 pp** |
+| **2021–2025** | 4.947 | 1.330 (26,9%) | +40,2% | +45,6% | **+5,4 pp** |
+| **2016–2025** | 4.649 | 2.133 (45,9%) | **+185,8%** | **+220,7%** | **+34,8 pp** |
 
-El 12 de enero, `DEAD` cerró con una subida cercana al 1 %, pero la empresa compradora solo pagó en efectivo la mitad del precio de cierre. Ejecuta `uv run python` para ver ambas rentabilidades y el criterio de valoración en un DataFrame de Polars.
+<sub>Los pagos por exclusión se reinvierten en el resto de la cartera. Reproducible con [`examples/survivorship_bias.py`](examples/survivorship_bias.py).</sub>
+
+---
+
+## Research Studio local
+
+Ejecuta `useq serve --open` (o `useq demo --open`) para abrir el estudio web local de solo lectura con búsqueda de acciones activas y excluidas, gráficos interactivos, fundamentales SEC `as_of` y consola DuckDB SQL.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/assets/console-delisting.png"><img src="docs/assets/console-delisting.png" alt="Acción excluida SIVB con −100% de rentabilidad de salida"></a>
+      <br><b>Acciones excluidas conservadas (<code>SIVB −100%</code>)</b><br>
+      <sub>Historial completo más <code>delisting_return</code> y <code>delisting_basis</code> estilo CRSP.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/assets/console-explore.png"><img src="docs/assets/console-explore.png" alt="Linaje de símbolos FB a META sin colisiones"></a>
+      <br><b>Linaje de símbolos sin colisiones (<code>FB → META</code>)</b><br>
+      <sub>Un único <code>security_id</code> une <code>FB</code> y <code>META</code> aislando los ETF que reutilizaron los tickers.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/assets/console-returns.png"><img src="docs/assets/console-returns.png" alt="Fundamentales SEC point-in-time y DuckDB SQL Studio"></a>
+      <br><b>SEC Point-in-Time + DuckDB SQL</b><br>
+      <sub>Consulta 10-K/10-Q por corte exacto <code>as_of</code> y ejecuta SQL <code>SELECT</code> en milisegundos.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/assets/console-overview.png"><img src="docs/assets/console-overview.png" alt="Mapa de cobertura mensual de 10 años sobre 442M de filas"></a>
+      <br><b>442M filas · Mapa de cobertura de 10 años</b><br>
+      <sub>Supervisa cobertura mensual, huecos e instantáneas DuckLake en los 33 datasets.</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><b>Ver el panel de Operaciones diarias y verificaciones de calidad (<code>/ops</code>)</b></summary>
+<br>
+<p align="center"><img src="docs/assets/console-ops.png" width="900" alt="Panel de Operaciones de USEquity"></p>
+</details>
+
+---
+
+## USEquity vs. `yfinance` vs. WRDS (CRSP / Compustat)
+
+| Capacidad | **USEquity** | `yfinance` | WRDS (CRSP / Compustat) |
+| --- | :---: | :---: | :---: |
+| Universos históricos sin sesgo (`listed_common`, `liquid_common`, `market_cap`) | ✅ | ❌ | ✅ |
+| Rentabilidades por exclusión CRSP (`delisting_return`, `otc_settlements`) | ✅ | ❌ | ✅ |
+| Seguimiento de cambios y reutilización de tickers (`FB` → `META`) | ✅ | ❌ | ✅ |
+| Fundamentales SEC point-in-time por marca exacta EDGAR (`as_of`) | ✅ | ❌ | ✅ |
+| DuckDB SQL local + Polars + Web Research Studio | ✅ | ❌ | ❌ *(solo remoto)* |
+| Servidor MCP de solo lectura con salvaguardas anti-alucinación | ✅ | ❌ | ❌ |
+| Instantáneas reproducibles y verificables (`useq snapshot`) | ✅ | ❌ | ❌ |
+| Coste | **Gratis · Apache 2.0** | Gratis *(no oficial)* | Licencia empresarial |
+
+---
+
+## Pruébalo en 60 segundos
+
+```sh
+uvx --from usequity useq demo --open
+```
+
+<p align="center">
+  <img src="docs/assets/cli-quickstart.gif" width="880" alt="Demostración en terminal de uvx --from usequity useq demo --open y DuckDB SQL">
+</p>
 
 ```python
 from usequity import open_lake
 
 lake = open_lake("sample-lake")
 rows = lake.load("returns", symbols=["DEAD"], start="2024-01-12")
-print(rows.select("ret", "delisting_return", "delisting_basis"))
+print(rows.select("trade_date", "symbol", "ret", "delisting_return", "delisting_basis"))
 ```
 
 <details>
-<summary>Comparar las dos exclusiones de bolsa con DuckDB SQL</summary>
+<summary>Gráfico de la cartera de ejemplo (+11,59 % vs −2,41 %) y detalles</summary>
 
-```sh
-uv run useq --root sample-lake query "
-  SELECT symbol, trade_date, delisting_return, delisting_basis
-  FROM returns
-  WHERE delisting_return IS NOT NULL
-  ORDER BY trade_date"
-```
+<p align="center"><img src="docs/assets/delisting-returns.svg#es" width="860" alt="Cartera simulada de 10 000 $: 11 159 $ al último cierre frente a 9 759 $ con pagos por exclusión"></p>
 
-El pago en efectivo por `DEAD` supone una rentabilidad del −50 % al dejar de cotizar (`cash_merger`). Para `LATE`, el ejemplo estima un pago igual al último cierre (`last_close`), lo que da una rentabilidad del 0 % por la exclusión.
+- Cambios de símbolo: [FB y META](docs/assets/ticker-history.svg) · Resultados tras el cierre: [16:05 hora de Nueva York](docs/assets/earnings-timing.svg)
+- Sin crear un lago: `usequity.bars("AAPL", start="2024-01-01", adjust="split", lake=False)` (Yahoo no oficial; solo tickers activos)
+- [Google Colab](https://colab.research.google.com/github/rootSunc/USEquity/blob/main/examples/quickstart.ipynb) · [Ejemplos](examples/README.md)
 
 </details>
 
-**3. Explora los datos en el navegador**
-
-Vuelve a la terminal, ejecuta `uv run useq --root sample-lake serve --open` y abre la [tabla `returns`](docs/assets/console-returns.png) en **Overview**. Con los mismos datos puedes analizar [el momentum y la evolución del precio tras el anuncio de resultados](examples/README.md).
+---
 
 ## Agentes de IA y MCP
 
-USEquity incluye un servidor MCP de solo lectura (`useq mcp`) con salvaguardas financieras integradas: avisos de precios sin ajustar, corte obligatorio `as_of` para fundamentales de la SEC, paginación transparente y DuckDB SQL bloqueado a `SELECT`.
-
 <p align="center">
-<img src="docs/assets/mcp-guardrails.svg" width="900" alt="Agente de IA consultando USEquity mediante salvaguardas MCP de solo lectura.">
+  <img src="docs/assets/mcp-guardrails.svg" width="960" alt="Salvaguardas MCP de solo lectura de USEquity">
 </p>
 
 ```json
@@ -102,45 +158,32 @@ USEquity incluye un servidor MCP de solo lectura (`useq mcp`) con salvaguardas f
 }
 ```
 
-## Fuentes de datos y actualizaciones diarias
+<sub>Retira <code>"--root", "sample-lake"</code> tras crear tu lago completo en <code>~/usequity</code>. Ver [guía MCP y cotizaciones](docs/en/query/integrations.md).</sub>
+
+---
+
+## 33 datasets y arquitectura
 
 <p align="center">
-<img src="docs/assets/data-flow.svg" width="900" alt="USEquity guarda cotizaciones, documentos de la SEC e indicadores económicos en archivos Parquet locales gestionados por DuckLake. Puedes consultarlos con Python, DuckDB SQL o el comando useq.">
+  <img src="docs/assets/data-flow.svg" width="960" alt="Arquitectura local DuckLake de USEquity">
 </p>
-
-USEquity ofrece [33 conjuntos de datos](docs/methodology.md). [Configura las fuentes](docs/en/getting-started/configuration.md) y crea un lago independiente para los datos de mercado. La ubicación predeterminada es `~/usequity`.
 
 | Fuente | Datos principales | Acceso |
 | --- | --- | --- |
-| Alpaca y Massive *(antes Polygon.io)* | Precios diarios de todo el mercado desde 2016, cierres oficiales, desdoblamientos y dividendos | Planes gratuitos disponibles (claves de API) |
-| SEC EDGAR | Estados financieros, operaciones de directivos (Form 4), 13F y FTD | Nombre y correo electrónico (sin clave) |
-| FINRA | Volumen de ventas en corto fuera de bolsa y posiciones cortas abiertas | Sin clave |
-| Tesoro de EE. UU. y FRED | Curva de rendimientos, VIX y tipo efectivo de los fondos federales | Sin clave |
-
-Antes de sincronizar los datos de la SEC, indica tu nombre y correo de contacto en `SEC_USER_AGENT`. La primera descarga completa ocupa unos 3 GB. Ejecuta `init` una sola vez. Después, `sync` revisa las sesiones recientes y vuelve a solicitar los datos pendientes.
-
-> **En Windows, no muevas, renombres ni copies el directorio del lago de datos.** La copia sigue apuntando a los archivos originales y al limpiarla podrías borrarlos.
+| **SEC EDGAR** | Estados financieros, Form 4, 13F y FTD | Nombre y correo (`SEC_USER_AGENT`) · **Sin clave** |
+| **FINRA** | Ventas en corto diarias y posiciones abiertas | **Sin clave** |
+| **Tesoro EE. UU. y FRED** | Curva de tipos, VIX, diferencial HY, fed funds | **Sin clave** |
+| **Complemento Yahoo** ([`usequity-yahoo`](plugins/yahoo/README.md)) | Lista de seguimiento diaria | **Sin clave** *(no oficial)* |
+| **Alpaca** y **Massive** *(antes Polygon.io)* | Mercado completo desde 2016 e historial de exclusiones | **Planes gratuitos** *(claves de API)* |
 
 ```sh
-uv run useq init
-uv run useq doctor
-uv run useq sources
-uv run useq sync
-uv run useq status
+pip install usequity
+useq init && useq doctor && useq sources
+useq sync && useq serve --open
 ```
 
-[Precios históricos](docs/en/getting-started/quickstart.md#add-price-history) · [Actualizaciones programadas](docs/en/operations/runbook.md#schedule-a-daily-sync) · [Comprobar la cobertura](docs/en/operations/runbook.md)
+> **En Windows:** no muevas, renombres ni copies el directorio del lago de datos.
 
-## Preguntas frecuentes
+[Documentación](https://rootsunc.github.io/USEquity/) · [Metodología](docs/methodology.md) · [Configuración](docs/en/getting-started/configuration.md) · [OpenBB](plugins/openbb/README.md) · [CNEquity (China A-shares)](https://github.com/rootSunc/CNEquity) · [Desarrollo](docs/en/development.md) · [Cambios](CHANGELOG.md) · [Seguridad](SECURITY.md)
 
-**¿Puedo consultar precios sin crear un lago de datos?** Tras ejecutar `import usequity`, llama a `usequity.bars("AAPL", start="2024-01-01", lake=False)` para obtener precios diarios sin ajustar. La API no oficial de Yahoo Finance usa los símbolos actuales y omite las acciones que dejaron de cotizar. El [complemento de Yahoo](plugins/yahoo/README.md) también permite sincronizar una lista de seguimiento.
-
-**¿Qué sesión se usa si los resultados se publican después del cierre?** En el ejemplo, `WIN` publica sus resultados [el 17 de enero a las 16:05, hora de Nueva York](docs/assets/earnings-timing.svg). El mercado ya había cerrado, por lo que `reaction_date` corresponde a la sesión siguiente, el 18 de enero.
-
-**¿Puedo consultar el ejemplo con un asistente de IA?** Configura el cliente MCP para que ejecute `uv run useq --root sample-lake mcp` desde la raíz del repositorio. Tendrás acceso de solo lectura. Prueba a preguntar «¿Qué acción dejó de cotizar el 12 de enero y cuál fue su rentabilidad por exclusión?». [Configuración de MCP y OpenBB](docs/en/query/integrations.md)
-
-## Documentación y comunidad
-
-[Desarrollo](docs/en/development.md) · [Cómo contribuir](CONTRIBUTING.md) · [Cambios](CHANGELOG.md) · [Seguridad](SECURITY.md) · [CNEquity para las acciones A de China](https://github.com/rootSunc/CNEquity)
-
-El código se distribuye bajo la licencia [Apache 2.0](LICENSE). Los datos están sujetos a las condiciones de cada proveedor. Este proyecto no ofrece asesoramiento de inversión.
+<sub>Código bajo licencia <a href="LICENSE">Apache 2.0</a>. Los datos están sujetos a las condiciones de cada proveedor. No constituye asesoramiento de inversión.</sub>

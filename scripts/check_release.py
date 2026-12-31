@@ -323,7 +323,7 @@ if prior:
         note = folder / "migrations" / dist.version / f"{name}.md"
         assert note.is_file(), f"missing migration note: {note.name}"
 assert console.ASSETS.resolve().is_relative_to(site)
-assert all((console.ASSETS / name).is_file() for name in ("ops.js", "ops.css", "guides.json"))
+assert all((console.ASSETS / name).is_file() for name in ("ops.js", "ops.css", "guides.json", "explore.js", "enhance.js"))
 assert usequity_yahoo.PLUGIN.vendor.name == "yahoo"
 
 openbb_dist = distribution("openbb-usequity")

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Research Studio in `useq serve`.** Added a read-only `/explore` tab to the local Web Console for searching active and delisted securities, inspecting full ticker lineage and reused-ticker collision isolation (e.g., `FB` → `META`), plotting interactive total-return / split-adjusted / raw close charts with CRSP delisting return callouts, time-traveling point-in-time SEC fundamentals with `as_of`, and running sandboxed `SELECT`-only DuckDB SQL queries directly in the browser.
+
+### Changed
+
+- **Unified Web Console UI and UX.** Harmonized all `useq serve` views (`Explore`, `Overview`, `Dataset`, `Runs`, `Checks`, and `Operations`) under a cohesive emerald-slate light/dark design system, masked home directory paths to `~/...` in the header, added dataset search and category filters on Overview, and made long dataset methodology descriptions collapsible with inline code formatting.
+- **README showcase and product visuals.** Restructured the English and localized READMEs with a live product-tour GIF, a real 2016–2025 US equity survivorship-bias chart, a 2×2 Research Studio screenshot gallery, and updated architecture and MCP guardrail diagrams.
+
 ## [1.1.0] — 2027-01-01 · Corrected historical returns, identities and valuations, with a daily release manifest
 
 USEquity 1.1.0 corrects historical returns, security identities and
