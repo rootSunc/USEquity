@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.0] — 2027-01-01 · Corrected historical returns, identities and valuations, with a daily release manifest
+
 USEquity 1.1.0 corrects historical returns, security identities and
 valuations. These corrections can change backtest results and membership
 in the `market_cap` universe. Follow the
@@ -179,6 +181,11 @@ Pause scheduled updates and record the current snapshot with `useq status`.
 Preview repairs with `useq upgrade`, then run `useq upgrade --apply` and
 `useq sync`. Allow space for a second copy of the affected tables. New
 lakes record their creation version and skip repairs for earlier releases.
+
+Then run `useq repair --fundamentals` for the net income correction. To add
+reports missing from SEC's companyfacts, run `useq repair --filing-facts
+2026-01-01`; it reads one file per report and can be stopped and run again.
+Finish with `useq sync` to rebuild valuations.
 
 Dataset columns and keys are unchanged. Reader version 6 adds the new
 universe without changing the receipt format. To reproduce an earlier
