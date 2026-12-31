@@ -70,7 +70,8 @@ useq status
 
 Installation registers a system timer for this lake, by default at 06:30 New York time.
 A checkout installs a pinned copy of its current commit. Reinstall after an upgrade to
-switch the timer to the new code. `useq schedule remove` removes the timer and keeps the lake.
+switch the timer to the new code. The new copy must read the lake before it replaces the
+timer; if the system refuses it, the previous timer stays. `useq schedule remove` removes the timer and keeps the lake.
 Use `useq sync` to update manually. A write waits for other writers and can expire old snapshots.
 
 ## Where to look

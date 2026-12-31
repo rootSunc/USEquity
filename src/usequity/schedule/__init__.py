@@ -27,6 +27,7 @@ from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from equitylake_core.app import install as core_install
 from equitylake_core.app.install import InstallError, Pinned, installed_from, pin
 from equitylake_core.app.schedule import ScheduleError, Timer, timer_name
 
@@ -38,6 +39,7 @@ __all__ = [
     "LOG",
     "Pinned",
     "ScheduleError",
+    "check_install",
     "claim",
     "due",
     "install",
@@ -113,14 +115,24 @@ def claim(root: Path, at: time, now: datetime | None = None) -> date | None:
 
 
 def install(root: Path, at: time, executable: str) -> Timer:
-    found = timer(root, at, executable)
-    previous = installed(root)
-    if previous is not None and previous.argv != found.argv:
-        # Same name, other command (a new pinned path or time): replace it.
-        previous.remove()
+    """Schedule *executable*; a timer already there stays until the new one is confirmed."""
+    wanted = timer(root, at, executable).argv
+    found = installed(root) or timer(root, at, executable)
+    if hasattr(found, "replace"):
+        found.replace(wanted)
+    else:  # core 0.4: no way back when the new entry is refused
+        if found.argv != wanted:
+            found.remove()
+            found.argv = wanted
+        found.install()
     _remove_daily_job(root)
-    found.install()
     return found
+
+
+def check_install(root: Path, executable: str) -> None:
+    """Refuse an *executable* that cannot read the lake at *root*."""
+    if hasattr(core_install, "check_command"):  # core 0.5
+        core_install.check_command([executable, "--root", str(root.resolve()), "schedule", "check"])
 
 
 def remove(root: Path) -> bool:

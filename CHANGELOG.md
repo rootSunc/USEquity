@@ -56,6 +56,10 @@ before refreshing an existing lake.
   local lakes run one at a time and may wait for memory pressure to ease.
 - **Release notes.** GitHub release titles now summarize the main change.
   Links to guides and contracts in the notes open the files for that release.
+- **Safer timer upgrades.** `useq schedule install` first checks that the new
+  install can read the lake. If the system scheduler refuses the new timer,
+  the previous one goes back in. This needs `equitylake-core` 0.5.
+  `useq schedule check` runs the same read check by hand.
 
 ### Fixed
 

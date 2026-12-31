@@ -463,6 +463,10 @@ def _schedule(args: argparse.Namespace) -> int:
         )
         print(f"queued today's update as job {job.job_id[:8]}")
         return 0
+    if args.action == "check":
+        open_lake(root).summary()  # every table's files, as this install reads them
+        print(f"{root}: readable")
+        return 0
     found = schedule.timer(root)
     if found.backend is None:
         print(f"useq: no system scheduler is known on this platform ({sys.platform})")
@@ -474,6 +478,7 @@ def _schedule(args: argparse.Namespace) -> int:
             print(f"installed usequity at commit {pinned.commit} for the schedule")
             if pinned.edits:
                 print("  uncommitted changes in the checkout are not part of it")
+        schedule.check_install(root, pinned.executable)
         found = schedule.install(root, at, pinned.executable)
         print(f"installed {found.name} ({found.kind}): sync daily from {at:%H:%M} New York")
         print(f"  runs   {' '.join(found.argv)}  (every minute)")
@@ -1155,7 +1160,7 @@ def readiness_report_command(ctx: click.Context, journal: Path | None, trial: st
 
 
 @cli.command("schedule", help="run `sync` every day")
-@click.argument("action", type=click.Choice(["install", "status", "remove", "tick"]))
+@click.argument("action", type=click.Choice(["install", "status", "remove", "check", "tick"]))
 @click.option("--at", default="06:30", help="New York time to run at, HH:MM (default: 06:30)")
 @click.pass_context
 def schedule_command(ctx: click.Context, **options: object) -> int:

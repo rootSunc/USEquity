@@ -153,15 +153,34 @@ def test_install_replaces_the_old_daily_job_and_remove_takes_the_timer_away(tmp_
     (old / f"{label}.plist").write_bytes(b"old")
     found = schedule.install(root, time(6, 30), "/opt/usequity")
     assert not (old / f"{label}.plist").exists()
-    assert ["launchctl", "bootout"] == calls[0][:2]
+    assert ["launchctl", "bootout"] in [call[:2] for call in calls]
     assert found.plist.exists() and loaded[0]
     assert schedule.installed(root).argv == found.argv
     moved = schedule.install(root, time(7, 0), "/opt/usequity")
     assert (
         schedule.scheduled_at(schedule.installed(root)) == "07:00" == schedule.scheduled_at(moved)
     )
+
+    def refused(self, argv, *, input=None):
+        if argv[1] == "bootstrap" and b"/opt/broken" in self.plist.read_bytes():
+            raise schedule.ScheduleError("refused", "refused")
+        return run(self, argv, input=input)
+
+    if hasattr(schedule.Timer, "replace"):  # core 0.5
+        monkeypatch.setattr(schedule.Timer, "run", refused)
+        with pytest.raises(schedule.ScheduleError):
+            schedule.install(root, time(8, 0), "/opt/broken")
+        assert schedule.installed(root).argv == moved.argv and loaded[0]
     assert schedule.remove(root) is True
     assert schedule.installed(root) is None and schedule.remove(root) is False
+
+
+def test_schedule_check_reads_the_lake(tmp_path, capsys):
+    root = str(tmp_path / "lake")
+    assert main(["--root", root, "init"]) == 0
+    assert main(["--root", root, "schedule", "check"]) == 0
+    assert "readable" in capsys.readouterr().out
+    assert main(["--root", str(tmp_path / "none"), "schedule", "check"]) != 0
 
 
 def test_a_platform_without_a_known_scheduler_says_so(tmp_path, monkeypatch, capsys):
