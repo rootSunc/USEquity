@@ -23,6 +23,8 @@ before refreshing an existing lake.
   Only the tables a closing read needs are checked, and `release_id` stays
   the same while they do. This needs `equitylake-core` 0.5. Cleanup
   keeps the snapshot the file names until a newer release replaces it.
+  `usequity.query.release.data_versions()` gives the rule versions of this install;
+  a higher one in the file means newer rules wrote the lake.
 - **Liquid common stocks.** Use `universe="liquid_common"` in Python or
   `liquid_common_members()` in DuckDB SQL to select up to 1,000 common
   stocks by dollar volume over the previous 21 trading sessions. ETFs

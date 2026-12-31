@@ -25,10 +25,19 @@ AVAILABLE = find_spec("equitylake_core.release") is not None
 if AVAILABLE:
     from equitylake_core.release import build_release, publish_release, stable_lake_id
 
-__all__ = ["AVAILABLE", "RELEASE_FILE", "blocking", "session_release"]
+__all__ = ["AVAILABLE", "RELEASE_FILE", "blocking", "data_versions", "session_release"]
 
 _DAILY = ("daily_bars", "returns", "market_breadth", "valuation_metrics")
 _REQUIRED = (*_DAILY, "adj_factors", "securities", "security_attributes", "trading_calendar")
+
+
+def data_versions() -> dict[str, str]:
+    """The rule version of each derived table, as this install computes it.
+
+    Compare it with ``data_versions`` in a lake's ``meta/latest_release.json``: a
+    higher version there means the lake was written by newer rules than these.
+    """
+    return {name: f"v{derived.version}" for name, derived in DERIVATIONS.items()}
 
 
 def blocking(findings: Iterable[dict]) -> tuple[str, ...]:
@@ -114,9 +123,7 @@ def session_release(
         session=latest,
         snapshot=version,
         required=_REQUIRED,
-        data_versions={
-            name: f"v{DERIVATIONS[name].version}" for name in _REQUIRED if name in DERIVATIONS
-        },
+        data_versions={name: v for name, v in data_versions().items() if name in _REQUIRED},
         issues=problems,
         now=moment,
     )

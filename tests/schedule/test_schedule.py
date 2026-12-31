@@ -166,7 +166,7 @@ def test_install_replaces_the_old_daily_job_and_remove_takes_the_timer_away(tmp_
             raise schedule.ScheduleError("refused", "refused")
         return run(self, argv, input=input)
 
-    if hasattr(schedule.Timer, "replace"):  # core 0.5
+    if hasattr(schedule.Timer, "swap"):  # core 0.5
         monkeypatch.setattr(schedule.Timer, "run", refused)
         with pytest.raises(schedule.ScheduleError):
             schedule.install(root, time(8, 0), "/opt/broken")

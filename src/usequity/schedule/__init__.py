@@ -118,8 +118,8 @@ def install(root: Path, at: time, executable: str) -> Timer:
     """Schedule *executable*; a timer already there stays until the new one is confirmed."""
     wanted = timer(root, at, executable).argv
     found = installed(root) or timer(root, at, executable)
-    if hasattr(found, "replace"):
-        found.replace(wanted)
+    if hasattr(found, "swap"):
+        found.swap(wanted)
     else:  # core 0.4: no way back when the new entry is refused
         if found.argv != wanted:
             found.remove()

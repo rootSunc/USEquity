@@ -101,3 +101,11 @@ def test_the_release_is_written_once_for_the_same_closing_tables(tmp_path):
     assert later == first
     written = json.loads((tmp_path / release.RELEASE_FILE).read_text(encoding="utf-8"))
     assert written == first
+
+
+def test_the_install_states_the_rule_versions_a_release_is_compared_with():
+    from usequity.query.release import data_versions
+
+    versions = data_versions()
+    assert {"returns", "adj_factors"} <= set(versions)
+    assert all(version[0] == "v" and version[1:].isdigit() for version in versions.values())
