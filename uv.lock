@@ -102,7 +102,7 @@ wheels = [
 
 [[package]]
 name = "equitylake-core"
-version = "0.4.1"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -110,9 +110,9 @@ dependencies = [
     { name = "polars" },
     { name = "pyarrow" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c2/a4/fe59c5532b060115d0361cdb1b81e473b36633a287aab8cad6ac4764f49a/equitylake_core-0.4.1.tar.gz", hash = "sha256:e0de8dc9b7fc14b95e6d966d2a32a7e711dc710c2649eb59e9bc31ddc5e34a8c", size = 324920, upload-time = "2026-12-28T00:23:05.692Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c9/a9/869cd84872c2ce910947dcbd1b0a052ea7395249623595f7ebeb850cda5e/equitylake_core-0.5.0.tar.gz", hash = "sha256:36cfe991982e465a09e73efa43be70c74fe09b2201f16290206722057746a210", size = 344607, upload-time = "2026-12-31T15:47:13.109Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4a/1e/cb9967cb9832a9162d13e1ce8fdcc942d1fe37529ba0ddf7b9324e0dd645/equitylake_core-0.4.1-py3-none-any.whl", hash = "sha256:d0743ae30df1d8a13aa10c978257b748f4fbdb433f3ab50fdf9a15a59aa7929b", size = 273403, upload-time = "2026-12-28T00:23:04.395Z" },
+    { url = "https://files.pythonhosted.org/packages/48/e8/c6da5a84da0802a10a534ed96166da4291c889fa6527d73d3bd8407bed5b/equitylake_core-0.5.0-py3-none-any.whl", hash = "sha256:ccbb631603e4a37f2b9cddce570d55e2fad711303d49bb4167d0194d52f109f2", size = 285381, upload-time = "2026-12-31T15:47:11.892Z" },
 ]
 
 [package.optional-dependencies]
@@ -886,7 +886,7 @@ dev = [
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
     { name = "duckdb", specifier = ">=2.0" },
-    { name = "equitylake-core", extras = ["serve"], specifier = ">=0.4.1,<0.6" },
+    { name = "equitylake-core", extras = ["serve"], specifier = ">=0.5.0,<0.6" },
     { name = "fastapi", specifier = ">=0.110" },
     { name = "packaging", specifier = ">=23" },
     { name = "polars", specifier = ">=1.32" },
@@ -916,7 +916,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "equitylake-core", specifier = ">=0.4.1,<0.6" },
+    { name = "equitylake-core", specifier = ">=0.5.0,<0.6" },
     { name = "polars", specifier = ">=1.32" },
     { name = "usequity", editable = "." },
 ]

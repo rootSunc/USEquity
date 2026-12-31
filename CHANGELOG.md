@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Core requirement.** USEquity and the Yahoo plugin require
+  `equitylake-core>=0.5.0,<0.6`, which the daily release manifests need.
+
 ## [1.1.0] — 2027-01-01 · Corrected historical returns, identities and valuations, with a daily release manifest
 
 USEquity 1.1.0 corrects historical returns, security identities and
