@@ -63,6 +63,12 @@ before refreshing an existing lake.
   wheel and source distribution include the daily release module and the
   migration notes for `receipts` and `valuation_metrics`. The source
   distribution also includes the survivorship bias example.
+- **Net income.** Companies that report only profit including minority
+  interests, such as AVGO, AMT and MNST, now have `net_income`: that profit
+  less the minority's share. It stays missing when a filing does not settle
+  the share. `net_income_ttm` and `pe_ttm` gain values, and no longer stop at
+  an old annual report when a filer changed concepts. For an existing lake,
+  run `useq repair --fundamentals`, then `useq sync`.
 - **Historical valuations.** `valuation_metrics` uses the session's actual
   close, including early closes, to decide when a filing becomes available.
   Same-day filings are ordered by EDGAR acceptance time. Issuer market

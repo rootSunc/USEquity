@@ -30,6 +30,7 @@ class Item:
 #: holders, profit including minority interests, cash including restricted
 #: cash) is an item of its own, never a fallback: a fallback is used period by
 #: period, and mixing definitions breaks quarters that must add up to a year.
+#: Net income has one more way in: see :func:`_parent_profit`.
 ITEMS = (
     Item(
         "revenue",
@@ -190,6 +191,16 @@ ITEMS = (
     ),
 )
 
+NET = next((*item.concepts, *item.ifrs_concepts) for item in ITEMS if item.name == "net_income")
+PROFIT = "ProfitLoss"
+COMMON = "NetIncomeLossAvailableToCommonStockholdersBasic"
+MINORITY = "NetIncomeLossAttributableToNoncontrollingInterest"
+MINORITY_PARTS = (
+    "NetIncomeLossAttributableToRedeemableNoncontrollingInterest",
+    "NetIncomeLossAttributableToNonredeemableNoncontrollingInterest",
+)
+MINORITY_BALANCES = ("MinorityInterest", "RedeemableNoncontrollingInterestEquityCarryingAmount")
+
 #: A quarter is 80 to 100 days, a year 350 to 380; anything else is cumulative or odd.
 QUARTER = (80, 100)
 YEAR = (350, 380)
@@ -229,7 +240,8 @@ COLUMNS = {
 
 def concepts() -> list[str]:
     """Every concept some item is taken from: what to read from ``financial_facts``."""
-    return sorted({concept for item in ITEMS for concept in (*item.concepts, *item.ifrs_concepts)})
+    named = {concept for item in ITEMS for concept in (*item.concepts, *item.ifrs_concepts)}
+    return sorted(named | {MINORITY, *MINORITY_PARTS, *MINORITY_BALANCES})
 
 
 def _mapping() -> pl.DataFrame:
@@ -250,6 +262,63 @@ def _mapping() -> pl.DataFrame:
     )
 
 
+def _parent_profit(facts: pl.LazyFrame) -> pl.LazyFrame:
+    """``ProfitLoss`` less the minority's share: net income for filings that do not state it.
+
+    The same quantity by definition, so it can stand beside other filings' ``NetIncomeLoss`` in
+    one series. It is taken only when the filing settles the minority's share: stated for the
+    same period, or no minority interest anywhere in the filing. It is not when the filing gives
+    common shareholders more than that. ``pit.py`` has the same rule in SQL.
+    """
+    usd = facts.filter((pl.col("taxonomy") == "us-gaap") & (pl.col("unit") == "USD"))
+    period = ["cik", "accession", "period_start", "period_end"]
+
+    def stated(concept: str, name: str) -> pl.LazyFrame:
+        return (
+            usd.filter((pl.col("concept") == concept) & (pl.col("days") > 0))
+            .group_by(period)
+            .agg(pl.col("value").max().alias(name))
+        )
+
+    any_minority = usd.filter(
+        pl.col("concept").is_in([MINORITY, *MINORITY_PARTS, *MINORITY_BALANCES])
+        & (pl.col("value") != 0)
+    ).select("cik", "accession", held=pl.lit(True))
+    share = pl.coalesce("whole", pl.col("part_0") + pl.col("part_1")).fill_null(
+        pl.when(pl.col("held").is_null()).then(0.0)
+    )
+    net = facts.filter(
+        pl.col("concept").is_in(NET)
+        & ((pl.col("concept") != PROFIT) | (pl.col("taxonomy") != "us-gaap"))
+        & (pl.col("unit") == "USD")
+        & (pl.col("days") > 0)
+    )
+    frame = usd.filter((pl.col("concept") == PROFIT) & (pl.col("days") > 0)).join(
+        net, on=["cik", "accession"], how="anti"
+    )
+    for concept, name in (
+        (MINORITY, "whole"),
+        (MINORITY_PARTS[0], "part_0"),
+        (MINORITY_PARTS[1], "part_1"),
+        (COMMON, "common"),
+    ):
+        frame = frame.join(stated(concept, name), on=period, how="left")
+    return (
+        frame.join(any_minority.unique(), on=["cik", "accession"], how="left")
+        .with_columns(value=pl.col("value") - share)
+        .filter(
+            pl.col("value").is_not_null()
+            & (pl.col("common") - pl.col("value") <= 0.01 * pl.col("value").abs()).fill_null(True)
+        )
+        .drop("whole", "part_0", "part_1", "common", "held")
+        .with_columns(
+            item=pl.lit("net_income"),
+            kind=pl.lit("flow"),
+            rank=pl.lit(0, dtype=pl.Int64),
+        )
+    )
+
+
 def _between(column: str, bounds: tuple[int, int]) -> pl.Expr:
     return pl.col(column).is_between(*bounds)
 
@@ -263,13 +332,13 @@ def derive(facts: pl.DataFrame) -> pl.DataFrame:
     if facts.is_empty():
         return pl.DataFrame(schema=schema)
     # XBRL can use the same concepts for projections and future schedules.
+    known = facts.lazy().filter(
+        pl.col("taxonomy").is_in(["us-gaap", "ifrs-full"])
+        & (pl.col("period_end") <= pl.col("filed"))
+    )
+    named = known.join(_mapping().lazy(), on=["taxonomy", "concept", "unit"], how="inner")
     mapped = (
-        facts.lazy()
-        .filter(
-            pl.col("taxonomy").is_in(["us-gaap", "ifrs-full"])
-            & (pl.col("period_end") <= pl.col("filed"))
-        )
-        .join(_mapping().lazy(), on=["taxonomy", "concept", "unit"], how="inner")
+        pl.concat([named, _parent_profit(known)], how="diagonal_relaxed")
         .filter(
             pl.when(pl.col("kind") == "balance")
             .then(pl.col("days") == 0)
