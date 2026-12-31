@@ -35,7 +35,7 @@ def _items() -> str:
     return ",\n".join(rows)
 
 
-def _parent_profit() -> str:
+def _parent_profit(facts: str) -> str:
     """``derive._parent_profit``: facts like ``financial_facts``, with the value as net income."""
     minority = ", ".join(f"'{c}'" for c in (MINORITY, *MINORITY_PARTS, *MINORITY_BALANCES))
 
@@ -59,7 +59,7 @@ def _parent_profit() -> str:
                    bool_or(concept IN ({net}) AND days > 0
                            AND (concept <> '{PROFIT}' OR taxonomy <> 'us-gaap'))
                        OVER same_filing AS net
-            FROM financial_facts
+            FROM {facts}
             WHERE taxonomy IN ('us-gaap', 'ifrs-full') AND unit = 'USD' AND period_end <= filed
               AND concept IN ({minority}, {net}, '{PROFIT}', '{COMMON}')
             WINDOW same_filing AS (PARTITION BY cik, accession),
@@ -69,8 +69,11 @@ def _parent_profit() -> str:
           AND coalesce(common - (value - share) <= 0.01 * abs(value - share), true)"""
 
 
-def vintages(filings: str, *, keep_unknown: bool = False) -> str:
-    """One row per filing and fact, before picking the latest visible filing."""
+def vintages(filings: str, *, keep_unknown: bool = False, facts: str = "financial_facts") -> str:
+    """One row per filing and fact, before picking the latest visible filing.
+
+    *facts* names the relation to derive from: a rebuild passes some issuers at a time.
+    """
     # DuckDB otherwise materializes both shared CTEs before applying an
     # outer issuer filter, even for one ticker. The offline rebuild needs
     # every issuer and can reuse the full intermediate tables.
@@ -81,9 +84,9 @@ def vintages(filings: str, *, keep_unknown: bool = False) -> str:
     WITH mapping(taxonomy, item, kind, unit, concept, preference) AS (VALUES {_items()}),
     named AS {hint} (
         SELECT f.*, m.item, m.kind, m.preference
-        FROM financial_facts f JOIN mapping m USING (taxonomy, concept, unit)
+        FROM {facts} f JOIN mapping m USING (taxonomy, concept, unit)
         UNION ALL
-        SELECT *, 'net_income', 'flow', 0 FROM ({_parent_profit()})
+        SELECT *, 'net_income', 'flow', 0 FROM ({_parent_profit(facts)})
     ), mapped AS {hint} (
         SELECT f.* EXCLUDE (source, frame), a.accepted_at,
                strftime(f.period_end - 15, '%Y-%m') AS period,

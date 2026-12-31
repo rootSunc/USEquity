@@ -11,6 +11,12 @@
 - **Unified Web Console UI and UX.** Harmonized all `useq serve` views (`Explore`, `Overview`, `Dataset`, `Runs`, `Checks`, and `Operations`) under a cohesive emerald-slate light/dark design system, masked home directory paths to `~/...` in the header, added dataset search and category filters on Overview, and made long dataset methodology descriptions collapsible with inline code formatting.
 - **README showcase and product visuals.** Restructured the English and localized READMEs with a live product-tour GIF, a real 2016–2025 US equity survivorship-bias chart, a 2×2 Research Studio screenshot gallery, and updated architecture and MCP guardrail diagrams.
 
+### Fixed
+
+- **Financials rebuild on a full lake.** `useq repair --fundamentals` now
+  works through the issuers in shares. On a lake with every issuer it could
+  exceed the memory limit on macOS and stop without writing.
+
 ## [1.1.0] — 2027-01-01 · Corrected historical returns, identities and valuations, with a daily release manifest
 
 USEquity 1.1.0 corrects historical returns, security identities and

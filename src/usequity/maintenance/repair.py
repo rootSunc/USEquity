@@ -232,9 +232,15 @@ def _repair(lake: Lake, coverage_only: bool) -> Repair:
     return found
 
 
+#: How many shares of the issuers :func:`fundamentals` derives one after another.
+ISSUER_PARTS = 16
+
+
 def fundamentals(lake: Lake) -> Commit | None:
     """Replace all filing vintages together, removing unprovable pre-v2 differences."""
-    with lake_lock(lake.root):
+    from usequity.steps.sec import canonical_vintages
+
+    with lake_lock(lake.root), lake.write("fundamentals-v2") as write:
         with sql.views(lake) as found:
             if not {"financial_facts", "filings"} <= set(found.datasets):
                 raise ValueError("rebuilding fundamentals requires financial_facts and filings")
@@ -251,14 +257,20 @@ def fundamentals(lake: Lake) -> Commit | None:
                 raise ValueError(
                     f"{missing} fundamentals lack source facts; finish the SEC fill first"
                 )
-            query = pit.vintages("filings", keep_unknown=True)
-            from usequity.steps.sec import canonical_vintages
-
-            rows = canonical_vintages(found.frame(query)).drop("accepted_at")
-        with lake.write("fundamentals-v2") as write:
-            if write.replace("fundamentals", rows) != rows.height:
-                raise ValueError("fundamentals: derived rows were rejected")
-            return write.commit(message="fundamentals v2: EDGAR acceptance order")
+            # Every rule stays within one issuer, so a share of them at a time gives
+            # the same rows; all at once needs more memory than a job may take.
+            for part in range(ISSUER_PARTS):
+                share = f"WHERE hash(cik) % {ISSUER_PARTS} = {part}"
+                query = pit.vintages(
+                    f"(SELECT * FROM filings {share})",
+                    keep_unknown=True,
+                    facts=f"(SELECT * FROM financial_facts {share})",
+                )
+                rows = canonical_vintages(found.frame(query)).drop("accepted_at")
+                take = write.put if part else write.replace
+                if take("fundamentals", rows) != rows.height:
+                    raise ValueError("fundamentals: derived rows were rejected")
+        return write.commit(message="fundamentals v2: EDGAR acceptance order")
 
 
 def filing_facts(lake: Lake, since: date, progress=lambda _line: None):
