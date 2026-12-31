@@ -856,8 +856,26 @@ def security_detail(
     )
 
 
+try:
+    from equitylake_core.app.serve.sql import (
+        guard_select as _core_guard_select,
+    )
+    from equitylake_core.app.serve.sql import (
+        lock_readonly_connection as _core_lock_readonly_connection,
+    )
+    from equitylake_core.app.serve.sql import (
+        run_readonly_sql as _core_run_readonly_sql,
+    )
+except ImportError:  # equitylake-core 0.5.0 compatibility
+    _core_guard_select = None
+    _core_lock_readonly_connection = None
+    _core_run_readonly_sql = None
+
+
 def _guard_select(sql_text: str) -> str:
     """Enforce a single read-only SELECT statement using DuckDB's own SQL parser."""
+    if _core_guard_select is not None:
+        return _core_guard_select(sql_text)
     text = str(sql_text or "").strip()
     if not text:
         raise ValueError("SQL query must not be empty")
@@ -874,6 +892,9 @@ def _guard_select(sql_text: str) -> str:
 
 def _lock_connection(con: duckdb.DuckDBPyConnection, root: Path) -> None:
     """Lock DuckDB to read-only access inside the lake's data directory."""
+    if _core_lock_readonly_connection is not None:
+        _core_lock_readonly_connection(con, [root / "data"])
+        return
     con.execute("SET allowed_directories = ?", [[os.path.join(str(root / "data"), "")]])
     con.execute("SET enable_external_access = false")
     con.execute("SET autoinstall_known_extensions = false")
@@ -883,6 +904,15 @@ def _lock_connection(con: duckdb.DuckDBPyConnection, root: Path) -> None:
 
 def run_sql(console: Console, sql_text: str, *, limit: int = SQL_DEFAULT_LIMIT) -> dict[str, Any]:
     """Execute a sandboxed, read-only DuckDB SELECT query over the lake's views."""
+    if _core_run_readonly_sql is not None:
+        with views(console.lake) as found:
+            return _core_run_readonly_sql(
+                found.con,
+                sql_text,
+                allowed_dirs=[console.lake.root / "data"],
+                snapshot=found.snapshot,
+                limit=limit,
+            )
     text = _guard_select(sql_text)
     capped = max(1, min(int(limit), SQL_MAX_LIMIT))
     started = time.perf_counter()
