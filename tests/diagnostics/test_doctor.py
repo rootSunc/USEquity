@@ -86,6 +86,34 @@ def test_a_missing_package_fails(root, monkeypatch):
     assert states(root)["packages"] == "fail"
 
 
+def test_an_incompatible_core_version_fails(root, monkeypatch):
+    from packaging.requirements import Requirement
+
+    monkeypatch.setattr(
+        versions, "running", lambda: {"usequity": "1.2.0", "equitylake-core": "0.4.1"}
+    )
+    monkeypatch.setattr(
+        doctor,
+        "_declared_requirements",
+        lambda package="usequity": {"equitylake-core": Requirement("equitylake-core>=0.5.0,<0.6")},
+    )
+    check = next(c for c in doctor.checks(root) if c.name == "packages")
+    assert check.state == "fail"
+    assert "0.4.1 does not satisfy" in check.detail
+
+
+def test_stale_package_metadata_warns(root, monkeypatch):
+    from usequity import __version__
+
+    monkeypatch.setattr(
+        versions, "running", lambda: {"usequity": "0.0.1@abc", "equitylake-core": "0.5.0"}
+    )
+    monkeypatch.setattr(doctor, "_declared_requirements", lambda package="usequity": {})
+    check = next(c for c in doctor.checks(root) if c.name == "packages")
+    assert check.state == "warn"
+    assert f"differs from source {__version__}" in check.detail
+
+
 class _Installed:
     kind = "test"
     name = "usequity.tick.test"

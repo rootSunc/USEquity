@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **`useq doctor` dependency verification.** `useq doctor` now fails when an installed core package violates `usequity`'s declared version requirement, and warns when editable package metadata lags behind the source version.
+
+- The README and its return charts are now available in Traditional Chinese,
+  Korean, German, and Brazilian Portuguese. Every README links to all nine languages.
+
 ## [1.2.0] — 2027-01-01 · A research page in the web console, and SEC updates that no longer stall on one file
 
 ### Added
@@ -12,6 +19,7 @@
 
 - **Unified Web Console UI and UX.** Harmonized all `useq serve` views (`Explore`, `Overview`, `Dataset`, `Runs`, `Checks`, and `Operations`) under a cohesive emerald-slate light/dark design system, masked home directory paths to `~/...` in the header, added dataset search and category filters on Overview, and made long dataset methodology descriptions collapsible with inline code formatting.
 - **README showcase and product visuals.** Restructured the English and localized READMEs with a live product-tour GIF, a real 2016–2025 US equity survivorship-bias chart, a 2×2 Research Studio screenshot gallery, and updated architecture and MCP guardrail diagrams.
+- **GitHub release notes.** Paragraphs and list items now wrap to fit the screen.
 
 ### Fixed
 

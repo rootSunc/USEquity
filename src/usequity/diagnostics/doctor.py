@@ -12,12 +12,15 @@ import platform
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
 import duckdb
 from equitylake_core.extensions import CATALOG_EXTENSIONS
+from packaging.requirements import Requirement
+from packaging.version import InvalidVersion, Version
 
-from usequity import access, config, open_lake, schedule, versions
+from usequity import __version__, access, config, open_lake, schedule, versions
 from usequity.maintenance import upgrade
 from usequity.roles import primary
 
@@ -42,11 +45,48 @@ def _python() -> Check:
     return Check("python", "ok", where)
 
 
+def _declared_requirements(package: str = "usequity") -> dict[str, Requirement]:
+    try:
+        requires = distribution(package).requires or ()
+    except PackageNotFoundError:
+        return {}
+    found: dict[str, Requirement] = {}
+    for line in requires:
+        req = Requirement(line)
+        if req.marker and not req.marker.evaluate():
+            continue
+        found[req.name.lower()] = req
+    return found
+
+
 def _packages() -> Check:
     found = versions.running()
     detail = ", ".join(f"{name} {version}" for name, version in found.items())
     missing = [name for name, version in found.items() if version == "not installed"]
-    return Check("packages", "fail" if missing else "ok", detail)
+    if missing:
+        return Check("packages", "fail", detail)
+    mismatches: list[str] = []
+    for name, req in _declared_requirements().items():
+        raw = found.get(name)
+        if not raw or not req.specifier:
+            continue
+        installed_version = raw.split("@", 1)[0]
+        try:
+            parsed = Version(installed_version)
+        except InvalidVersion:
+            continue
+        if parsed not in req.specifier:
+            mismatches.append(f"{name} {installed_version} does not satisfy {req.specifier}")
+    if mismatches:
+        return Check("packages", "fail", f"{detail}; {'; '.join(mismatches)}")
+    installed_self = found.get("usequity", "").split("@", 1)[0]
+    if installed_self and installed_self != __version__:
+        return Check(
+            "packages",
+            "warn",
+            f"{detail}; installed metadata {installed_self} differs from source {__version__}",
+        )
+    return Check("packages", "ok", detail)
 
 
 def _extensions() -> Check:
