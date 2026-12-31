@@ -3,8 +3,8 @@
 ## From 1.1.0 to 1.2.0
 
 The [1.2.0 contract](../v1.2.0.json) changes no dataset, column or key.
-Upgrade the package, then run `useq schedule install` again if this lake
-has a timer. No repair is needed.
+Upgrade the package, and install the timer again if this lake has one.
+No repair is needed.
 
 ## From 1.0.0 to 1.1.0
 
