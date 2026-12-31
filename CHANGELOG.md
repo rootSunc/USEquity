@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.2.0] — 2027-01-01 · A research page in the web console, and SEC updates that no longer stall on one file
+
 ### Added
 
 - **Research Studio in `useq serve`.** Added a read-only `/explore` tab to the local Web Console for searching active and delisted securities, inspecting full ticker lineage and reused-ticker collision isolation (e.g., `FB` → `META`), plotting interactive total-return / split-adjusted / raw close charts with CRSP delisting return callouts, time-traveling point-in-time SEC fundamentals with `as_of`, and running sandboxed `SELECT`-only DuckDB SQL queries directly in the browser.

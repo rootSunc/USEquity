@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "usequity"
-version = "1.1.0"
+version = "1.2.0"
 description = "Open-source, local CRSP & Compustat alternative on DuckDB and DuckLake — survivorship-bias-free, point-in-time US equity data for Python, SQL, and AI agents (MCP)."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -107,6 +107,7 @@ include = [
     "/contracts/migrations/README.md",
     "/contracts/v1.0.0.json",
     "/contracts/v1.1.0.json",
+    "/contracts/v1.2.0.json",
     "/src/usequity/console/assets/enhance.js",
     "/src/usequity/console/assets/explore.js",
     "/src/usequity/console/assets/guides.json",
@@ -252,6 +253,7 @@ include = [
     "/contracts/migrations/README.md",
     "/contracts/v1.0.0.json",
     "/contracts/v1.1.0.json",
+    "/contracts/v1.2.0.json",
     "/src/usequity/console/assets/enhance.js",
     "/src/usequity/console/assets/explore.js",
     "/src/usequity/console/assets/guides.json",

@@ -1,5 +1,11 @@
 # Upgrade a lake
 
+## From 1.1.0 to 1.2.0
+
+The [1.2.0 contract](../v1.2.0.json) changes no dataset, column or key.
+Upgrade the package, then run `useq schedule install` again if this lake
+has a timer. No repair is needed.
+
 ## From 1.0.0 to 1.1.0
 
 The [1.1.0 contract](../v1.1.0.json) adds flags and corrects derived tables.
