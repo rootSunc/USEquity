@@ -17,7 +17,8 @@ from usequity.maintenance import shared_names, upgrade
 
 
 def test_the_registry_uses_the_shared_column_names():
-    assert check(REGISTRY) == []
+    allowed = {"macro_indicators.series_id": "public field older than the shared name"}
+    assert check(REGISTRY, allowed) == []
 
 
 def _old(name: str, renamed: dict[str, str], retyped: dict[str, str] | None = None):
