@@ -8,7 +8,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 from equitylake_core.extensions import ExtensionUnavailableError
-from equitylake_core.source import Response
+from equitylake_core.source import FetchError, Request, Response
 from test_sec import CIK, OTHER, Edgar, _indexed_lake, submissions
 
 from usequity import REGISTRY, USLake
@@ -96,12 +96,45 @@ def test_a_report_without_a_readable_file_does_not_hold_the_day(lake, answer):
     assert sec_step.last_indexed(lake, include_facts=True) == DAY
 
 
-def test_a_failed_request_leaves_the_day_open(lake):
+def test_an_unreadable_file_does_not_hold_the_day_and_is_asked_for_again(lake):
     _indexed_lake(lake, date(2025, 11, 2))
-    broken = Omitting(Response(500, b""))
+    broken = Omitting(Response(504, b""))
     report = sec_step.refresh(lake, broken.fetcher(lake.root), {CIK}, [DAY])
-    assert "asked for again" in report.blocked
-    assert lake.load("filings").is_empty()
+    assert report.blocked is None and "could not be read" in report.notes[0]
+    assert lake.load("filings")["accession"].to_list() == ["A-Q4"]
+    assert sec_step.last_indexed(lake, include_facts=True) == DAY
+
+    answering = Omitting(Response(200, INSTANCE))
+    sec_step.refresh(lake, answering.fetcher(lake.root), {CIK}, [date(2025, 11, 4)])
+    assert _by_concept(lake.load("financial_facts"))[CIK, "Assets"]["value"] == 900
+
+
+def test_the_fill_goes_past_a_file_that_cannot_be_read(lake, monkeypatch):
+    names = ["B-0", "B-1", "B-2", "B-3"]
+    owed = pl.DataFrame({"cik": [CIK] * 4, "accession": names, "filed": [DAY] * 4})
+    monkeypatch.setattr(sec_step, "unreported_facts", lambda *_: owed)
+    monkeypatch.setattr(sec_step, "FILINGS_BATCH", 2)
+    asked = []
+
+    def gathered(_fetcher, source):
+        batch = [key.rpartition("/")[2] for key in source._rows]
+        asked.append(batch)
+        return pl.DataFrame(), [
+            FetchError(Request("sec", f"filing-facts/{name}", ""), "HTTP 504", 504)
+            for name in batch
+            if name in broken
+        ]
+
+    monkeypatch.setattr(sec_step, "_gathered", gathered)
+    broken = {"B-0"}
+    report = sec_step.fill_unreported_facts(lake, None, DAY)
+    assert asked == [["B-0", "B-1"], ["B-2", "B-3"]]
+    assert "1 filing(s) could not be read" in report.blocked
+
+    asked.clear()
+    broken = {"B-0", "B-1"}
+    report = sec_step.fill_unreported_facts(lake, None, DAY)
+    assert asked == [["B-0", "B-1"]] and "stopped after 2" in report.blocked
 
 
 def test_the_history_is_filled_once(lake):

@@ -58,6 +58,8 @@ PERIODIC = frozenset(
 )
 #: Filings read per snapshot when filling in facts; each file is up to 20 MB.
 FILINGS_BATCH = 40
+#: For how many days a daily run asks again for a report file it could not read.
+RETRY_DAYS = 7
 #: A filing that has no instance, or one that cannot be read: asking again will not help.
 NO_INSTANCE = frozenset({404, instance_sec.UNREADABLE})
 BULK_FILL = "bulk-fill"
@@ -553,10 +555,17 @@ def refresh(
     A day is recorded as done only when everything it needs was fetched and
     written; the first day that cannot be finished stops the run, so the next
     one starts there. A missing index counts as empty only after the
-    publication window and only on a known EDGAR closure.
+    publication window and only on a known EDGAR closure. A report file that
+    could not be read leaves its day done and is asked for again in the runs of
+    the next :data:`RETRY_DAYS` days.
     """
     moment = now or datetime.now(UTC)
     report = Report()
+    days = list(days)
+    if days and include_facts:
+        again = fill_unreported_facts(lake, fetcher, min(days) - timedelta(days=RETRY_DAYS))
+        report.commits.extend(again.commits)
+        report.notes.extend(again.notes)
     for day in days:
         began = time.monotonic()
         index_rows, index_failed = _gathered(fetcher, filings_sec.DailyIndex(day))
@@ -621,16 +630,16 @@ def refresh(
                 own, unread = _facts_from_filings(fetcher, selected, fact_frames)
                 hard = [exc for exc in unread if exc.status not in NO_INSTANCE]
                 if hard:
-                    report.blocked = (
-                        f"sec {day}: stopped ({len(hard)} filing(s) could not be read, first: "
-                        f"{hard[0]}); the day is asked for again next time"
-                    )
-                    report.notes.append(report.blocked)
-                    break
-                if unread:
+                    # SEC can refuse one file for days; the rest of the day must not wait for it.
                     report.notes.append(
-                        f"sec {day}: {len(unread)} filing(s) have no readable facts of their own, "
-                        f"first: {unread[0]}"
+                        f"sec {day}: {len(hard)} filing(s) could not be read, first: {hard[0]}; "
+                        f"asked for again for {RETRY_DAYS} days"
+                    )
+                if len(unread) > len(hard):
+                    first = next(exc for exc in unread if exc.status in NO_INSTANCE)
+                    report.notes.append(
+                        f"sec {day}: {len(unread) - len(hard)} filing(s) have no readable facts "
+                        f"of their own, first: {first}"
                     )
                 if not own.is_empty():
                     fact_frames.append(own)
@@ -697,9 +706,12 @@ def fill_unreported_facts(
 ) -> Report:
     """Read the filings companyfacts left out, a batch and a snapshot at a time.
 
-    A stopped run keeps what it wrote, and the next one asks only for the rest.
+    A filing that cannot be read is left for the next run; the others go on. When
+    most of a batch fails, SEC is not answering and the run stops. A stopped run
+    keeps what it wrote, and the next one asks only for the rest.
     """
     report = Report()
+    unread: list[FetchError] = []
     owed = unreported_facts(lake, since)
     accessions = owed["accession"].unique(maintain_order=True)
     without = 0
@@ -723,14 +735,18 @@ def fill_unreported_facts(
             if commit is not None:
                 report.commits.append(commit)
         hard = [exc for exc in failed if exc.status not in NO_INSTANCE]
-        if hard:
-            report.blocked = f"sec: stopped after {len(hard)} failed request(s), first: {hard[0]}"
+        unread.extend(hard)
+        if 2 * len(hard) > batch["accession"].n_unique():
+            report.blocked = f"sec: stopped after {len(unread)} failed request(s), first: {hard[0]}"
             report.notes.append(report.blocked)
             break
-        without += batch["accession"].n_unique() - found
+        without += batch["accession"].n_unique() - found - len(hard)
         progress(
             f"sec: {min(start + FILINGS_BATCH, len(accessions)):,} of {len(accessions):,} filings"
         )
+    if unread and report.blocked is None:
+        report.blocked = f"sec: {len(unread)} filing(s) could not be read, first: {unread[0]}"
+        report.notes.append(report.blocked)
     if without:
         report.notes.append(f"sec: {without:,} filing(s) have no readable facts of their own")
     return report

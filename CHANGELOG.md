@@ -16,6 +16,10 @@
 - **Financials rebuild on a full lake.** `useq repair --fundamentals` now
   works through the issuers in shares. On a lake with every issuer it could
   exceed the memory limit on macOS and stop without writing.
+- **Unreadable report files.** One report file SEC refuses no longer holds
+  back that day's filings and every later day. The day is stored, and daily
+  runs ask for the file again for seven days. `useq repair --filing-facts`
+  goes on past such a file and lists how many are left.
 
 ## [1.1.0] — 2027-01-01 · Corrected historical returns, identities and valuations, with a daily release manifest
 
