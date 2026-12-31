@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import importlib
 import json
+from datetime import date
 from pathlib import Path
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -74,6 +75,10 @@ CASES: dict[tuple[str, str], tuple[str, str]] = {
         "sec/companyfacts.json",
         "facts",
     ),
+    ("usequity.datasets.financial_facts.instance", "parse_instance"): (
+        "sec/report_htm.xml",
+        "instance",
+    ),
     ("usequity.datasets.fails_to_deliver.sec", "parse_fails"): ("sec/cnsfails.txt", "fails"),
     ("usequity.datasets.insider_transactions.sec", "parse_ownership"): (
         "sec/form4.xml",
@@ -134,6 +139,8 @@ def _call(module: str, name: str, kind: str, body: bytes):
         assert function(body).height >= 1
     elif kind == "records":
         assert function(body)
+    elif kind == "instance":
+        assert function(body, accession="A", form="10-Q", filed=date(2025, 11, 3)).height == 5
     elif kind == "listing":
         assert function(body, "AAA") == "XNYS"
         assert function(body, "BBB") is None

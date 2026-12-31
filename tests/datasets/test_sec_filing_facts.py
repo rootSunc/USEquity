@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -17,45 +18,8 @@ from usequity.steps import sec as sec_step
 DAY = date(2025, 11, 3)
 
 
-def _context(name, period, cik=CIK, inside=""):
-    return (
-        f'<context id="{name}"><entity><identifier scheme="http://www.sec.gov/CIK">{cik}'
-        f"</identifier>{inside}</entity><period>{period}</period></context>"
-    )
-
-
-def _span(start, end):
-    return f"<startDate>{start}</startDate><endDate>{end}</endDate>"
-
-
-SEGMENT = (
-    '<segment><xbrldi:explicitMember dimension="us-gaap:StatementBusinessSegmentsAxis">'
-    "a:PhoneMember</xbrldi:explicitMember></segment>"
-)
-INSTANCE = f"""<?xml version="1.0"?>
-<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:a="http://www.apple.com/20250927"
- xmlns:dei="http://xbrl.sec.gov/dei/2025" xmlns:us-gaap="http://fasb.org/us-gaap/2025"
- xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-{_context("q", _span("2025-06-29", "2025-09-27"))}
-{_context("part", _span("2025-06-29", "2025-09-27"), inside=SEGMENT)}
-{_context("end", "<instant>2025-09-27</instant>")}
-{_context("day", _span("2025-08-01", "2025-08-01"))}
-{_context("sub", "<instant>2025-09-27</instant>", cik=OTHER)}
-<unit id="usd"><measure>iso4217:USD</measure></unit>
-<unit id="eps"><divide><unitNumerator><measure>iso4217:USD</measure></unitNumerator>
-<unitDenominator><measure>shares</measure></unitDenominator></divide></unit>
-<dei:DocumentFiscalYearFocus contextRef="q">2025</dei:DocumentFiscalYearFocus>
-<dei:DocumentFiscalPeriodFocus contextRef="q">Q4</dei:DocumentFiscalPeriodFocus>
-<us-gaap:Revenues contextRef="q" unitRef="usd" decimals="-6">130000000</us-gaap:Revenues>
-<us-gaap:Revenues contextRef="q" unitRef="usd" decimals="0">130000001</us-gaap:Revenues>
-<us-gaap:Revenues contextRef="part" unitRef="usd" decimals="0">7</us-gaap:Revenues>
-<us-gaap:Assets contextRef="end" unitRef="usd" decimals="0">900</us-gaap:Assets>
-<us-gaap:Assets contextRef="sub" unitRef="usd" decimals="0">55</us-gaap:Assets>
-<us-gaap:GoodwillImpairmentLoss contextRef="day" unitRef="usd" decimals="0">3</us-gaap:GoodwillImpairmentLoss>
-<us-gaap:EarningsPerShareBasic contextRef="q" unitRef="eps" decimals="2">1.25</us-gaap:EarningsPerShareBasic>
-<us-gaap:Liabilities contextRef="end" unitRef="usd" xsi:nil="true"/>
-<a:OwnMeasure contextRef="q" unitRef="usd" decimals="0">9</a:OwnMeasure>
-</xbrl>""".encode()
+#: A quarter with a segment breakdown, a second issuer, a one-day period and a filer's own concept.
+INSTANCE = (Path(__file__).parents[1] / "fixtures/sec/report_htm.xml").read_bytes()
 
 
 def _by_concept(rows: pl.DataFrame) -> dict:

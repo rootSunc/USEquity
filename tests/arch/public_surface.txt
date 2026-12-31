@@ -61,6 +61,7 @@ useq readiness report --trial
 useq repair
 useq repair --coverage-only
 useq repair --detach
+useq repair --filing-facts
 useq repair --fundamentals
 useq schedule
 useq schedule --at
