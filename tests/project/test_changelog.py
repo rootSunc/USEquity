@@ -103,6 +103,40 @@ def test_tagged_notes_use_only_the_version_and_pin_links(project):
     assert "(https://example.org)" in notes and "(#top)" in notes
 
 
+def test_release_notes_unwrap_paragraphs_and_list_items():
+    body = (
+        "Read the\n[guide](docs/guide.md)\nbefore upgrading.\n\n"
+        "### Added\n"
+        "- Run `useq repair --filing-facts\n  2026-01-01`\n  to update reports.\n"
+        "  - Then run\n    `useq sync`.\n"
+        "- Check the result.\n\n"
+        "Keep the original\nfiles."
+    )
+    section = NOTES["parse"](DRAFT + HEADING + body)["1.1.0"]
+    assert NOTES["release_notes"](section, "1.1.0") == (
+        "**The console shows the session date**\n\n"
+        "Read the [guide](https://github.com/rootSunc/USEquity/blob/v1.1.0/docs/guide.md) "
+        "before upgrading.\n\n"
+        "### Added\n"
+        "- Run `useq repair --filing-facts 2026-01-01` to update reports.\n"
+        "  - Then run `useq sync`.\n"
+        "- Check the result.\n\n"
+        "Keep the original files.\n"
+    )
+    assert section.body == body
+
+
+def test_release_notes_keep_explicit_breaks_and_markdown_blocks():
+    body = (
+        "- First line.  \n  Second line.\\\n  Third line.\n\n"
+        "> Keep this\n> quotation.\n\n"
+        "Status | Count\n--- | ---\nReady | 2\n\n"
+        "```sh\nuseq sync\nuseq status\n```"
+    )
+    section = NOTES["parse"](DRAFT + HEADING + body)["1.1.0"]
+    assert NOTES["release_notes"](section, "1.1.0") == f"**{section.headline}**\n\n{body}\n"
+
+
 @pytest.fixture
 def baseline(project):
     def git(*args):

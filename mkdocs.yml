@@ -9,10 +9,12 @@ docs_dir: docs/en
 site_dir: site
 theme:
   name: material
+  custom_dir: docs/overrides
   language: en
   font: false
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
   icon:
-    logo: octicons/stack-24
     repo: fontawesome/brands/github
   features:
     - navigation.sections

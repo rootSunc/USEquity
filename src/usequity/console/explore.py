@@ -17,6 +17,7 @@ from typing import Any
 
 import duckdb
 import polars as pl
+from equitylake_core.app import serve as _core_serve
 from equitylake_core.app.serve import Console
 from equitylake_core.lake import Lake
 
@@ -856,20 +857,9 @@ def security_detail(
     )
 
 
-try:
-    from equitylake_core.app.serve.sql import (
-        guard_select as _core_guard_select,
-    )
-    from equitylake_core.app.serve.sql import (
-        lock_readonly_connection as _core_lock_readonly_connection,
-    )
-    from equitylake_core.app.serve.sql import (
-        run_readonly_sql as _core_run_readonly_sql,
-    )
-except ImportError:  # equitylake-core 0.5.0 compatibility
-    _core_guard_select = None
-    _core_lock_readonly_connection = None
-    _core_run_readonly_sql = None
+_core_guard_select = getattr(_core_serve, "guard_select", None)
+_core_lock_readonly_connection = getattr(_core_serve, "lock_readonly_connection", None)
+_core_run_readonly_sql = getattr(_core_serve, "run_readonly_sql", None)
 
 
 def _guard_select(sql_text: str) -> str:

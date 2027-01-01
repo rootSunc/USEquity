@@ -20,7 +20,7 @@
 
 **[Documentation](https://rootsunc.github.io/USEquity/)** · **[Démarrage en 60 s](#essayez-en-60-secondes)** · **[Research Studio](#research-studio-local)** · **[IA / MCP](#agents-ia-et-mcp)** · **[33 Jeux de données](#33-jeux-de-données-en-un-coup-dœil)**
 
-[English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [Español](README.es.md) | **Français**
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | **Français** | [Deutsch](README.de.md) | [Português (Brasil)](README.pt-BR.md)
 
 <br>
 

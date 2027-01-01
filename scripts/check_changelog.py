@@ -137,8 +137,27 @@ def check_changes(root: Path, base: str, sections: dict[str, Section], version: 
         raise ValueError(f"{path} changed. Add or update an English bullet under ## {DRAFT}")
 
 
+def _unwrap_paragraphs(body: str) -> str:
+    """GitHub Releases renders source line wraps as visible breaks."""
+    from markdown_it import MarkdownIt
+
+    # Use paragraph boundaries (including list items) without reserializing the Markdown.
+    lines = body.splitlines(keepends=True)
+    for token in MarkdownIt().enable("table").parse(body):
+        if token.type != "paragraph_open" or token.map is None:
+            continue
+        start, end = token.map
+        for i in range(start + 1, end):
+            previous = lines[i - 1].rstrip("\r\n")
+            if previous.endswith(("  ", "\\")) or lines[i].lstrip().startswith(">"):
+                continue
+            lines[i - 1] = previous.rstrip() + " "
+            lines[i] = lines[i].lstrip()
+    return "".join(lines)
+
+
 def release_notes(section: Section, version: str) -> str:
-    """Pin repository links to the released source tree."""
+    """Unwrap prose for GitHub and pin repository links to the released source tree."""
 
     def pin(match: re.Match[str]) -> str:
         url = match[1].removeprefix(REPO + "main/")
@@ -146,7 +165,8 @@ def release_notes(section: Section, version: str) -> str:
             return match[0]
         return f"]({REPO}v{version}/{url.removeprefix('./')})"
 
-    return f"**{section.headline}**\n\n{LINK.sub(pin, section.body)}\n"
+    body = _unwrap_paragraphs(section.body)
+    return f"**{section.headline}**\n\n{LINK.sub(pin, body)}\n"
 
 
 def check(root: Path, *, base: str = "", tag: str | None = None) -> Section:

@@ -79,10 +79,9 @@
   <!-- Right: DuckLake Box -->
   <g transform="translate(858, 98)">
     <rect width="206" height="144" rx="14" fill="#131e2a" stroke="#25384b"/>
-    <g transform="translate(81, 24)">
-      <path d="M22,2 L44,13 L22,24 L0,13 Z" fill="#4ae3b5"/>
-      <path d="M0,21 L22,32 L44,21 L44,26 L22,37 L0,26 Z" fill="#1da887"/>
-      <path d="M0,31 L22,42 L44,31 L44,36 L22,47 L0,36 Z" fill="#11715c"/>
+    <g transform="translate(78 23) scale(.5)">
+      <path fill="#6caaff" d="M6 29 50 7 94 29V37H6ZM12 45H32V74.9L12 81.567ZM40 45H60V65.567L40 72.233ZM68 45H88V56.233L68 62.9Z"/>
+      <path fill="#3786fa" d="M6 92 94 62.667V92Z"/>
     </g>
     <text x="103" y="96" text-anchor="middle" class="title">Local DuckLake</text>
     <text x="103" y="117" text-anchor="middle" class="sub">Parquet · Read-Only</text>

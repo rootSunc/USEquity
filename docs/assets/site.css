@@ -38,14 +38,7 @@ body[data-md-color-scheme] {
   border-bottom: 1px solid var(--border); box-shadow: none;
 }
 .md-header__inner { min-height: 3.2rem; }
-.md-header__button.md-logo svg { display: none; }
-.md-header__button.md-logo::before {
-  content: ""; display: block; width: 29px; height: 30px;
-  background: linear-gradient(140deg, #24c997, #008167 70%);
-  clip-path: polygon(50% 1%, 100% 25%, 50% 49%, 0 25%, 50% 1%, 50% 1%, 0 25%,
-    0 39%, 50% 63%, 100% 39%, 100% 51%, 50% 75%, 0 51%,
-    0 64%, 50% 88%, 100% 64%, 100% 76%, 50% 100%, 0 76%, 0 25%);
-}
+.md-header__button.md-logo img { width: 30px; height: 30px; }
 .md-header__title { font-size: .96rem; letter-spacing: -.025em; }
 .md-header__title .md-header__topic:first-child { font-weight: 700; }
 .md-header__button.md-icon svg { width: 1rem; height: 1rem; }

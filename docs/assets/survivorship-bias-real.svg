@@ -89,7 +89,6 @@
   <!-- Bottom Footer -->
   <line x1="34" y1="474" x2="1066" y2="474" stroke="#1d2d3d"/>
   <text x="36" y="499" class="foot mono">USEquity · 2016-01-04 → 2025-12-31 · examples/survivorship_bias.py</text>
-  <text x="1064" y="499" text-anchor="end" class="foot">Bars at bottom: 2,133 delistings by year (45.9% of initial universe)</text>
 
   <!-- Multilingual Labels via :target -->
   <g class="labels" id="zh-CN" lang="zh-CN">
@@ -104,6 +103,7 @@
     <text x="814" y="316" fill="#8fa6bc" font-size="12">含 CRSP 风格退市兑付再投资</text>
     <text x="814" y="365" class="kpi-lbl" fill="#fca5a5">被掩盖的幸存者偏差</text>
     <text x="814" y="422" fill="#e5b4ba" font-size="12">45.9% 初始标的在十年内退市</text>
+    <text x="1064" y="499" text-anchor="end" class="foot">下方柱状图显示每年退市股票数，共 2,133 只（45.9%）</text>
   </g>
 
   <g class="labels" id="ja" lang="ja">
@@ -118,6 +118,7 @@
     <text x="814" y="316" fill="#8fa6bc" font-size="12">上場廃止時の対価を再投資</text>
     <text x="814" y="365" class="kpi-lbl" fill="#fca5a5">過大評価されたバイアス</text>
     <text x="814" y="422" fill="#e5b4ba" font-size="12">初期銘柄の 45.9% が上場廃止</text>
+    <text x="1064" y="499" text-anchor="end" class="foot">下部の棒グラフは年別の上場廃止銘柄数。合計 2,133 銘柄（45.9%）</text>
   </g>
 
   <g class="labels" id="es" lang="es">
@@ -132,6 +133,7 @@
     <text x="814" y="316" fill="#8fa6bc" font-size="12">Incluye pagos por exclusión CRSP</text>
     <text x="814" y="365" class="kpi-lbl" fill="#fca5a5">RENDIMIENTO FANTASMA</text>
     <text x="814" y="422" fill="#e5b4ba" font-size="12">45.9% del universo dejó la bolsa</text>
+    <text x="1064" y="499" text-anchor="end" class="foot">Las barras indican las salidas de bolsa por año, 2.133 en total (45,9 %).</text>
   </g>
 
   <g class="labels" id="fr" lang="fr">
@@ -146,6 +148,67 @@
     <text x="814" y="316" fill="#8fa6bc" font-size="12">Indemnités de radiation incluses</text>
     <text x="814" y="365" class="kpi-lbl" fill="#fca5a5">RENDEMENT FANTÔME</text>
     <text x="814" y="422" fill="#e5b4ba" font-size="12">45,9 % des titres ont disparu</text>
+    <text x="1064" y="499" text-anchor="end" class="foot">Les barres indiquent les radiations par an, soit 2 133 au total (45,9 %).</text>
+  </g>
+
+  <g class="labels" id="zh-TW" lang="zh-TW">
+    <text x="36" y="38" class="eyebrow">美股歷史資料 · 2016–2025 · 4,649 檔普通股</text>
+    <text x="36" y="72" class="headline">倖存者偏誤使十年報酬率高估了 34.8 個百分點</text>
+    <text x="36" y="93" class="sub">2016 年初等額投入共 10,000 美元，至 2025 年底已有 2,133 檔（45.9%）下市</text>
+    <text x="132" y="141" fill="#d8e4ef" font-size="12" font-weight="600">仍掛牌（2,516 檔）</text>
+    <text x="314" y="141" fill="#d8e4ef" font-size="12" font-weight="600">含下市股票（4,649 檔）</text>
+    <text x="814" y="153" class="kpi-lbl">僅計仍掛牌股票</text>
+    <text x="814" y="210" fill="#8fa6bc" font-size="12">排除 2,133 檔下市股票</text>
+    <text x="814" y="259" class="kpi-lbl">全部股票（USEQUITY）</text>
+    <text x="814" y="316" fill="#8fa6bc" font-size="12">下市時收到的款項再投入其餘股票</text>
+    <text x="814" y="365" class="kpi-lbl" fill="#fca5a5">報酬率高估幅度</text>
+    <text x="814" y="422" fill="#e5b4ba" font-size="12">期初持股中有 45.9% 在十年內下市</text>
+    <text x="1064" y="499" text-anchor="end" class="foot">下方長條顯示各年度下市檔數，共 2,133 檔（45.9%）</text>
+  </g>
+
+  <g class="labels" id="ko" lang="ko">
+    <text x="36" y="38" class="eyebrow">미국 주식 시장 실측 자료 · 2016–2025 · 보통주 4,649개 종목</text>
+    <text x="36" y="72" class="headline">생존 편향으로 10년 수익률이 34.8%p 높아집니다</text>
+    <text x="36" y="93" class="sub">2016년 초 10,000달러를 동일 비중으로 투자한 종목 중 2,133개(45.9%)가 2025년 말까지 상장폐지됐습니다.</text>
+    <text x="132" y="141" fill="#d8e4ef" font-size="12" font-weight="600">생존 종목만 (2,516개)</text>
+    <text x="314" y="141" fill="#d8e4ef" font-size="12" font-weight="600">전체 종목 (4,649개)</text>
+    <text x="814" y="153" class="kpi-lbl">생존 종목만 반영</text>
+    <text x="814" y="210" fill="#8fa6bc" font-size="12">상장폐지 종목 2,133개 제외</text>
+    <text x="814" y="259" class="kpi-lbl">전체 종목 (USEQUITY)</text>
+    <text x="814" y="316" fill="#8fa6bc" font-size="12">상장폐지 시 받은 금액 재투자</text>
+    <text x="814" y="365" class="kpi-lbl" fill="#fca5a5">수익률 과대평가 폭</text>
+    <text x="814" y="422" fill="#e5b4ba" font-size="12">최초 종목 중 45.9%가 상장폐지</text>
+    <text x="1064" y="499" text-anchor="end" class="foot">하단 막대는 연도별 상장폐지 종목 수를 나타냅니다. 총 2,133개(45.9%)</text>
+  </g>
+
+  <g class="labels" id="de" lang="de">
+    <text x="36" y="38" class="eyebrow">US-AKTIENMARKT · 2016–2025 · 4.649 STAMMAKTIEN</text>
+    <text x="36" y="72" class="headline">Survivorship Bias erhöht die Rendite um 34,8 Prozentpunkte</text>
+    <text x="36" y="93" class="sub">Anfang 2016 wurden 10.000 US-Dollar gleichmäßig investiert. Bis Ende 2025 schieden 2.133 Aktien (45,9 %) aus.</text>
+    <text x="132" y="141" fill="#d8e4ef" font-size="12" font-weight="600">Noch notiert (2.516)</text>
+    <text x="314" y="141" fill="#d8e4ef" font-size="12" font-weight="600">Alle Aktien (4.649)</text>
+    <text x="814" y="153" class="kpi-lbl">NUR NOCH NOTIERTE AKTIEN</text>
+    <text x="814" y="210" fill="#8fa6bc" font-size="12">Ohne 2.133 ausgeschiedene Aktien</text>
+    <text x="814" y="259" class="kpi-lbl">ALLE AKTIEN (USEQUITY)</text>
+    <text x="814" y="316" fill="#8fa6bc" font-size="12">Erlöse aus Delistings wiederangelegt</text>
+    <text x="814" y="365" class="kpi-lbl" fill="#fca5a5">ÜBERSCHÄTZTE RENDITE</text>
+    <text x="814" y="422" fill="#e5b4ba" font-size="12">45,9 % der Aktien schieden aus</text>
+    <text x="1064" y="499" text-anchor="end" class="foot">Balken unten zeigen die Delistings pro Jahr, insgesamt 2.133 (45,9 %).</text>
+  </g>
+
+  <g class="labels" id="pt-BR" lang="pt-BR">
+    <text x="36" y="38" class="eyebrow">MERCADO DOS EUA · 2016–2025 · 4.649 AÇÕES ORDINÁRIAS</text>
+    <text x="36" y="72" class="headline">O viés de sobrevivência inflou o retorno em 34,8 pontos percentuais</text>
+    <text x="36" y="93" class="sub">Carteira de US$ 10.000 com pesos iguais no início de 2016. Até o fim de 2025, 2.133 ações (45,9%) saíram da bolsa.</text>
+    <text x="132" y="141" fill="#d8e4ef" font-size="12" font-weight="600">Na bolsa (2.516)</text>
+    <text x="314" y="141" fill="#d8e4ef" font-size="12" font-weight="600">Todas (4.649)</text>
+    <text x="814" y="153" class="kpi-lbl">SÓ AS QUE FICARAM NA BOLSA</text>
+    <text x="814" y="210" fill="#8fa6bc" font-size="12">Exclui 2.133 ações deslistadas</text>
+    <text x="814" y="259" class="kpi-lbl">TODAS AS AÇÕES (USEQUITY)</text>
+    <text x="814" y="316" fill="#8fa6bc" font-size="12">Reinveste os pagamentos na saída</text>
+    <text x="814" y="365" class="kpi-lbl" fill="#fca5a5">RETORNO SUPERESTIMADO</text>
+    <text x="814" y="422" fill="#e5b4ba" font-size="12">45,9% das ações saíram da bolsa</text>
+    <text x="1064" y="499" text-anchor="end" class="foot">As barras mostram as saídas da bolsa por ano, num total de 2.133 (45,9%).</text>
   </g>
 
   <g class="labels en" lang="en">
@@ -160,5 +223,6 @@
     <text x="814" y="316" fill="#8fa6bc" font-size="12">CRSP-style delisting payouts included</text>
     <text x="814" y="365" class="kpi-lbl" fill="#fca5a5">SURVIVORSHIP BIAS OVERSTATEMENT</text>
     <text x="814" y="422" fill="#e5b4ba" font-size="12">45.9% of 2016 stocks vanished</text>
+    <text x="1064" y="499" text-anchor="end" class="foot">Bars at bottom: 2,133 delistings by year (45.9% of initial universe)</text>
   </g>
 </svg>

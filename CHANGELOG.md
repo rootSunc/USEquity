@@ -10,9 +10,11 @@
 
 ### Changed
 
-- The README, documentation site, and local web console now share a stock exchange icon.
+- The README, documentation site, and `useq serve` console now use a blue stock exchange icon.
+  It also appears in the architecture diagrams, console demos, browser tabs and home screen shortcuts.
 - **Organized `useq --help` sections.** Grouped `sync`, `check`, `demo`, `mcp`, `quote`, `serve`, `snapshot`, `sec`, `mark-lost`, and `readiness` under their respective workflow sections instead of leaving them in `Other`.
 - **Historical insider XML retries no longer mark daily sync degraded.** `insider history` still records retry status on its own step and `xml_retry` reason on the run, while a clean current-day sync stays `success`.
+- **Calibrated cross-source 15:42 minute volume alerting.** Routine 1-share TRF (`D`) odd-lot prints and minor sub-round-lot odd-lot deltas (< 100 shares and ≤ 0.5% of minute bar volume) remain recorded in `differences` without raising an `alert`; price divergences, OHLC mismatches, missing bars, negative deltas, and material volume gaps still alert.
 
 ### Fixed
 

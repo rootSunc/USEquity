@@ -20,7 +20,7 @@
 
 **[Docs](https://rootsunc.github.io/USEquity/)** · **[60s Quickstart](#try-it-in-60-seconds)** · **[Product Tour](#inside-the-local-research-studio)** · **[AI Agents / MCP](#ai-agents--mcp)** · **[33 Datasets](#33-datasets-at-a-glance)**
 
-**English** | [简体中文](https://github.com/rootSunc/USEquity/blob/main/README.zh-CN.md) | [日本語](https://github.com/rootSunc/USEquity/blob/main/README.ja.md) | [Español](https://github.com/rootSunc/USEquity/blob/main/README.es.md) | [Français](https://github.com/rootSunc/USEquity/blob/main/README.fr.md)
+**English** | [简体中文](https://github.com/rootSunc/USEquity/blob/main/README.zh-CN.md) | [繁體中文](https://github.com/rootSunc/USEquity/blob/main/README.zh-TW.md) | [日本語](https://github.com/rootSunc/USEquity/blob/main/README.ja.md) | [한국어](https://github.com/rootSunc/USEquity/blob/main/README.ko.md) | [Español](https://github.com/rootSunc/USEquity/blob/main/README.es.md) | [Français](https://github.com/rootSunc/USEquity/blob/main/README.fr.md) | [Deutsch](https://github.com/rootSunc/USEquity/blob/main/README.de.md) | [Português (Brasil)](https://github.com/rootSunc/USEquity/blob/main/README.pt-BR.md)
 
 <br>
 

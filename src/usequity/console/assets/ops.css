@@ -105,11 +105,8 @@
   color: var(--text-primary);
 }
 .bar .brand::before {
-  content: ""; width: 27px; height: 28px; flex: none;
-  background: linear-gradient(140deg, #32dfa9, #007d63 72%);
-  clip-path: polygon(50% 1%, 100% 25%, 50% 49%, 0 25%, 50% 1%, 50% 1%, 0 25%,
-    0 39%, 50% 63%, 100% 39%, 100% 51%, 50% 75%, 0 51%,
-    0 64%, 50% 88%, 100% 64%, 100% 76%, 50% 100%, 0 76%, 0 25%);
+  content: ""; width: 28px; height: 28px; flex: none;
+  background: url("logo.png") center / contain no-repeat;
 }
 .bar a:hover { text-decoration: none; }
 .bar .meta {

@@ -115,6 +115,26 @@
     <text class="close" x="732" y="125">Au dernier cours</text>
     <text class="payout" x="732" y="278">Avec indemnités</text>
   </g>
+  <g class="labels" id="zh-TW" lang="zh-TW">
+    <text class="headline" x="30" y="52">模擬投入 10,000 美元，期末相差 1,400 美元</text>
+    <text class="close" x="732" y="125">按最後收盤價</text>
+    <text class="payout" x="732" y="278">計入下市款項</text>
+  </g>
+  <g class="labels" id="ko" lang="ko">
+    <text class="headline" x="30" y="52">10,000달러 모의 투자에서 발생한 1,400달러의 차이</text>
+    <text class="close" x="732" y="125">마지막 종가 기준</text>
+    <text class="payout" x="732" y="278">상장폐지 대금 반영</text>
+  </g>
+  <g class="labels" id="de" lang="de">
+    <text class="headline" x="30" y="52">1.400 $ Unterschied bei 10.000 $ Startkapital</text>
+    <text class="close" x="732" y="125">Letzter Kurs</text>
+    <text class="payout" x="732" y="278">Mit Auszahlung</text>
+  </g>
+  <g class="labels" id="pt-BR" lang="pt-BR">
+    <text class="headline" x="30" y="52">US$ 1.400 de diferença ao investir US$ 10.000</text>
+    <text class="close" x="732" y="125">Último fechamento</text>
+    <text class="payout" x="732" y="278">Com pagamento</text>
+  </g>
   <g class="labels en" lang="en">
     <text class="headline" x="30" y="52">A $1,400 gap on a simulated $10,000 portfolio</text>
     <text class="close" x="732" y="125">Last close only</text>

@@ -195,6 +195,9 @@ def on_files(files, config):
     pages = reference(config.extra["doc_version"])
     pages["operations/troubleshooting.md"] = troubleshooting()
     pages["assets/site.css"] = (DOCS / "assets/site.css").read_text(encoding="utf-8")
+    pages["assets/logo.svg"] = (DOCS / "assets/logo.svg").read_text(encoding="utf-8")
+    logo = PROJECT / "src/usequity/console/assets/logo.png"
+    files.append(File.generated(config, "assets/logo.png", abs_src_path=str(logo)))
     for path, content in pages.items():
         files.append(File.generated(config, path, content=content))
     return files

@@ -22,6 +22,11 @@ from usequity.console import explore, operations
 from usequity.diagnostics import verify
 
 ASSETS = Path(__file__).with_name("assets")
+_CONSOLE_HEAD = (
+    '<link rel="icon" type="image/png" href="/ops-assets/logo.png">'
+    '<link rel="apple-touch-icon" href="/ops-assets/logo.png">'
+    '<link rel="stylesheet" href="/ops-assets/ops.css">'
+)
 
 GROUPS = {
     "calendar and identity": (
@@ -132,7 +137,7 @@ def _shell() -> str:
     return (
         shell.replace('<nav id="tabs">', '<nav id="tabs">' + explore_link)
         .replace("</nav>", ops_link + "</nav>")
-        .replace("</head>", '<link rel="stylesheet" href="/ops-assets/ops.css"></head>')
+        .replace("</head>", _CONSOLE_HEAD + "</head>")
     )
 
 
@@ -153,7 +158,7 @@ def _guide() -> str:
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<title>{title} · USEquity</title><link rel="stylesheet" href="/static/styles.css">'
-        '<link rel="stylesheet" href="/ops-assets/ops.css"></head><body><div class="viz-root">'
+        f'{_CONSOLE_HEAD}</head><body><div class="viz-root">'
         '<header class="bar"><a class="brand" href="/">USEquity</a>'
         '<a href="/ops">← Back to Operations</a></header>'
         f'<main class="guide"><h1>{title}</h1>'
@@ -184,6 +189,10 @@ def create_app(console: Console, *, allow_remote: bool = False, docs_dir: Path |
     landing = next(i for i, route in enumerate(app.routes) if route.path == "/")
     app.routes[landing] = APIRoute("/", index, methods=["GET"], include_in_schema=False)
     app.mount("/ops-assets", StaticFiles(directory=ASSETS), name="ops-assets")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return RedirectResponse("/ops-assets/logo.png")
 
     @app.get("/explore", response_class=HTMLResponse)
     def research_studio():

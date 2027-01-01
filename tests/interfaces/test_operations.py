@@ -55,6 +55,11 @@ async def test_console_reuses_core_and_serves_both_offline_guides(dashboard):
         assert 'href="/docs/operations/troubleshooting/"' in ops
         assert (await client.get("/ops-assets/ops.css")).is_success
         assert (await client.get("/ops-assets/ops.js")).is_success
+        assert 'href="/ops-assets/logo.png"' in home
+        icon = await client.get("/ops-assets/logo.png")
+        assert icon.headers["content-type"] == "image/png"
+        assert (await client.get("/favicon.ico", follow_redirects=True)).content == icon.content
+        assert 'rel="apple-touch-icon" href="/ops-assets/logo.png"' in ops
         assert (await client.get("/api/overview")).json()["title"] == "USEquity"
         assert (await client.get("/api/runs")).json() == []
         assert (await client.get("/api/checks")).json() is None

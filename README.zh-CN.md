@@ -20,7 +20,7 @@
 
 **[在线文档](https://rootsunc.github.io/USEquity/)** · **[60 秒体验](#60-秒零门槛体验)** · **[产品界面](#内置本地研究探索台)** · **[AI Agent / MCP](#ai-agent-与-mcp)** · **[33 个数据集](#33-个数据集一览)**
 
-[English](README.md) | **简体中文** | [日本語](README.ja.md) | [Español](README.es.md) | [Français](README.fr.md)
+[English](README.md) | **简体中文** | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português (Brasil)](README.pt-BR.md)
 
 <br>
 

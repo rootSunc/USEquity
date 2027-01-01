@@ -69,6 +69,8 @@ dev = [
     "exchange-calendars>=4.5",
     # FastAPI's test client, for the console tests.
     "httpx>=0.27",
+    # Identify Markdown paragraphs when formatting GitHub release notes.
+    "markdown-it-py>=4",
     "pytest>=8",
     "ruff>=0.15,<0.16",
     # The plugins under plugins/, so their tests run with this package's.
@@ -111,6 +113,7 @@ include = [
     "/src/usequity/console/assets/enhance.js",
     "/src/usequity/console/assets/explore.js",
     "/src/usequity/console/assets/guides.json",
+    "/src/usequity/console/assets/logo.png",
     "/src/usequity/console/assets/ops.css",
     "/src/usequity/console/assets/ops.js",
     # Enumerate data and assets so local exports never match an extension glob.
@@ -129,10 +132,14 @@ include = [
     "/.gitignore",
     "/CHANGELOG.md",
     "/CONTRIBUTING.md",
+    "/README.de.md",
     "/README.es.md",
     "/README.fr.md",
     "/README.ja.md",
+    "/README.ko.md",
+    "/README.pt-BR.md",
     "/README.zh-CN.md",
+    "/README.zh-TW.md",
     "/SECURITY.md",
     "/configs/credentials.example.toml",
     "/docs/assets/cli-quickstart.gif",
@@ -160,6 +167,7 @@ include = [
     "/docs/en/query/integrations.md",
     "/docs/fields.txt",
     "/docs/methodology.md",
+    "/docs/overrides/main.html",
     "/docs/requirements.txt",
     "/docs/site.py",
     "/examples/README.md",
@@ -257,6 +265,7 @@ include = [
     "/src/usequity/console/assets/enhance.js",
     "/src/usequity/console/assets/explore.js",
     "/src/usequity/console/assets/guides.json",
+    "/src/usequity/console/assets/logo.png",
     "/src/usequity/console/assets/ops.css",
     "/src/usequity/console/assets/ops.js",
 ]

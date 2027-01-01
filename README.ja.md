@@ -20,7 +20,7 @@
 
 **[ドキュメント](https://rootsunc.github.io/USEquity/)** · **[60 秒クイックスタート](#60-秒クイックスタート)** · **[Web 研究スタジオ](#ローカル-web-研究スタジオ)** · **[AI / MCP](#ai-エージェントと-mcp)** · **[33 データセット](#33-データセットとアーキテクチャ)**
 
-[English](README.md) | [简体中文](README.zh-CN.md) | **日本語** | [Español](README.es.md) | [Français](README.fr.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | **日本語** | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português (Brasil)](README.pt-BR.md)
 
 <br>
 
