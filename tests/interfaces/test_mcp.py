@@ -119,7 +119,7 @@ def test_bad_calls_come_back_as_errors_the_agent_can_fix(lake):
     assert "bad arguments" in _call(lake, "query_bars", ticker="ACME")[1]["error"]
     assert "as_of is required" in _call(lake, "query_fundamentals", as_of="")[1]["error"]
     assert "single SELECT" in _call(lake, "run_sql", sql="SELECT 1; SELECT 2")[1]["error"]
-    assert "only SELECT" in _call(lake, "run_sql", sql="DROP TABLE daily_bars")[1]["error"]
+    assert "Only SELECT" in _call(lake, "run_sql", sql="DROP TABLE daily_bars")[1]["error"]
     failed, read = _call(lake, "run_sql", sql=f"SELECT * FROM read_text('{lake.root}/lake.toml')")
     assert failed and "do-not-read" not in json.dumps(read)
     # A locked connection does not outlive its call.

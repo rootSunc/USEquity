@@ -1,0 +1,1982 @@
+{
+  "datasets": {
+    "adj_factors": {
+      "available": null,
+      "columns": {
+        "dividend_factor": "DOUBLE",
+        "ex_date": "DATE",
+        "flags": "VARCHAR[]",
+        "price_factor": "DOUBLE",
+        "share_factor": "DOUBLE",
+        "symbol": "VARCHAR"
+      },
+      "contract_fingerprint": "f97d34b4715c29d91dd0f5d09520d9ef7e46d864fc6362a2976d68d86370ceec",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "ex_date",
+        "symbol"
+      ],
+      "order": [
+        "ex_date",
+        "symbol"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": 11,
+      "rules": [
+        {
+          "name": "price_factor_positive",
+          "ok": "price_factor > 0"
+        },
+        {
+          "name": "share_factor_positive",
+          "ok": "share_factor > 0"
+        },
+        {
+          "name": "dividend_factor_positive",
+          "ok": "dividend_factor > 0"
+        },
+        {
+          "name": "flags_declared",
+          "ok": "list_has_all(['dividend_exceeds_price', 'missing_prior_close', 'missing_spin_off_price', 'split_inferred', 'split_not_in_prices', 'split_redated', 'suspected_unrecorded_split']::VARCHAR[], flags)"
+        }
+      ],
+      "schema_version": 4,
+      "sort": [
+        "ex_date",
+        "symbol"
+      ],
+      "time": "ex_date",
+      "unique": true
+    },
+    "corporate_actions": {
+      "available": null,
+      "columns": {
+        "action_type": "VARCHAR",
+        "cash": "DOUBLE",
+        "cross_check": "VARCHAR",
+        "currency": "VARCHAR",
+        "ex_date": "DATE",
+        "kind": "VARCHAR",
+        "new_shares": "DOUBLE",
+        "new_symbol": "VARCHAR",
+        "seq": "INTEGER",
+        "source": "VARCHAR",
+        "split_from": "DOUBLE",
+        "split_to": "DOUBLE",
+        "symbol": "VARCHAR"
+      },
+      "contract_fingerprint": "495d41aa141cb9a9ae5a6cb8ddc54ef4d11327ec061f291ab3b2e99a51fcfef9",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "ex_date",
+        "symbol",
+        "action_type",
+        "seq"
+      ],
+      "order": [
+        "ex_date",
+        "symbol",
+        "action_type",
+        "seq"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "known_action",
+          "ok": "action_type IN ('split', 'reverse_split', 'stock_dividend', 'cash_dividend', 'spin_off', 'cash_merger', 'stock_merger', 'rights', 'worthless')"
+        },
+        {
+          "name": "shares_have_ratios",
+          "ok": "action_type NOT IN ('split', 'reverse_split', 'stock_dividend') OR (split_from > 0 AND split_to > 0)"
+        },
+        {
+          "name": "split_adds_shares",
+          "ok": "action_type <> 'split' OR split_to > split_from"
+        },
+        {
+          "name": "reverse_split_removes_shares",
+          "ok": "action_type <> 'reverse_split' OR split_to < split_from"
+        },
+        {
+          "name": "dividend_has_cash",
+          "ok": "action_type <> 'cash_dividend' OR cash > 0"
+        },
+        {
+          "name": "distribution_has_shares",
+          "ok": "action_type NOT IN ('spin_off', 'rights') OR (new_symbol IS NOT NULL AND new_shares > 0)"
+        },
+        {
+          "name": "cash_merger_has_cash",
+          "ok": "action_type <> 'cash_merger' OR cash >= 0"
+        },
+        {
+          "name": "stock_merger_has_shares",
+          "ok": "action_type <> 'stock_merger' OR new_shares > 0"
+        },
+        {
+          "name": "known_cross_check",
+          "ok": "cross_check IS NULL OR cross_check IN ('both', 'ratio_differs', 'unconfirmed', 'alpaca_only')"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "ex_date",
+        "symbol",
+        "action_type",
+        "seq"
+      ],
+      "time": "ex_date",
+      "unique": true
+    },
+    "cover_pages": {
+      "available": "accepted_at",
+      "columns": {
+        "accepted_at": "TIMESTAMPTZ",
+        "accession": "VARCHAR",
+        "as_of_date": "DATE",
+        "cik": "VARCHAR",
+        "filed": "DATE",
+        "form": "VARCHAR",
+        "package": "VARCHAR",
+        "share_class": "VARCHAR",
+        "shares": "DOUBLE",
+        "source": "VARCHAR",
+        "symbols": "VARCHAR[]",
+        "titles": "VARCHAR[]"
+      },
+      "contract_fingerprint": "fb08dc4ca3182dd9d7ef0a8e99caaf2233046a0b8363e57c0f9b95b8a9774728",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "accession",
+        "share_class"
+      ],
+      "order": [
+        "filed",
+        "accession",
+        "share_class"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "cik_is_ten_digits",
+          "ok": "length(cik) = 10"
+        },
+        {
+          "name": "count_has_a_date",
+          "ok": "(shares IS NULL) = (as_of_date IS NULL)"
+        },
+        {
+          "name": "shares_not_negative",
+          "ok": "shares IS NULL OR shares >= 0"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "filed",
+        "accession",
+        "share_class"
+      ],
+      "time": "filed",
+      "unique": true
+    },
+    "daily_bars": {
+      "available": null,
+      "columns": {
+        "close": "DOUBLE",
+        "close_basis": "VARCHAR",
+        "flags": "VARCHAR[]",
+        "high": "DOUBLE",
+        "last": "DOUBLE",
+        "low": "DOUBLE",
+        "open": "DOUBLE",
+        "source": "VARCHAR",
+        "symbol": "VARCHAR",
+        "trade_date": "DATE",
+        "trades": "BIGINT",
+        "volume": "BIGINT",
+        "vwap": "DOUBLE"
+      },
+      "contract_fingerprint": "4bfdbb081a2f0c66f3f9fbe9df75fb73de5e334a5300d93e6f6183e57d2b6205",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "trade_date",
+        "symbol"
+      ],
+      "order": [
+        "trade_date",
+        "symbol"
+      ],
+      "partition": "month",
+      "prices": [
+        "open",
+        "high",
+        "low",
+        "close",
+        "last",
+        "vwap"
+      ],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "high_is_highest",
+          "ok": "high >= low AND high >= open AND high >= last"
+        },
+        {
+          "name": "low_is_lowest",
+          "ok": "low <= open AND low <= last"
+        },
+        {
+          "name": "prices_positive",
+          "ok": "open > 0 AND high > 0 AND low > 0 AND close > 0 AND last > 0"
+        },
+        {
+          "name": "close_basis_known",
+          "ok": "close_basis IN ('official_close', 'closing_auction', 'last_sale') AND (close_basis <> 'last_sale' OR close = last)"
+        },
+        {
+          "name": "volume_not_negative",
+          "ok": "volume >= 0"
+        },
+        {
+          "name": "flags_declared",
+          "ok": "list_has_all(['cross_source_divergence', 'spin_off_guessed']::VARCHAR[], flags)"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "symbol",
+        "trade_date"
+      ],
+      "time": "trade_date",
+      "unique": true
+    },
+    "earnings_announcements": {
+      "available": "announced_at",
+      "columns": {
+        "accession": "VARCHAR",
+        "announced_at": "TIMESTAMPTZ",
+        "cik": "VARCHAR",
+        "event_date": "DATE",
+        "filed": "DATE",
+        "reaction_date": "DATE",
+        "timing": "VARCHAR"
+      },
+      "contract_fingerprint": "14497d42989ad56f09dfb4c0cbb30ef69381efd3f848d27af9223b6006e557f3",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik",
+        "accession"
+      ],
+      "order": [
+        "filed",
+        "cik",
+        "accession"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": 1,
+      "rules": [
+        {
+          "name": "cik_is_ten_digits",
+          "ok": "length(cik) = 10"
+        },
+        {
+          "name": "timing_declared",
+          "ok": "timing IS NULL OR timing IN ('before_open', 'during_session', 'after_close', 'non_session')"
+        },
+        {
+          "name": "reaction_not_before",
+          "ok": "reaction_date IS NULL OR reaction_date >= event_date - 7"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "filed",
+        "accession"
+      ],
+      "time": "filed",
+      "unique": true
+    },
+    "fails_to_deliver": {
+      "available": "published",
+      "columns": {
+        "cusip": "VARCHAR",
+        "description": "VARCHAR",
+        "package": "VARCHAR",
+        "price": "DOUBLE",
+        "published": "DATE",
+        "quantity": "BIGINT",
+        "settlement_date": "DATE",
+        "source": "VARCHAR",
+        "symbol": "VARCHAR"
+      },
+      "contract_fingerprint": "1956d2b28188fdb40350fd513956720245fa7e2cab678da4fee4e94807d6317f",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "settlement_date",
+        "cusip"
+      ],
+      "order": [
+        "settlement_date",
+        "cusip"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "cusip_is_nine_characters",
+          "ok": "length(cusip) = 9"
+        },
+        {
+          "name": "quantity_positive",
+          "ok": "quantity IS NULL OR quantity > 0"
+        },
+        {
+          "name": "published_after_settlement",
+          "ok": "published > settlement_date"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "settlement_date",
+        "cusip"
+      ],
+      "time": "settlement_date",
+      "unique": true
+    },
+    "filing_events": {
+      "available": "accepted_at",
+      "columns": {
+        "accepted_at": "TIMESTAMPTZ",
+        "accession": "VARCHAR",
+        "cik": "VARCHAR",
+        "event_date": "DATE",
+        "event_type": "VARCHAR",
+        "filed": "DATE",
+        "form": "VARCHAR",
+        "item": "VARCHAR"
+      },
+      "contract_fingerprint": "f21399b187811e8490909778f90f312e1f131088d44164ed8675a1d212594372",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik",
+        "accession",
+        "item"
+      ],
+      "order": [
+        "filed",
+        "cik",
+        "accession",
+        "item"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": 1,
+      "rules": [
+        {
+          "name": "cik_is_ten_digits",
+          "ok": "length(cik) = 10"
+        },
+        {
+          "name": "event_type_declared",
+          "ok": "event_type IN ('acquisition_or_disposition', 'agreement_terminated', 'asset_backed', 'auditor_change', 'bankruptcy', 'benefit_plan_blackout', 'change_in_control', 'charter_or_fiscal_year_change', 'code_of_ethics', 'cybersecurity_incident', 'debt_acceleration', 'debt_obligation', 'director_nominations', 'earnings', 'exit_costs', 'holder_rights_modified', 'impairment', 'listing_notice', 'material_agreement', 'mine_safety', 'non_reliance', 'officer_director_change', 'other_event', 'reg_fd', 'shareholder_vote', 'shell_status_change', 'unclassified', 'unregistered_equity_sale')"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "filed",
+        "accession",
+        "item"
+      ],
+      "time": "filed",
+      "unique": true
+    },
+    "filings": {
+      "available": "accepted_at",
+      "columns": {
+        "accepted_at": "TIMESTAMPTZ",
+        "accession": "VARCHAR",
+        "cik": "VARCHAR",
+        "filed": "DATE",
+        "form": "VARCHAR",
+        "is_inline_xbrl": "BOOLEAN",
+        "is_xbrl": "BOOLEAN",
+        "items": "VARCHAR",
+        "primary_document": "VARCHAR",
+        "report_date": "DATE",
+        "size": "BIGINT",
+        "source": "VARCHAR"
+      },
+      "contract_fingerprint": "7b561d08d03ca49b0ebb82693dc3f848e29436153087a2c9af495815cbd8ed7e",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik",
+        "accession"
+      ],
+      "order": [
+        "filed",
+        "cik",
+        "accession"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "cik_is_ten_digits",
+          "ok": "length(cik) = 10"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "filed",
+        "accession"
+      ],
+      "time": "filed",
+      "unique": true
+    },
+    "financial_facts": {
+      "available": {
+        "column": "accepted_at",
+        "dataset": "filings",
+        "on": [
+          "cik",
+          "accession"
+        ]
+      },
+      "columns": {
+        "accession": "VARCHAR",
+        "cik": "VARCHAR",
+        "concept": "VARCHAR",
+        "days": "INTEGER",
+        "filed": "DATE",
+        "fiscal_period": "VARCHAR",
+        "fiscal_year": "INTEGER",
+        "form": "VARCHAR",
+        "frame": "VARCHAR",
+        "period_end": "DATE",
+        "period_start": "DATE",
+        "source": "VARCHAR",
+        "taxonomy": "VARCHAR",
+        "unit": "VARCHAR",
+        "value": "DOUBLE"
+      },
+      "contract_fingerprint": "82e1401661ecc8dc61e91262107b737904648b4c504f4522799f7c2e416530b3",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik",
+        "accession",
+        "taxonomy",
+        "concept",
+        "unit",
+        "period_end",
+        "days"
+      ],
+      "order": [
+        "filed",
+        "cik",
+        "accession",
+        "taxonomy",
+        "concept",
+        "unit",
+        "period_end",
+        "days"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "days_not_negative",
+          "ok": "days >= 0"
+        },
+        {
+          "name": "period_fits_its_days",
+          "ok": "(days = 0) = (period_start IS NULL)"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "concept",
+        "period_end",
+        "filed"
+      ],
+      "time": "filed",
+      "unique": true
+    },
+    "fundamentals": {
+      "available": {
+        "column": "accepted_at",
+        "dataset": "filings",
+        "on": [
+          "cik",
+          "accession"
+        ]
+      },
+      "columns": {
+        "accession": "VARCHAR",
+        "cik": "VARCHAR",
+        "concept": "VARCHAR",
+        "days": "INTEGER",
+        "derived": "BOOLEAN",
+        "filed": "DATE",
+        "fiscal_period": "VARCHAR",
+        "fiscal_year": "INTEGER",
+        "form": "VARCHAR",
+        "item": "VARCHAR",
+        "period": "VARCHAR",
+        "period_end": "DATE",
+        "period_start": "DATE",
+        "period_type": "VARCHAR",
+        "unit": "VARCHAR",
+        "value": "DOUBLE"
+      },
+      "contract_fingerprint": "84a3ecbb04b31790869fc1191d60ca3cc7100dc91cfe0bdb2464196c2ab31d94",
+      "fact": [
+        "cik",
+        "item",
+        "period",
+        "period_type"
+      ],
+      "interval": null,
+      "key": [
+        "cik",
+        "item",
+        "period",
+        "period_type",
+        "accession"
+      ],
+      "order": [
+        "cik",
+        "item",
+        "period_end",
+        "period_type",
+        "filed",
+        "accession"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "days_not_negative",
+          "ok": "days >= 0"
+        },
+        {
+          "name": "known_period_type",
+          "ok": "period_type IN ('instant', 'quarter', 'year')"
+        }
+      ],
+      "schema_version": 2,
+      "sort": [
+        "cik",
+        "item",
+        "period_end",
+        "filed"
+      ],
+      "time": "period_end",
+      "unique": true
+    },
+    "industry_classification": {
+      "available": null,
+      "columns": {
+        "cik": "VARCHAR",
+        "end_date": "DATE",
+        "sic": "VARCHAR",
+        "sic_description": "VARCHAR",
+        "source": "VARCHAR",
+        "start_basis": "VARCHAR",
+        "start_date": "DATE"
+      },
+      "contract_fingerprint": "89e62ce2fe11385a63d350c9ca49e24a79a18bb1373b260720e56ddde96d960f",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik",
+        "start_date"
+      ],
+      "order": [
+        "cik",
+        "start_date"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "cik_is_ten_digits",
+          "ok": "length(cik) = 10"
+        },
+        {
+          "name": "interval_ordered",
+          "ok": "end_date IS NULL OR end_date >= start_date"
+        },
+        {
+          "name": "start_basis_declared",
+          "ok": "start_basis IN ('first_seen', 'changed')"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "start_date"
+      ],
+      "time": null,
+      "unique": true
+    },
+    "insider_footnotes": {
+      "available": {
+        "column": "accepted_at",
+        "dataset": "filings",
+        "on": [
+          "cik",
+          "accession"
+        ]
+      },
+      "columns": {
+        "accession": "VARCHAR",
+        "cik": "VARCHAR",
+        "filed": "DATE",
+        "footnote_id": "VARCHAR",
+        "form": "VARCHAR",
+        "package": "VARCHAR",
+        "source": "VARCHAR",
+        "text": "VARCHAR"
+      },
+      "contract_fingerprint": "e2cdfb2e0c2eb83606049c7646e22f070bd32b005611ca0d75a3a47164d7bd31",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik",
+        "accession",
+        "footnote_id"
+      ],
+      "order": [
+        "filed",
+        "cik",
+        "accession",
+        "footnote_id"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "cik_is_ten_digits",
+          "ok": "length(cik) = 10"
+        },
+        {
+          "name": "footnote_id_present",
+          "ok": "length(footnote_id) > 0"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "filed",
+        "accession",
+        "footnote_id"
+      ],
+      "time": "filed",
+      "unique": true
+    },
+    "insider_owners": {
+      "available": {
+        "column": "accepted_at",
+        "dataset": "filings",
+        "on": [
+          "cik",
+          "accession"
+        ]
+      },
+      "columns": {
+        "accession": "VARCHAR",
+        "cik": "VARCHAR",
+        "director": "BOOLEAN",
+        "filed": "DATE",
+        "form": "VARCHAR",
+        "officer": "BOOLEAN",
+        "officer_title": "VARCHAR",
+        "other": "BOOLEAN",
+        "other_text": "VARCHAR",
+        "owner_cik": "VARCHAR",
+        "owner_name": "VARCHAR",
+        "package": "VARCHAR",
+        "source": "VARCHAR",
+        "ten_percent_owner": "BOOLEAN"
+      },
+      "contract_fingerprint": "32838cf95130d685e48c1b9c5e893b87897e1e2d2a248a736bd5c0b2a3a4f257",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik",
+        "accession",
+        "owner_cik"
+      ],
+      "order": [
+        "filed",
+        "cik",
+        "accession",
+        "owner_cik"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "cik_is_ten_digits",
+          "ok": "length(cik) = 10"
+        },
+        {
+          "name": "owner_cik_is_ten_digits",
+          "ok": "length(owner_cik) = 10"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "filed",
+        "accession",
+        "owner_cik"
+      ],
+      "time": "filed",
+      "unique": true
+    },
+    "insider_transactions": {
+      "available": {
+        "column": "accepted_at",
+        "dataset": "filings",
+        "on": [
+          "cik",
+          "accession"
+        ]
+      },
+      "columns": {
+        "accession": "VARCHAR",
+        "acquired_disposed": "VARCHAR",
+        "aff10b5one": "BOOLEAN",
+        "cik": "VARCHAR",
+        "code": "VARCHAR",
+        "conversion_price": "DOUBLE",
+        "deemed_execution_date": "DATE",
+        "derivative": "BOOLEAN",
+        "entry": "VARCHAR",
+        "equity_swap": "BOOLEAN",
+        "exercise_date": "DATE",
+        "expiration_date": "DATE",
+        "filed": "DATE",
+        "form": "VARCHAR",
+        "form_type": "VARCHAR",
+        "line": "INTEGER",
+        "ownership": "VARCHAR",
+        "ownership_nature": "VARCHAR",
+        "package": "VARCHAR",
+        "period": "DATE",
+        "price": "DOUBLE",
+        "security_title": "VARCHAR",
+        "shares": "DOUBLE",
+        "shares_after": "DOUBLE",
+        "source": "VARCHAR",
+        "timeliness": "VARCHAR",
+        "transaction_date": "DATE",
+        "underlying_shares": "DOUBLE",
+        "underlying_title": "VARCHAR",
+        "underlying_value": "DOUBLE",
+        "value": "DOUBLE",
+        "value_after": "DOUBLE"
+      },
+      "contract_fingerprint": "d4cc9a58d22139f9c542171c9f6f659b4fc93bd010e5d8266382c53dabb1b6db",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik",
+        "accession",
+        "derivative",
+        "entry",
+        "line"
+      ],
+      "order": [
+        "filed",
+        "cik",
+        "accession",
+        "derivative",
+        "entry",
+        "line"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "cik_is_ten_digits",
+          "ok": "length(cik) = 10"
+        },
+        {
+          "name": "entry_declared",
+          "ok": "entry IN ('transaction', 'holding')"
+        },
+        {
+          "name": "line_from_one",
+          "ok": "line >= 1"
+        },
+        {
+          "name": "acquired_or_disposed",
+          "ok": "acquired_disposed IS NULL OR acquired_disposed IN ('A', 'D')"
+        },
+        {
+          "name": "ownership_direct_or_indirect",
+          "ok": "ownership IS NULL OR ownership IN ('D', 'I')"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "filed",
+        "accession",
+        "derivative",
+        "entry",
+        "line"
+      ],
+      "time": "filed",
+      "unique": true
+    },
+    "institutional_holdings": {
+      "available": "filed",
+      "columns": {
+        "accession": "VARCHAR",
+        "amount_type": "VARCHAR",
+        "cik": "VARCHAR",
+        "cusip": "VARCHAR",
+        "discretion": "VARCHAR",
+        "figi": "VARCHAR",
+        "filed": "DATE",
+        "form": "VARCHAR",
+        "issuer_name": "VARCHAR",
+        "line": "INTEGER",
+        "other_managers": "VARCHAR",
+        "package": "VARCHAR",
+        "period": "DATE",
+        "put_call": "VARCHAR",
+        "shares": "DOUBLE",
+        "source": "VARCHAR",
+        "title_of_class": "VARCHAR",
+        "value": "DOUBLE",
+        "voting_none": "DOUBLE",
+        "voting_shared": "DOUBLE",
+        "voting_sole": "DOUBLE"
+      },
+      "contract_fingerprint": "17314fa247de624bc29a784c1eb206aeec31e86c3403ef915c5b738c77d62eae",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik",
+        "accession",
+        "line"
+      ],
+      "order": [
+        "filed",
+        "cik",
+        "accession",
+        "line"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "cik_is_ten_digits",
+          "ok": "length(cik) = 10"
+        },
+        {
+          "name": "line_from_one",
+          "ok": "line >= 1"
+        },
+        {
+          "name": "amount_type_declared",
+          "ok": "amount_type IS NULL OR amount_type IN ('SH', 'PRN')"
+        },
+        {
+          "name": "put_or_call",
+          "ok": "put_call IS NULL OR put_call IN ('PUT', 'CALL')"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "filed",
+        "accession",
+        "line"
+      ],
+      "time": "filed",
+      "unique": true
+    },
+    "institutional_reports": {
+      "available": "filed",
+      "columns": {
+        "accession": "VARCHAR",
+        "amendment_number": "INTEGER",
+        "amendment_type": "VARCHAR",
+        "cik": "VARCHAR",
+        "confidential_omitted": "BOOLEAN",
+        "entry_total": "BIGINT",
+        "file_number": "VARCHAR",
+        "filed": "DATE",
+        "form": "VARCHAR",
+        "manager_name": "VARCHAR",
+        "other_managers_count": "INTEGER",
+        "package": "VARCHAR",
+        "period": "DATE",
+        "report_type": "VARCHAR",
+        "source": "VARCHAR",
+        "value_total": "DOUBLE",
+        "value_unit": "VARCHAR",
+        "value_unit_basis": "VARCHAR"
+      },
+      "contract_fingerprint": "c93e08c7b5a3d86e41fcf868042afb27cb5dfbd24be77b55f586e12493db2f78",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik",
+        "accession"
+      ],
+      "order": [
+        "filed",
+        "cik",
+        "accession"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "cik_is_ten_digits",
+          "ok": "length(cik) = 10"
+        },
+        {
+          "name": "report_type_declared",
+          "ok": "report_type IS NULL OR report_type IN ('holdings', 'notice', 'combination')"
+        },
+        {
+          "name": "value_unit_declared",
+          "ok": "value_unit IN ('thousands', 'dollars')"
+        },
+        {
+          "name": "value_unit_basis_declared",
+          "ok": "value_unit_basis IN ('form', 'peers')"
+        },
+        {
+          "name": "amendment_type_declared",
+          "ok": "amendment_type IS NULL OR amendment_type IN ('restatement', 'new_holdings')"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik",
+        "filed",
+        "accession"
+      ],
+      "time": "filed",
+      "unique": true
+    },
+    "issuers": {
+      "available": null,
+      "columns": {
+        "category": "VARCHAR",
+        "cik": "VARCHAR",
+        "ein": "VARCHAR",
+        "entity_type": "VARCHAR",
+        "exchanges": "VARCHAR[]",
+        "fiscal_year_end": "VARCHAR",
+        "former_names": "VARCHAR[]",
+        "name": "VARCHAR",
+        "sic": "VARCHAR",
+        "sic_description": "VARCHAR",
+        "source": "VARCHAR",
+        "state_of_incorporation": "VARCHAR",
+        "tickers": "VARCHAR[]"
+      },
+      "contract_fingerprint": "d9af058e4b07e017ea0e8e40997d1f84ca836c7d5e578376a8791d3589985198",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik"
+      ],
+      "order": [
+        "cik"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "cik_is_ten_digits",
+          "ok": "length(cik) = 10"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cik"
+      ],
+      "time": null,
+      "unique": true
+    },
+    "macro_indicators": {
+      "available": null,
+      "columns": {
+        "obs_date": "DATE",
+        "series_id": "VARCHAR",
+        "source": "VARCHAR",
+        "unit": "VARCHAR",
+        "value": "DOUBLE"
+      },
+      "contract_fingerprint": "f488be99c904192c6a796463dc8186ef100b8d55717fba32ca17a433c81ddd26",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "obs_date",
+        "series_id"
+      ],
+      "order": [
+        "obs_date",
+        "series_id"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "series_id_nonempty",
+          "ok": "length(trim(series_id)) > 0"
+        },
+        {
+          "name": "value_finite",
+          "ok": "value IS NOT NULL AND NOT isnan(value) AND NOT isinf(value)"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "series_id",
+        "obs_date"
+      ],
+      "time": "obs_date",
+      "unique": true
+    },
+    "market_breadth": {
+      "available": null,
+      "columns": {
+        "above_sma200_count": "INTEGER",
+        "above_sma200_share": "DOUBLE",
+        "above_sma200_total": "INTEGER",
+        "above_sma50_count": "INTEGER",
+        "above_sma50_share": "DOUBLE",
+        "above_sma50_total": "INTEGER",
+        "advance_count": "INTEGER",
+        "advance_ratio": "DOUBLE",
+        "decline_count": "INTEGER",
+        "new_52w_total": "INTEGER",
+        "new_high_52w_count": "INTEGER",
+        "new_high_52w_share": "DOUBLE",
+        "new_low_52w_count": "INTEGER",
+        "new_low_52w_share": "DOUBLE",
+        "total_count": "INTEGER",
+        "trade_date": "DATE"
+      },
+      "contract_fingerprint": "6395e5b3b3f4a692b3c7d1e86c06d592e39afd82c4252605aff623a22ba7430e",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "trade_date"
+      ],
+      "order": [
+        "trade_date"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": 1,
+      "rules": [
+        {
+          "name": "total_count_nonneg",
+          "ok": "total_count >= 0"
+        },
+        {
+          "name": "advance_count_nonneg",
+          "ok": "advance_count >= 0 AND decline_count >= 0"
+        },
+        {
+          "name": "advance_ratio_unit",
+          "ok": "advance_ratio IS NULL OR advance_ratio BETWEEN 0 AND 1"
+        },
+        {
+          "name": "above_sma50_share_unit",
+          "ok": "above_sma50_share IS NULL OR above_sma50_share BETWEEN 0 AND 1"
+        },
+        {
+          "name": "above_sma200_share_unit",
+          "ok": "above_sma200_share IS NULL OR above_sma200_share BETWEEN 0 AND 1"
+        },
+        {
+          "name": "new_high_52w_share_unit",
+          "ok": "new_high_52w_share IS NULL OR new_high_52w_share BETWEEN 0 AND 1"
+        },
+        {
+          "name": "new_low_52w_share_unit",
+          "ok": "new_low_52w_share IS NULL OR new_low_52w_share BETWEEN 0 AND 1"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "trade_date"
+      ],
+      "time": "trade_date",
+      "unique": true
+    },
+    "official_closes": {
+      "available": null,
+      "columns": {
+        "at": "TIMESTAMPTZ",
+        "basis": "VARCHAR",
+        "price": "DOUBLE",
+        "size": "DOUBLE",
+        "source": "VARCHAR",
+        "symbol": "VARCHAR",
+        "trade_date": "DATE",
+        "venue": "VARCHAR"
+      },
+      "contract_fingerprint": "28a31be06cd6504157bce7c704e14aa7e6218e56fbd8220be12aaead4cd88a61",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "trade_date",
+        "symbol"
+      ],
+      "order": [
+        "trade_date",
+        "symbol"
+      ],
+      "partition": "month",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "price_positive",
+          "ok": "price > 0"
+        },
+        {
+          "name": "known_basis",
+          "ok": "basis IN ('official_close', 'closing_auction')"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "symbol",
+        "trade_date"
+      ],
+      "time": "trade_date",
+      "unique": true
+    },
+    "otc_settlements": {
+      "available": "published",
+      "columns": {
+        "evidence": "VARCHAR",
+        "first_otc": "DATE",
+        "first_symbol": "VARCHAR",
+        "last_trade": "DATE",
+        "new_shares": "DOUBLE",
+        "new_symbol": "VARCHAR",
+        "notice_date": "DATE",
+        "notice_id": "VARCHAR",
+        "otc_symbol": "VARCHAR",
+        "outcome": "VARCHAR",
+        "proceeds": "DOUBLE",
+        "published": "DATE",
+        "recipient_id": "VARCHAR",
+        "security_id": "VARCHAR",
+        "source": "VARCHAR",
+        "symbol": "VARCHAR"
+      },
+      "contract_fingerprint": "533d933abfb28b91d341a770f95a157f08f67b58495374f01daa72d21020430f",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "security_id",
+        "last_trade"
+      ],
+      "order": [
+        "last_trade",
+        "security_id"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "otc_dates",
+          "ok": "(first_otc IS NOT NULL AND notice_date >= greatest(first_otc, last_trade) AND (notice_date > last_trade OR (outcome = 'property_estimate' AND first_otc < last_trade)) AND published >= notice_date) IS TRUE"
+        },
+        {
+          "name": "otc_evidence",
+          "ok": "(source = 'finra' AND length(trim(symbol)) > 0 AND length(trim(first_symbol)) > 0 AND length(trim(otc_symbol)) > 0 AND length(trim(notice_id)) > 0 AND length(trim(evidence)) > 0) IS TRUE"
+        },
+        {
+          "name": "otc_proceeds",
+          "ok": "(isfinite(proceeds) AND ((outcome IN ('cash_merger', 'liquidation', 'property_estimate') AND proceeds > 0) OR (outcome = 'no_recovery' AND proceeds = 0) OR (outcome = 'stock_merger' AND proceeds >= 0))) IS TRUE"
+        },
+        {
+          "name": "otc_property",
+          "ok": "outcome != 'property_estimate' OR regexp_matches(evidence, ' [|] Property estimate [0-9a-f]{64}$') IS TRUE"
+        },
+        {
+          "name": "otc_recipient",
+          "ok": "CASE WHEN outcome = 'stock_merger' THEN (new_shares > 0 AND isfinite(new_shares) AND length(trim(new_symbol)) > 0 AND length(trim(recipient_id)) > 0 AND recipient_id != security_id) IS TRUE ELSE new_shares IS NULL AND new_symbol IS NULL AND recipient_id IS NULL END"
+        }
+      ],
+      "schema_version": 2,
+      "sort": [
+        "last_trade",
+        "security_id"
+      ],
+      "time": "last_trade",
+      "unique": true
+    },
+    "returns": {
+      "available": null,
+      "columns": {
+        "delisting_basis": "VARCHAR",
+        "delisting_return": "DOUBLE",
+        "flags": "VARCHAR[]",
+        "prev_date": "DATE",
+        "ret": "DOUBLE",
+        "retx": "DOUBLE",
+        "symbol": "VARCHAR",
+        "trade_date": "DATE"
+      },
+      "contract_fingerprint": "0e4ce77d4db80d577bb2bc8f6adb535e95eb0b0e0d2956cfeb413545b34757d9",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "trade_date",
+        "symbol"
+      ],
+      "order": [
+        "trade_date",
+        "symbol"
+      ],
+      "partition": "month",
+      "prices": [],
+      "rule_version": 15,
+      "rules": [
+        {
+          "name": "returns_have_a_previous_close",
+          "ok": "(ret IS NULL) = (prev_date IS NULL OR list_has_any(flags, ['stale_prev', 'suspected_bad_print', 'split_inferred']::VARCHAR[]))"
+        },
+        {
+          "name": "previous_close_is_earlier",
+          "ok": "prev_date IS NULL OR prev_date < trade_date"
+        },
+        {
+          "name": "basis_known",
+          "ok": "delisting_basis IS NULL OR delisting_basis IN ('cash_merger', 'stock_merger', 'worthless', 'last_close', 'continuation', 'redemption_estimate', 'cash_distribution', 'otc_stock_merger', 'otc_cash_merger', 'otc_liquidation', 'otc_no_recovery', 'otc_property_estimate')"
+        },
+        {
+          "name": "delisting_return_has_a_basis",
+          "ok": "delisting_return IS NULL OR delisting_basis IS NOT NULL"
+        },
+        {
+          "name": "missing_has_no_value",
+          "ok": "NOT list_contains(flags, 'delisting_return_missing') OR delisting_return IS NULL"
+        },
+        {
+          "name": "flags_declared",
+          "ok": "list_has_all(['delisting_return_estimated', 'delisting_return_missing', 'missing_spin_off_price', 'split_inferred', 'stale_prev', 'suspected_bad_print', 'suspected_reverse_merger', 'suspected_unrecorded_split']::VARCHAR[], flags)"
+        }
+      ],
+      "schema_version": 8,
+      "sort": [
+        "trade_date",
+        "symbol"
+      ],
+      "time": "trade_date",
+      "unique": true
+    },
+    "securities": {
+      "available": null,
+      "columns": {
+        "active": "BOOLEAN",
+        "asset_type": "VARCHAR",
+        "cik": "VARCHAR",
+        "cik_check": "VARCHAR",
+        "delist_date": "DATE",
+        "exchange": "VARCHAR",
+        "figi": "VARCHAR",
+        "figi_source": "VARCHAR",
+        "name": "VARCHAR",
+        "security_id": "VARCHAR",
+        "share_class_figi": "VARCHAR",
+        "source": "VARCHAR",
+        "symbol": "VARCHAR",
+        "type_basis": "VARCHAR",
+        "vendor_cik": "VARCHAR"
+      },
+      "contract_fingerprint": "d32ab3f3770371aa44ec0caa765c1e2a86b179aad91365f01970ec3c7b6e7501",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "security_id"
+      ],
+      "order": [
+        "security_id"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "cik_check_known",
+          "ok": "cik_check IS NULL OR cik_check IN ('ok', 'name_only', 'mismatch', 'sec_ticker', 'unknown', 'none')"
+        },
+        {
+          "name": "type_basis_known",
+          "ok": "type_basis IS NULL OR type_basis IN ('vendor', 'name')"
+        },
+        {
+          "name": "mismatch_has_no_cik",
+          "ok": "cik_check IS DISTINCT FROM 'mismatch' OR cik IS NULL"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "security_id"
+      ],
+      "time": null,
+      "unique": true
+    },
+    "security_aliases": {
+      "available": null,
+      "columns": {
+        "alias": "VARCHAR",
+        "reason": "VARCHAR",
+        "security_id": "VARCHAR",
+        "since": "DATE"
+      },
+      "contract_fingerprint": "8c215e642fbb088715268e8a16dfd6cbdda697807f66ae779d4010d277b2c0e8",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "alias"
+      ],
+      "order": [
+        "alias"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "reason_known",
+          "ok": "reason IN ('figi_gained', 'figi_changed', 'figi_lost', 'key_changed', 'id_rule')"
+        },
+        {
+          "name": "alias_is_not_its_holder",
+          "ok": "alias <> security_id"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "alias"
+      ],
+      "time": null,
+      "unique": true
+    },
+    "security_attributes": {
+      "available": null,
+      "columns": {
+        "asset_type": "VARCHAR",
+        "basis": "VARCHAR",
+        "end_date": "DATE",
+        "exchange": "VARCHAR",
+        "line": "VARCHAR",
+        "name": "VARCHAR",
+        "security_id": "VARCHAR",
+        "start_basis": "VARCHAR",
+        "start_date": "DATE",
+        "status": "VARCHAR",
+        "symbol": "VARCHAR"
+      },
+      "contract_fingerprint": "9d4810ec0eb86a687609614776fa38a2e0c1ee74e51a9b2a82d019cf2aa62fff",
+      "fact": [],
+      "interval": {
+        "end": "end_date",
+        "over": [
+          "symbol"
+        ],
+        "start": "start_date"
+      },
+      "key": [
+        "symbol",
+        "start_date"
+      ],
+      "order": [
+        "symbol",
+        "start_date"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "start_basis_known",
+          "ok": "start_basis IN ('stated', 'first_bar', 'unknown')"
+        },
+        {
+          "name": "status_known",
+          "ok": "status IN ('listed', 'renamed', 'delisted')"
+        },
+        {
+          "name": "line_known",
+          "ok": "line IN ('regular', 'when_issued')"
+        },
+        {
+          "name": "start_known_or_said",
+          "ok": "(start_date IS NULL) = (start_basis = 'unknown')"
+        },
+        {
+          "name": "interval_ends_after_it_starts",
+          "ok": "\"end_date\" >= \"start_date\""
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "symbol",
+        "start_date"
+      ],
+      "time": null,
+      "unique": true
+    },
+    "security_cusips": {
+      "available": null,
+      "columns": {
+        "agreement": "DOUBLE",
+        "cusip": "VARCHAR",
+        "days": "INTEGER",
+        "first_seen": "DATE",
+        "last_seen": "DATE",
+        "security_id": "VARCHAR",
+        "symbol": "VARCHAR"
+      },
+      "contract_fingerprint": "8daef621ac065490108c8d0078a7522f6ddfae49a8a1cb0ef8cf902fcb9b19eb",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cusip"
+      ],
+      "order": [
+        "cusip"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": 1,
+      "rules": [
+        {
+          "name": "cusip_is_nine_characters",
+          "ok": "length(cusip) = 9"
+        },
+        {
+          "name": "agreement_decides",
+          "ok": "agreement >= 0.9 AND agreement <= 1"
+        },
+        {
+          "name": "seen_in_order",
+          "ok": "first_seen <= last_seen"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "cusip"
+      ],
+      "time": null,
+      "unique": true
+    },
+    "security_events": {
+      "available": null,
+      "columns": {
+        "accession": "VARCHAR",
+        "basis": "VARCHAR",
+        "cik": "VARCHAR",
+        "event_date": "DATE",
+        "event_type": "VARCHAR",
+        "form": "VARCHAR",
+        "last_trade": "DATE",
+        "new_symbol": "VARCHAR",
+        "reason": "VARCHAR",
+        "security_id": "VARCHAR",
+        "successor": "VARCHAR",
+        "symbol": "VARCHAR"
+      },
+      "contract_fingerprint": "c175df0c8b7dd1acd35fb028a8e773790d11498eb213091a17d92de8ac74c262",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "security_id",
+        "event_date",
+        "event_type"
+      ],
+      "order": [
+        "event_date",
+        "security_id",
+        "event_type"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": 3,
+      "rules": [
+        {
+          "name": "event_known",
+          "ok": "event_type IN ('listing', 'rename', 'delisting')"
+        },
+        {
+          "name": "reason_only_for_delisting",
+          "ok": "(reason IS NULL) = (event_type <> 'delisting')"
+        },
+        {
+          "name": "reason_known",
+          "ok": "reason IN ('merger', 'de_spac', 'spac_liquidation', 'bankruptcy', 'exchange_removal', 'voluntary', 'continues', 'foreign_filer', 'no_filings', 'unknown', 'no_cik')"
+        },
+        {
+          "name": "rename_names_both",
+          "ok": "event_type <> 'rename' OR (symbol IS NOT NULL AND new_symbol IS NOT NULL)"
+        }
+      ],
+      "schema_version": 2,
+      "sort": [
+        "security_id",
+        "event_date",
+        "event_type"
+      ],
+      "time": "event_date",
+      "unique": true
+    },
+    "shares_outstanding": {
+      "available": "accepted_at",
+      "columns": {
+        "accepted_at": "TIMESTAMPTZ",
+        "accession": "VARCHAR",
+        "as_of_date": "DATE",
+        "basis": "VARCHAR",
+        "cik": "VARCHAR",
+        "filed": "DATE",
+        "flags": "VARCHAR[]",
+        "form": "VARCHAR",
+        "security_id": "VARCHAR",
+        "share_class": "VARCHAR",
+        "shares": "DOUBLE",
+        "shares_per_security": "DOUBLE",
+        "source": "VARCHAR",
+        "symbol": "VARCHAR"
+      },
+      "contract_fingerprint": "4e9063b99f77c269fe897b8a1ad409b225b256fdbc1a4f57d767a9f97d7aa5bd",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "cik",
+        "accession",
+        "share_class"
+      ],
+      "order": [
+        "filed",
+        "cik",
+        "accession",
+        "share_class"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": 6,
+      "rules": [
+        {
+          "name": "basis_known",
+          "ok": "basis IS NULL OR basis IN ('cover_symbol', 'common_class', 'title', 'class_map', 'sole_listed')"
+        },
+        {
+          "name": "security_has_a_basis",
+          "ok": "(security_id IS NULL) = (basis IS NULL)"
+        },
+        {
+          "name": "unassigned_is_flagged",
+          "ok": "security_id IS NOT NULL OR len(flags) > 0"
+        },
+        {
+          "name": "ratio_positive",
+          "ok": "shares_per_security IS NULL OR shares_per_security > 0"
+        },
+        {
+          "name": "flags_declared",
+          "ok": "list_has_all(['ads_ratio_unknown', 'class_not_mapped', 'classes_not_split', 'no_listed_security', 'symbol_of_other_issuer', 'tie_ambiguous', 'total_of_classes', 'unit_error']::VARCHAR[], flags)"
+        }
+      ],
+      "schema_version": 4,
+      "sort": [
+        "cik",
+        "filed",
+        "accession",
+        "share_class"
+      ],
+      "time": "filed",
+      "unique": true
+    },
+    "short_interest": {
+      "available": "published",
+      "columns": {
+        "average_daily_volume": "DOUBLE",
+        "days_to_cover": "DOUBLE",
+        "issue_name": "VARCHAR",
+        "market": "VARCHAR",
+        "previous_short_interest": "DOUBLE",
+        "published": "DATE",
+        "revised": "BOOLEAN",
+        "settlement_date": "DATE",
+        "short_interest": "DOUBLE",
+        "source": "VARCHAR",
+        "split": "BOOLEAN",
+        "symbol": "VARCHAR"
+      },
+      "contract_fingerprint": "f77ec80a2897d5897063aedc8862d8afa3185875af24a4955f94006156a02032",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "symbol",
+        "settlement_date"
+      ],
+      "order": [
+        "settlement_date",
+        "symbol"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "short_interest_not_negative",
+          "ok": "short_interest IS NULL OR short_interest >= 0"
+        },
+        {
+          "name": "published_after_settlement",
+          "ok": "published > settlement_date"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "settlement_date",
+        "symbol"
+      ],
+      "time": "settlement_date",
+      "unique": true
+    },
+    "short_volume": {
+      "available": "trade_date",
+      "columns": {
+        "markets": "VARCHAR",
+        "origin": "VARCHAR",
+        "short_exempt_volume": "DOUBLE",
+        "short_volume": "DOUBLE",
+        "source": "VARCHAR",
+        "symbol": "VARCHAR",
+        "total_volume": "DOUBLE",
+        "trade_date": "DATE"
+      },
+      "contract_fingerprint": "72ea50d9c11a5eed4f8efd471a8c1ea6c61682bb2a67b9e71e8bdc2a1567fb9d",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "symbol",
+        "trade_date"
+      ],
+      "order": [
+        "trade_date",
+        "symbol"
+      ],
+      "partition": "year",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "origin_declared",
+          "ok": "origin IN ('consolidated', 'facilities')"
+        },
+        {
+          "name": "short_within_total",
+          "ok": "short_volume <= total_volume + 1"
+        },
+        {
+          "name": "volumes_not_negative",
+          "ok": "short_volume >= 0 AND total_volume >= 0"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "trade_date",
+        "symbol"
+      ],
+      "time": "trade_date",
+      "unique": true
+    },
+    "trading_calendar": {
+      "available": null,
+      "columns": {
+        "close_at": "TIMESTAMPTZ",
+        "early_close": "BOOLEAN",
+        "open_at": "TIMESTAMPTZ",
+        "trade_date": "DATE"
+      },
+      "contract_fingerprint": "f1f0926a5d0363fb6190ef6217e920fae345548356cc01162dd7f752a3a391bc",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "trade_date"
+      ],
+      "order": [
+        "trade_date"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "closes_after_it_opens",
+          "ok": "close_at > open_at"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "trade_date"
+      ],
+      "time": "trade_date",
+      "unique": true
+    },
+    "treasury_rates": {
+      "available": null,
+      "columns": {
+        "months": "DOUBLE",
+        "rate": "DOUBLE",
+        "rate_date": "DATE",
+        "source": "VARCHAR",
+        "tenor": "VARCHAR"
+      },
+      "contract_fingerprint": "b4faea98c737c257a71bd40c73026f4e0bd46223951c47713103ba9de78a70e1",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "rate_date",
+        "tenor"
+      ],
+      "order": [
+        "rate_date",
+        "tenor"
+      ],
+      "partition": "none",
+      "prices": [],
+      "rule_version": null,
+      "rules": [
+        {
+          "name": "months_positive",
+          "ok": "months > 0"
+        },
+        {
+          "name": "rate_plausible",
+          "ok": "rate IS NULL OR rate BETWEEN -5 AND 25"
+        }
+      ],
+      "schema_version": 1,
+      "sort": [
+        "tenor",
+        "rate_date"
+      ],
+      "time": "rate_date",
+      "unique": true
+    },
+    "valuation_metrics": {
+      "available": null,
+      "columns": {
+        "close": "DOUBLE",
+        "equity_pit": "DOUBLE",
+        "fundamentals_filed": "DATE",
+        "issuer_market_cap": "DOUBLE",
+        "market_cap": "DOUBLE",
+        "net_income_ttm": "DOUBLE",
+        "pb": "DOUBLE",
+        "pe_ttm": "DOUBLE",
+        "ps_ttm": "DOUBLE",
+        "revenue_ttm": "DOUBLE",
+        "shares_filed": "DATE",
+        "shares_pit": "DOUBLE",
+        "symbol": "VARCHAR",
+        "trade_date": "DATE"
+      },
+      "contract_fingerprint": "147bc290f37e4b406018a75d9d25a3a60f5089631d2b27d3ef1c5da773140d56",
+      "fact": [],
+      "interval": null,
+      "key": [
+        "trade_date",
+        "symbol"
+      ],
+      "order": [
+        "trade_date",
+        "symbol"
+      ],
+      "partition": "month",
+      "prices": [],
+      "rule_version": 4,
+      "rules": [
+        {
+          "name": "close_positive",
+          "ok": "close > 0"
+        },
+        {
+          "name": "shares_pit_positive",
+          "ok": "shares_pit IS NULL OR shares_pit > 0"
+        },
+        {
+          "name": "market_cap_positive",
+          "ok": "market_cap IS NULL OR market_cap > 0"
+        },
+        {
+          "name": "issuer_market_cap_positive",
+          "ok": "issuer_market_cap IS NULL OR issuer_market_cap > 0"
+        },
+        {
+          "name": "ps_ttm_positive",
+          "ok": "ps_ttm IS NULL OR ps_ttm > 0"
+        }
+      ],
+      "schema_version": 3,
+      "sort": [
+        "symbol",
+        "trade_date"
+      ],
+      "time": "trade_date",
+      "unique": true
+    }
+  },
+  "format": "usequity-contract",
+  "format_version": 1,
+  "macro_version": "a1b48116881d67a15945c9a262e2996e45f541f9047782bd4db8f25396d9e7a3",
+  "package_version": "1.3.0",
+  "reads": {
+    "adjust": [
+      "hfq",
+      "qfq",
+      "total_return",
+      "split_only"
+    ],
+    "as_of": "available",
+    "inputs": {
+      "adjust": {
+        "hfq": [
+          "adj_factors",
+          "security_attributes"
+        ],
+        "qfq": [
+          "adj_factors",
+          "security_attributes"
+        ],
+        "split_only": [
+          "adj_factors",
+          "security_attributes"
+        ],
+        "total_return": [
+          "adj_factors",
+          "security_attributes"
+        ]
+      },
+      "availability_lookup": "as_of_or_fact_collapse",
+      "fundamentals_as_of": [
+        "filings",
+        "financial_facts"
+      ],
+      "issuer_symbols": [
+        "security_attributes",
+        "securities",
+        "issuers"
+      ],
+      "universe": {
+        "liquid": [
+          "security_attributes",
+          "trading_calendar",
+          "daily_bars"
+        ],
+        "liquid_common": [
+          "security_attributes",
+          "securities",
+          "trading_calendar",
+          "daily_bars"
+        ],
+        "listed_common": [
+          "security_attributes",
+          "securities"
+        ],
+        "listed_etf": [
+          "security_attributes",
+          "securities"
+        ],
+        "market_cap": [
+          "security_attributes",
+          "securities",
+          "trading_calendar",
+          "daily_bars",
+          "shares_outstanding",
+          "adj_factors"
+        ]
+      }
+    },
+    "liquid": {
+      "count": 1000,
+      "group_by": "security_id",
+      "line": "regular",
+      "previous_sessions": 21,
+      "tie_break": "selection_day_symbol",
+      "untracked": "isolated_symbol",
+      "version": 2
+    },
+    "macro_indicators": {
+      "as_of": "unsupported",
+      "end": "observation_date"
+    },
+    "market_cap": {
+      "count": 1000,
+      "group_by": "security_id",
+      "known_before": "selection_day_after_filing_and_verified_acceptance_eastern",
+      "max_filing_age_days": 400,
+      "share_basis": "as_of_date_or_filed",
+      "share_counts": "over_shares_per_security_without_unit_error_or_ads_ratio_unknown",
+      "share_units": "divide_by_recorded_share_factors_after_basis_through_previous_close",
+      "tie_break": "selection_day_symbol"
+    },
+    "receipt_version": 2,
+    "universe": [
+      "listed_common",
+      "listed_etf",
+      "liquid",
+      "liquid_common",
+      "market_cap"
+    ],
+    "version": 6
+  }
+}

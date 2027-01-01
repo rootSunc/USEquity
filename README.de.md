@@ -226,7 +226,7 @@ Fügen Sie die folgende Konfiguration in **Claude Desktop**, **Cursor**, **Claud
 | **Wertpapierstammdaten und Kalender** | `trading_calendar`, `securities`, `security_attributes`, `security_aliases`, `security_events` | Gültigkeit von Börsensymbolen, Wechsel der Börse oder Wertpapierart, Erstnotierungen, Umbenennungen und Delistings |
 | **Konjunktur und Zinsen** | `treasury_rates`, `macro_indicators` | Zinskurve der US-Staatsanleihen, VIX, optionsbereinigter Spread von Hochzinsanleihen und effektiver US-Tagesgeldsatz |
 
-<sub>Die Felddefinitionen und Berechnungen finden Sie in [`docs/methodology.md`](docs/methodology.md) und [`contracts/v1.2.0.json`](contracts/v1.2.0.json).</sub>
+<sub>Die Felddefinitionen und Berechnungen finden Sie in [`docs/methodology.md`](docs/methodology.md) und [`contracts/v1.3.0.json`](contracts/v1.3.0.json).</sub>
 
 ---
 

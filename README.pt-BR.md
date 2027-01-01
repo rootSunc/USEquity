@@ -226,7 +226,7 @@ Adicione a configuração abaixo ao **Claude Desktop**, **Cursor**, **Claude Cod
 | **Cadastro de ativos e calendário** | `trading_calendar`, `securities`, `security_attributes`, `security_aliases`, `security_events` | Vigência dos códigos, mudanças de bolsa e de tipo de ativo, listagens, alterações de nome e saídas da bolsa |
 | **Macroeconomia e juros** | `treasury_rates`, `macro_indicators` | Curva de juros dos títulos do Tesouro dos EUA, VIX, spread de títulos de alto rendimento ajustado por opções e taxa efetiva dos fundos federais |
 
-<sub>Veja as definições dos campos e os métodos de cálculo em [`docs/methodology.md`](docs/methodology.md) e [`contracts/v1.2.0.json`](contracts/v1.2.0.json).</sub>
+<sub>Veja as definições dos campos e os métodos de cálculo em [`docs/methodology.md`](docs/methodology.md) e [`contracts/v1.3.0.json`](contracts/v1.3.0.json).</sub>
 
 ---
 

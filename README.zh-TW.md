@@ -226,7 +226,7 @@ useq --root sample-lake query "
 | **證券基本資料與行事曆** | `trading_calendar`, `securities`, `security_attributes`, `security_aliases`, `security_events` | 代號使用期間、交易所與證券類別變更、上市、更名及下市紀錄 |
 | **總體經濟與利率** | `treasury_rates`, `macro_indicators` | 美國公債殖利率曲線、VIX、高收益債券選擇權調整利差及聯邦基金有效利率 |
 
-<sub>欄位定義與計算方式請參閱 [`docs/methodology.md`](docs/methodology.md) 和 [`contracts/v1.2.0.json`](contracts/v1.2.0.json)。</sub>
+<sub>欄位定義與計算方式請參閱 [`docs/methodology.md`](docs/methodology.md) 和 [`contracts/v1.3.0.json`](contracts/v1.3.0.json)。</sub>
 
 ---
 

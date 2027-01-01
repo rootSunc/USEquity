@@ -269,9 +269,30 @@ def test_no_gap_or_false_alert_on_a_clean_session():
     assert checks.material_volume_differences(report["volume"]) == []
     # Material volume discrepancies (>= 100 shares, > 0.5%, or negative) still alert.
     for material in (
-        dict(symbol="BIG", trade_delta=2, volume_delta=100.0, bar_trades=500, bar_volume=50000, d_one_share_odd_lots=5),
-        dict(symbol="PCT", trade_delta=1, volume_delta=10.0, bar_trades=50, bar_volume=500, d_one_share_odd_lots=0),
-        dict(symbol="NEG", trade_delta=-1, volume_delta=-1.0, bar_trades=50, bar_volume=5000, d_one_share_odd_lots=5),
+        dict(
+            symbol="BIG",
+            trade_delta=2,
+            volume_delta=100.0,
+            bar_trades=500,
+            bar_volume=50000,
+            d_one_share_odd_lots=5,
+        ),
+        dict(
+            symbol="PCT",
+            trade_delta=1,
+            volume_delta=10.0,
+            bar_trades=50,
+            bar_volume=500,
+            d_one_share_odd_lots=0,
+        ),
+        dict(
+            symbol="NEG",
+            trade_delta=-1,
+            volume_delta=-1.0,
+            bar_trades=50,
+            bar_volume=5000,
+            d_one_share_odd_lots=5,
+        ),
     ):
         report["volume"]["differences"] = [material]
         assert checks.alerted(report)

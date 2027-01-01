@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.3.0] — 2027-01-02 · Ready-made MCP setup for common clients, and steadier daily updates
+
 ### Added
 
 - **`useq mcp --print-config <client>`.** Prints ready-to-paste MCP setup commands or JSON snippets (with resolved lake paths) for `claude-code`, `codex`, `claude-desktop`, `cursor`, `gemini`, `windsurf`, and `vscode`.
@@ -15,6 +17,9 @@
 - **Organized `useq --help` sections.** Grouped `sync`, `check`, `demo`, `mcp`, `quote`, `serve`, `snapshot`, `sec`, `mark-lost`, and `readiness` under their respective workflow sections instead of leaving them in `Other`.
 - **Historical insider XML retries no longer mark daily sync degraded.** `insider history` still records retry status on its own step and `xml_retry` reason on the run, while a clean current-day sync stays `success`.
 - **Calibrated cross-source 15:42 minute volume alerting.** Routine 1-share TRF (`D`) odd-lot prints and minor sub-round-lot odd-lot deltas (< 100 shares and ≤ 0.5% of minute bar volume) remain recorded in `differences` without raising an `alert`; price divergences, OHLC mismatches, missing bars, negative deltas, and material volume gaps still alert.
+
+- SQL queries in `useq serve` and the MCP `run_sql` tool now share the engine's read-only
+  limits, which also refuse DuckDB community extensions. This needs `equitylake-core` 0.5.1.
 
 ### Fixed
 

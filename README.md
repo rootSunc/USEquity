@@ -238,7 +238,7 @@ Drop into **Claude Desktop**, **Cursor**, **Claude Code**, or any MCP client:
 | **Identity & Calendar** | `trading_calendar`, `securities`, `security_attributes`, `security_aliases`, `security_events` | Historical ticker intervals, exchange/asset-type changes, listings, renames, delistings |
 | **Macro & Rates** | `treasury_rates`, `macro_indicators` | U.S. Treasury yield curve, VIX, high-yield OAS spread, effective federal funds rate |
 
-<sub>Full definitions in [`docs/methodology.md`](https://github.com/rootSunc/USEquity/blob/main/docs/methodology.md) and [`contracts/v1.2.0.json`](https://github.com/rootSunc/USEquity/blob/main/contracts/v1.2.0.json).</sub>
+<sub>Full definitions in [`docs/methodology.md`](https://github.com/rootSunc/USEquity/blob/main/docs/methodology.md) and [`contracts/v1.3.0.json`](https://github.com/rootSunc/USEquity/blob/main/contracts/v1.3.0.json).</sub>
 
 ---
 

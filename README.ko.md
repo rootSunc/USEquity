@@ -226,7 +226,7 @@ useq --root sample-lake query "
 | **증권 정보와 거래일** | `trading_calendar`, `securities`, `security_attributes`, `security_aliases`, `security_events` | 티커별 사용 기간, 거래소와 증권 유형 변경 내역, 신규 상장, 명칭 변경 및 상장폐지 |
 | **거시경제와 금리** | `treasury_rates`, `macro_indicators` | 미국 국채 수익률 곡선, VIX, 하이일드 채권 옵션조정스프레드, 실효 연방기금금리 |
 
-<sub>필드 정의와 계산 방식은 [`docs/methodology.md`](docs/methodology.md)와 [`contracts/v1.2.0.json`](contracts/v1.2.0.json)을 참고하세요.</sub>
+<sub>필드 정의와 계산 방식은 [`docs/methodology.md`](docs/methodology.md)와 [`contracts/v1.3.0.json`](contracts/v1.3.0.json)을 참고하세요.</sub>
 
 ---
 

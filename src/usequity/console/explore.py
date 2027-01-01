@@ -8,25 +8,19 @@ DuckDB SQL queries over the local lake without modifying any files or snapshots.
 from __future__ import annotations
 
 import math
-import os
-import time
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-import duckdb
 import polars as pl
-from equitylake_core.app import serve as _core_serve
 from equitylake_core.app.serve import Console
+from equitylake_core.app.serve.sql import SQL_DEFAULT_LIMIT, run_readonly_sql
 from equitylake_core.lake import Lake
 
 from usequity.query.adjust import normalize_adjust
 from usequity.query.sql import views
 
-#: Maximum rows returned by the interactive browser SQL runner.
-SQL_DEFAULT_LIMIT = 100
-SQL_MAX_LIMIT = 500
 #: Maximum daily points emitted to the inline SVG chart (keeps payloads snappy).
 CHART_MAX_POINTS = 520
 
@@ -857,74 +851,13 @@ def security_detail(
     )
 
 
-_core_guard_select = getattr(_core_serve, "guard_select", None)
-_core_lock_readonly_connection = getattr(_core_serve, "lock_readonly_connection", None)
-_core_run_readonly_sql = getattr(_core_serve, "run_readonly_sql", None)
-
-
-def _guard_select(sql_text: str) -> str:
-    """Enforce a single read-only SELECT statement using DuckDB's own SQL parser."""
-    if _core_guard_select is not None:
-        return _core_guard_select(sql_text)
-    text = str(sql_text or "").strip()
-    if not text:
-        raise ValueError("SQL query must not be empty")
-    try:
-        statements = duckdb.extract_statements(text)
-    except duckdb.Error as exc:
-        raise ValueError(f"Could not parse SQL: {exc}") from exc
-    if len(statements) != 1:
-        raise ValueError(f"Expected a single SELECT statement, got {len(statements)}")
-    if statements[0].type != duckdb.StatementType.SELECT:
-        raise ValueError(f"Only SELECT queries are allowed (got {statements[0].type.name})")
-    return text
-
-
-def _lock_connection(con: duckdb.DuckDBPyConnection, root: Path) -> None:
-    """Lock DuckDB to read-only access inside the lake's data directory."""
-    if _core_lock_readonly_connection is not None:
-        _core_lock_readonly_connection(con, [root / "data"])
-        return
-    con.execute("SET allowed_directories = ?", [[os.path.join(str(root / "data"), "")]])
-    con.execute("SET enable_external_access = false")
-    con.execute("SET autoinstall_known_extensions = false")
-    con.execute("SET autoload_known_extensions = false")
-    con.execute("SET lock_configuration = true")
-
-
 def run_sql(console: Console, sql_text: str, *, limit: int = SQL_DEFAULT_LIMIT) -> dict[str, Any]:
     """Execute a sandboxed, read-only DuckDB SELECT query over the lake's views."""
-    if _core_run_readonly_sql is not None:
-        with views(console.lake) as found:
-            return _core_run_readonly_sql(
-                found.con,
-                sql_text,
-                allowed_dirs=[console.lake.root / "data"],
-                snapshot=found.snapshot,
-                limit=limit,
-            )
-    text = _guard_select(sql_text)
-    capped = max(1, min(int(limit), SQL_MAX_LIMIT))
-    started = time.perf_counter()
-    try:
-        with views(console.lake) as found:
-            _lock_connection(found.con, console.lake.root)
-            relation = found.con.sql(text)
-            frame = pl.from_arrow(relation.limit(capped).to_arrow_table())
-            total = int(relation.aggregate("count(*)").limit(1).fetchall()[0][0])
-            snapshot = found.snapshot
-    except duckdb.Error as exc:
-        raise ValueError(f"Query failed: {exc}") from exc
-    elapsed_ms = round((time.perf_counter() - started) * 1000.0, 1)
-    return _jsonable(
-        {
-            "sql": text,
-            "snapshot": snapshot,
-            "elapsed_ms": elapsed_ms,
-            "columns": [{"name": c, "type": str(t)} for c, t in frame.schema.items()],
-            "rows": [list(row) for row in frame.iter_rows()],
-            "returned": frame.height,
-            "total": total,
-            "truncated": frame.height < total,
-        }
-    )
+    with views(console.lake) as found:
+        return run_readonly_sql(
+            found.con,
+            sql_text,
+            allowed_dirs=[console.lake.root / "data"],
+            snapshot=found.snapshot,
+            limit=limit,
+        )

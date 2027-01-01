@@ -226,7 +226,7 @@ USEquity 内置只读 **Model Context Protocol (MCP)** 服务（`useq mcp`），
 | **证券主数据与日历** | `trading_calendar`, `securities`, `security_attributes`, `security_aliases`, `security_events` | 历史代码有效期、交易所与证券类型变迁、上市/更名/退市事件 |
 | **宏观与利率** | `treasury_rates`, `macro_indicators` | 美债收益率曲线、VIX 恐慌指数、高收益债信用利差、联邦基金有效利率 |
 
-<sub>完整字段与计算口径见 [`docs/methodology.md`](docs/methodology.md) 与 [`contracts/v1.2.0.json`](contracts/v1.2.0.json)。</sub>
+<sub>完整字段与计算口径见 [`docs/methodology.md`](docs/methodology.md) 与 [`contracts/v1.3.0.json`](contracts/v1.3.0.json)。</sub>
 
 ---
 

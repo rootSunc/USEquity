@@ -1,5 +1,11 @@
 # Upgrade a lake
 
+## From 1.2.0 to 1.3.0
+
+The [1.3.0 contract](../v1.3.0.json) changes no dataset, column or key.
+Upgrade the package, and install the timer again if this lake has one.
+No repair is needed.
+
 ## From 1.1.0 to 1.2.0
 
 The [1.2.0 contract](../v1.2.0.json) changes no dataset, column or key.

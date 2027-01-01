@@ -14,7 +14,6 @@ of 4,300 rows and told nothing else averages them and calls it the market.
 from __future__ import annotations
 
 import math
-import os
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -22,6 +21,7 @@ from typing import Any
 
 import duckdb
 import polars as pl
+from equitylake_core.app.serve.sql import guard_select, lock_readonly_connection
 from equitylake_core.read import as_of_moment
 
 from usequity import open_lake
@@ -287,11 +287,15 @@ def make(root: Path) -> dict[str, Callable[..., Any]]:
         return page(_read(lake, dataset, **options), _limit(limit), int(offset))
 
     def run_sql(sql: str, limit: int | None = None) -> dict:
-        text = _guard(sql)
+        try:
+            text = guard_select(sql)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
         rows = _limit(limit)
         try:
             with views(lake) as found:
-                _lock(found.con, lake.root)
+                # Only data/ stays reachable: lake.toml beside it holds API keys.
+                lock_readonly_connection(found.con, [lake.root / "data"])
                 relation = found.con.sql(text)
                 frame = pl.from_arrow(relation.limit(rows).to_arrow_table())
                 total = int(relation.aggregate("count(*)").limit(1).fetchall()[0][0])
@@ -314,36 +318,3 @@ def _escape(text: str) -> str:
     import re
 
     return re.escape(text)
-
-
-def _guard(sql: Any) -> str:
-    """Exactly one SELECT, by DuckDB's own parser (a comment can hide a second statement)."""
-    text = str(sql or "").strip()
-    if not text:
-        raise ToolError("sql must be a non-empty query")
-    try:
-        statements = duckdb.extract_statements(text)
-    except duckdb.Error as exc:
-        raise ToolError(f"could not parse SQL: {exc}") from exc
-    if len(statements) != 1:
-        raise ToolError(f"expected one statement, got {len(statements)}: send a single SELECT")
-    if statements[0].type != duckdb.StatementType.SELECT:
-        raise ToolError(
-            f"only SELECT is allowed, got {statements[0].type.name}: this tool reads the lake"
-        )
-    return text
-
-
-def _lock(con: duckdb.DuckDBPyConnection, root: Path) -> None:
-    """Let the agent's SQL read the lake's data files and nothing else on the machine.
-
-    The catalog is read-only, which does not stop a table function reading a
-    file (``lake.toml`` holds API keys) or the network. Only ``data/`` stays
-    reachable (and the attached catalog), and the settings are locked so the
-    query cannot turn them back on.
-    """
-    con.execute("SET allowed_directories = ?", [[os.path.join(str(root / "data"), "")]])
-    con.execute("SET enable_external_access = false")
-    con.execute("SET autoinstall_known_extensions = false")
-    con.execute("SET autoload_known_extensions = false")
-    con.execute("SET lock_configuration = true")
