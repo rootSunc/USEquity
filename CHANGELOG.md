@@ -22,6 +22,9 @@
 - **Treasury rates at New Year.** The last days of December are now stored even though the
   Treasury has no file for the new year yet. The daily update no longer fails on the missing
   file unless it is still absent the morning after the year's first session.
+- **Insider history retries.** Filings that fail to download are again recorded in
+  `logs/insider-retries.json` and wait before the next attempt. Once the list had been
+  emptied, later failures were not recorded and were asked again in every run.
 
 ## [1.2.0] — 2027-01-01 · A research page in the web console, and SEC updates that no longer stall on one file
 

@@ -512,3 +512,26 @@ def test_scheduled_history_retries_never_mask_current_errors(lake, monkeypatch):
     assert journal.runs(job="check")[-1]["metadata"]["origin_run"] == run["run_id"]
     assert run["status"] == "failed" and run["metadata"]["insider_xml"]["current"]["failed"] == 1
     assert {s["step"]: s["status"] for s in journal.steps(run["run_id"])}["retention"] == "blocked"
+
+
+def test_a_failure_after_the_retry_list_emptied_is_recorded(lake):
+    import json
+    from datetime import timedelta
+
+    _seed_xml(lake, {ACCESSION: date(2004, 3, 1)})
+    retry = lake.root / insider.RETRY_FILE
+    retry.parent.mkdir(exist_ok=True)
+    retry.write_text('{"history": {}}')
+    fetcher = Fetcher(
+        {"sec": Policy("sec", attempts=1)},
+        transport=lambda url, headers, timeout: Response(502, b""),
+        sleep=lambda _: None,
+    )
+    moment = datetime(2026, 12, 19, 11, 30, tzinfo=UTC)
+    insider.refresh_history(lake, fetcher, Report(), moment, footnote_limit=0)
+    saved = json.loads(retry.read_text())["history"]
+    assert saved[ACCESSION]["attempts"] == 1 and saved[ACCESSION]["status"] == 502
+    again = Report()
+    insider.refresh_history(lake, fetcher, again, moment + timedelta(hours=1), footnote_limit=0)
+    assert again.insider_xml["history"]["deferred"] == 1
+    assert again.insider_xml["history"]["requested"] == 0

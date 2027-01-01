@@ -137,7 +137,7 @@ def refresh_history(
             if queue == "history"
             else pending_footnotes(lake)
         )
-        saved = state.get(queue, {})
+        saved = dict(state.get(queue, {}))  # edited below, then compared with the stored one
         if saved:
             # Drop obsolete retries after a restored snapshot or an intervening import.
             remaining = set(owed["accession"].to_list()) if owed.height else set()
