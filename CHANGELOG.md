@@ -19,6 +19,9 @@
 ### Fixed
 
 - **`useq doctor` dependency verification.** `useq doctor` now fails when an installed core package violates `usequity`'s declared version requirement, and warns when editable package metadata lags behind the source version.
+- **Treasury rates at New Year.** The last days of December are now stored even though the
+  Treasury has no file for the new year yet. The daily update no longer fails on the missing
+  file unless it is still absent the morning after the year's first session.
 
 ## [1.2.0] — 2027-01-01 · A research page in the web console, and SEC updates that no longer stall on one file
 
